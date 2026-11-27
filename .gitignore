@@ -5,6 +5,10 @@
 *.db-shm
 .DS_Store
 
-# local tooling, not part of the repo
+# AI assistant configuration stays local
 /.claude/
+/CLAUDE.md
+/AGENTS.md
+
+# local tooling, not part of the repo
 /scripts/render-icon.swift
