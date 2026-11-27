@@ -200,6 +200,66 @@ async fn an_expired_lease_lets_another_device_continue_and_the_old_number_is_ref
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_lease_that_expired_while_offline_is_taken_again_and_its_rows_pushed() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let qa = Queue::open(a.dir.path()).unwrap();
+    qa.live(&tenant(), "s-1", me()).unwrap();
+    tick(&a.client, &qa, &quick(1)).await.unwrap();
+    assert_eq!(qa.status().unwrap().leases[0].fencing, Some(1));
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    qa.enqueue(&tenant(), Some("s-1"), &rows(&a.actor, 1..=1))
+        .unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 1, "nobody took the session: it continues here");
+    let st = qa.status().unwrap();
+    assert_eq!(
+        (
+            st.queued,
+            st.leases[0].fencing,
+            st.leases[0].problem.clone()
+        ),
+        (0, Some(2), None)
+    );
+    assert!(!qa.lost(&tenant(), "s-1").unwrap());
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_another_device_held_meanwhile_stays_lost() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let b = dev(&r, data.path(), "actor-b").await;
+    let (qa, qb) = (
+        Queue::open(a.dir.path()).unwrap(),
+        Queue::open(b.dir.path()).unwrap(),
+    );
+    qa.live(&tenant(), "s-1", me()).unwrap();
+    tick(&a.client, &qa, &quick(1)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    qb.live(&tenant(), "s-1", me()).unwrap();
+    tick(&b.client, &qb, &quick(1)).await.unwrap();
+    assert_eq!(qb.status().unwrap().leases[0].fencing, Some(2));
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    qa.enqueue(&tenant(), Some("s-1"), &rows(&a.actor, 1..=1))
+        .unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 0, "another device wrote in between");
+    assert!(qa.lost(&tenant(), "s-1").unwrap());
+    let ask = LeaseAsk {
+        tenant: tenant(),
+        session: "s-1".into(),
+        fencing: None,
+        ttl_secs: 60,
+    };
+    let state = a.client.lease(proto::LEASE_STATE, &ask).await.unwrap();
+    assert!(!state.live, "the lease taken by mistake is given back");
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ended_session_is_pushed_then_released_and_a_gone_owner_ends_it() {
     let data = tempfile::tempdir().unwrap();
     let r = up(data.path()).await;
