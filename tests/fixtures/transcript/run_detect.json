@@ -1,0 +1,318 @@
+{
+  "source": "src/features/terminal/model/runInTerminal.test.ts; src/features/sessions/ui/AgentMarkdown.run.test.ts (implementation in src/features/terminal/model/runInTerminal.ts and src/features/sessions/ui/AgentMarkdown.tsx)",
+  "fork_ref": "git branch monochrome (the files are absent on the fork's main)",
+  "notes": "A fenced block gets a Run button when it is complete (not still streaming) and its language is bash, sh, shell, zsh, console, shellsession or terminal (case-insensitive), or its language is empty, text, plaintext or txt and isCommandBlock is true; the command sent is shellCommandFromCode of the block. An inline code span gets Run when it is a bang command. isCommandBlock lines are skipped when they continue a previous line (previous line ends with a backslash, pipe or &&) or are comments; for the others a leading '$ ' or '! ' marker, 'sudo' and VAR=value prefixes are removed and the first word must be in common_commands or start with ./ or ../ followed by a character; a block with no command lines at all is false. shellCommandFromCode returns only lines that start with '$ ' or '! ' if there are any, otherwise all non-blank lines.",
+  "common_commands": [
+    "git",
+    "gh",
+    "glab",
+    "npm",
+    "npx",
+    "pnpm",
+    "yarn",
+    "bun",
+    "deno",
+    "node",
+    "python",
+    "python3",
+    "pip",
+    "pip3",
+    "uv",
+    "cargo",
+    "rustup",
+    "go",
+    "make",
+    "cmake",
+    "docker",
+    "podman",
+    "kubectl",
+    "helm",
+    "terraform",
+    "ansible",
+    "ansible-playbook",
+    "tsh",
+    "ssh",
+    "scp",
+    "rsync",
+    "curl",
+    "wget",
+    "cd",
+    "ls",
+    "cat",
+    "cp",
+    "mv",
+    "rm",
+    "mkdir",
+    "touch",
+    "chmod",
+    "chown",
+    "ln",
+    "echo",
+    "export",
+    "source",
+    "grep",
+    "rg",
+    "find",
+    "sed",
+    "awk",
+    "tar",
+    "unzip",
+    "systemctl",
+    "journalctl",
+    "apt",
+    "apt-get",
+    "dnf",
+    "pacman",
+    "yay",
+    "brew",
+    "flatpak",
+    "snap",
+    "gcloud",
+    "aws",
+    "az",
+    "claude",
+    "codex",
+    "code",
+    "psql",
+    "mysql",
+    "redis-cli",
+    "openssl",
+    "kill",
+    "pkill"
+  ],
+  "run_buttons_note": "fn runButtons: render the markdown with cwd /home/alice/acme; expected is the list of commands each Run button would send, in document order.",
+  "cases": [
+    {
+      "name": "bang: plain",
+      "input": {
+        "fn": "bangCommand",
+        "text": "! gcloud auth login"
+      },
+      "expected": "gcloud auth login"
+    },
+    {
+      "name": "bang: no space after bang and padded",
+      "input": {
+        "fn": "bangCommand",
+        "text": "  !ls -la  "
+      },
+      "expected": "ls -la"
+    },
+    {
+      "name": "bang: lone bang is null",
+      "input": {
+        "fn": "bangCommand",
+        "text": "!"
+      },
+      "expected": null
+    },
+    {
+      "name": "bang: double bang is null",
+      "input": {
+        "fn": "bangCommand",
+        "text": "!! not a command"
+      },
+      "expected": null
+    },
+    {
+      "name": "bang: bang not at start is null",
+      "input": {
+        "fn": "bangCommand",
+        "text": "please run ! ls"
+      },
+      "expected": null
+    },
+    {
+      "name": "shellCommandFromCode: plain lines, trailing newline dropped",
+      "input": {
+        "fn": "shellCommandFromCode",
+        "code": "npm ci\nnpm test\n"
+      },
+      "expected": "npm ci\nnpm test"
+    },
+    {
+      "name": "shellCommandFromCode: console transcript keeps prompted lines only",
+      "input": {
+        "fn": "shellCommandFromCode",
+        "code": "$ docker ps\nCONTAINER ID  IMAGE\n$ docker images"
+      },
+      "expected": "docker ps\ndocker images"
+    },
+    {
+      "name": "shellCommandFromCode: bang line",
+      "input": {
+        "fn": "shellCommandFromCode",
+        "code": "! tsh login --proxy=tp.example.com"
+      },
+      "expected": "tsh login --proxy=tp.example.com"
+    },
+    {
+      "name": "isShellLanguage: Bash is shell (case-insensitive)",
+      "input": {
+        "fn": "isShellLanguage",
+        "language": "Bash"
+      },
+      "expected": true
+    },
+    {
+      "name": "isShellLanguage: python is not",
+      "input": {
+        "fn": "isShellLanguage",
+        "language": "python"
+      },
+      "expected": false
+    },
+    {
+      "name": "isBangBlock: single bang line",
+      "input": {
+        "fn": "isBangBlock",
+        "code": "! echo 'password' > ~/.vault-pass\n"
+      },
+      "expected": true
+    },
+    {
+      "name": "isBangBlock: blank line between, no space after bang",
+      "input": {
+        "fn": "isBangBlock",
+        "code": "! tsh login\n\n!kubectl get pods"
+      },
+      "expected": true
+    },
+    {
+      "name": "isBangBlock: trailing prose line",
+      "input": {
+        "fn": "isBangBlock",
+        "code": "! tsh login\nthen wait"
+      },
+      "expected": false
+    },
+    {
+      "name": "isBangBlock: code that merely contains a bang",
+      "input": {
+        "fn": "isBangBlock",
+        "code": "if (!ready) return;"
+      },
+      "expected": false
+    },
+    {
+      "name": "isBangBlock: blank block",
+      "input": {
+        "fn": "isBangBlock",
+        "code": "\n"
+      },
+      "expected": false
+    },
+    {
+      "name": "isCommandBlock: git push",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "git push -u origin ENG-1-fix-login"
+      },
+      "expected": true
+    },
+    {
+      "name": "isCommandBlock: prompt marker and sudo",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "$ sudo systemctl restart nginx\n"
+      },
+      "expected": true
+    },
+    {
+      "name": "isCommandBlock: env assignment prefix",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "NODE_ENV=test npm test"
+      },
+      "expected": true
+    },
+    {
+      "name": "isCommandBlock: comment, continuation, relative script",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "# build\ndocker build \\\n  -t app .\n./run.sh"
+      },
+      "expected": true
+    },
+    {
+      "name": "isCommandBlock: bang block",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "! tsh login"
+      },
+      "expected": true
+    },
+    {
+      "name": "isCommandBlock: output line after a command",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "git status\nOn branch main"
+      },
+      "expected": false
+    },
+    {
+      "name": "isCommandBlock: config line with bang",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "key = !value"
+      },
+      "expected": false
+    },
+    {
+      "name": "isCommandBlock: only a comment",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "# only a comment"
+      },
+      "expected": false
+    },
+    {
+      "name": "isCommandBlock: directory tree",
+      "input": {
+        "fn": "isCommandBlock",
+        "code": "src/\n  app/"
+      },
+      "expected": false
+    },
+    {
+      "name": "markdown: bash fence with prompts gets one Run button",
+      "input": {
+        "fn": "runButtons",
+        "text": "Try:\n\n```bash\n$ docker ps\n$ docker images\n```\n"
+      },
+      "expected": [
+        "docker ps\ndocker images"
+      ]
+    },
+    {
+      "name": "markdown: inline bang code gets Run, python fence does not",
+      "input": {
+        "fn": "runButtons",
+        "text": "Type `! gcloud auth login` here. Python:\n\n```python\nprint(1)\n```\n"
+      },
+      "expected": [
+        "gcloud auth login"
+      ]
+    },
+    {
+      "name": "markdown: untagged bang block runs, untagged config block does not",
+      "input": {
+        "fn": "runButtons",
+        "text": "Vault password:\n\n```\n! echo 'password' > ~/.vault-pass\n```\n\nConfig:\n\n```\nkey = !value\n```\n"
+      },
+      "expected": [
+        "echo 'password' > ~/.vault-pass"
+      ]
+    },
+    {
+      "name": "markdown: untagged plain command runs, untagged tree does not",
+      "input": {
+        "fn": "runButtons",
+        "text": "Push it:\n\n```\ngit push -u origin ENG-1-fix-login\n```\n\nTree:\n\n```\nsrc/\n  app/\n```\n"
+      },
+      "expected": [
+        "git push -u origin ENG-1-fix-login"
+      ]
+    }
+  ]
+}

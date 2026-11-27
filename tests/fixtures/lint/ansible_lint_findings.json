@@ -1,0 +1,737 @@
+[
+  {
+    "type": "issue",
+    "check_name": "yaml[comments]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Missing starting space in comment",
+    "fingerprint": "8da7576172e2455180b2cbb6aa4bff80cb14c2460c6d95af2dc054b301ecbd81",
+    "location": {
+      "path": "global_vars/vars.yml",
+      "lines": {
+        "begin": 8
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[trailing-spaces]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Trailing spaces",
+    "fingerprint": "23d2a1d5bc9a8e228235e807fd973e75e5501416174bdabe1e86aa01d0f94136",
+    "location": {
+      "path": "global_vars/vars.yml",
+      "lines": {
+        "begin": 11
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[line-length]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Line too long (213 > 160 characters)",
+    "fingerprint": "1b419f52e309403d0e8261f15916fcf169b3336230c6b1a9e8364815fb6b567c",
+    "location": {
+      "path": "global_vars/vars.yml",
+      "lines": {
+        "begin": 19
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[new-line-at-end-of-file]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "No new line character at the end of file",
+    "fingerprint": "25cc1a5b77a9081ae54983da1ea67cd53c3ec386a64a6b8d451953ff7117d72d",
+    "location": {
+      "path": "global_vars/vars.yml",
+      "lines": {
+        "begin": 51
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[empty-lines]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Too many blank lines (3 > 2)",
+    "fingerprint": "5bde1cd0a3ff2ba55bddea4c7c565f79a52c8f82b4bd78c4258a1747fb7f1583",
+    "location": {
+      "path": "inventory_example/host_vars/host-a.example.com.yml",
+      "lines": {
+        "begin": 22
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[truthy]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Truthy value should be one of [false, true]",
+    "fingerprint": "4ef9d984aa33f219289d325a52a89c9168defdbd31b13b6425290329029b2423",
+    "location": {
+      "path": "inventory_example/host_vars/host-a.example.com.yml",
+      "lines": {
+        "begin": 55
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "fqcn[action-core]",
+    "categories": [
+      "formatting"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/fqcn/",
+    "severity": "major",
+    "description": "Use FQCN for builtin module actions (lineinfile).",
+    "fingerprint": "3abbbba3cc65c349768d30b31bcacb067b5eff4b279a14d3e0d546647c2caee2",
+    "location": {
+      "path": "roles/shell_tuning/tasks/main.yml",
+      "positions": {
+        "begin": {
+          "line": 7,
+          "column": 3
+        }
+      }
+    },
+    "content": {
+      "body": "Use `ansible.builtin.lineinfile` or `ansible.legacy.lineinfile` instead."
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "var-naming[no-role-prefix]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/var-naming/",
+    "severity": "major",
+    "description": "Variables names from within roles should use package_cleanup_ as a prefix. (vars: bloatware)",
+    "fingerprint": "ca1ade0dfb6031b65b907a790b07e8f3505bbd391006932619f8e4b1b69a038a",
+    "location": {
+      "path": "roles/package_cleanup/defaults/main.yml",
+      "positions": {
+        "begin": {
+          "line": 1,
+          "column": 1
+        }
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "jinja[spacing]",
+    "categories": [
+      "formatting"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/jinja/",
+    "severity": "minor",
+    "description": "Jinja2 spacing could be improved: {\n  \"filename\": \"{{ inventory_hostname }}_general_report.json\",\n  \"timestamp\": \"{{ output_dir.split('_') | last }}\",\n  \"server\": \"{{ inventory_hostname }}\",\n  {% macro increment(dct, key, inc=1)%}\n    {% if dct.update({key: dct[key] + inc}) %} {% endif %}\n  {% endmacro %}\n  {% set section_titles = namespace(value={}) %}\n  {% set section_title  = namespace(value=\"\") %}\n  {% for line in results_file %}\n    {% if '🌐' in line %}\n      {% set section_title.value = line | regex_replace('🌐|\\\\s', '') %}\n      {% set _ = section_titles.value.update({ section_title.value: {\"checks\": [], \"total\": 0, \"passed\": 0, \"failed\": 0} }) %}\n    {% else %}\n      {% set check_id     = line | regex_replace('.*\\\\[CHECK (.*)\\\\].*', '\\\\1') %}\n      {% set check_desc   = line | regex_replace('.*\\\\[CHECK (.*)\\\\] ', '') %}\n      {% set check_status = \"pass\" if '✅' in line else \"fail\" %}\n      {% set check_data   = {\"id\": check_id, \"description\": check_desc, \"status\": check_status} %}\n      {% set _ = section_titles.value[section_title.value][\"checks\"].append(check_data) %}\n      {{ increment(section_titles.value[section_title.value], \"total\") }}\n      {% if check_status == \"pass\" %}\n        {{ increment(section_titles.value[section_title.value], \"passed\") }}\n      {% else %}\n        {{ increment(section_titles.value[section_title.value], \"failed\") }}\n      {% endif %}\n    {% endif %}\n  {% endfor %}\n\n  {% for section_title, data in section_titles.value.items() %}\n    \"{{ section_title }}\": {\n      \"checks\": {{ data.checks | to_json }},\n      \"total\": {{ data.total }},\n      \"passed\": {{ data.passed }},\n      \"failed\": {{ data.failed }}\n    }{% if not loop.last %},{% endif %}\n  {% endfor %}\n}\n -> {\n  \"filename\": \"{{ inventory_hostname }}_general_report.json\",\n  \"timestamp\": \"{{ output_dir.split('_') | last }}\",\n  \"server\": \"{{ inventory_hostname }}\",\n  {% macro increment(dct, key, inc=1) %}\n    {% if dct.update({key: dct[key] + inc}) %} {% endif %}\n  {% endmacro %}\n  {% set section_titles = namespace(value={}) %}\n  {% set section_title = namespace(value=\"\") %}\n  {% for line in results_file %}\n    {% if '🌐' in line %}\n      {% set section_title.value = line | regex_replace('🌐|\\\\s', '') %}\n      {% set _ = section_titles.value.update({section_title.value: {\"checks\": [], \"total\": 0, \"passed\": 0, \"failed\": 0}}) %}\n    {% else %}\n      {% set check_id = line | regex_replace('.*\\\\[CHECK (.*)\\\\].*', '\\\\1') %}\n      {% set check_desc = line | regex_replace('.*\\\\[CHECK (.*)\\\\] ', '') %}\n      {% set check_status = \"pass\" if '✅' in line else \"fail\" %}\n      {% set check_data = {\"id\": check_id, \"description\": check_desc, \"status\": check_status} %}\n      {% set _ = section_titles.value[section_title.value][\"checks\"].append(check_data) %}\n      {{ increment(section_titles.value[section_title.value], \"total\") }}\n      {% if check_status == \"pass\" %}\n        {{ increment(section_titles.value[section_title.value], \"passed\") }}\n      {% else %}\n        {{ increment(section_titles.value[section_title.value], \"failed\") }}\n      {% endif %}\n    {% endif %}\n  {% endfor %}\n\n  {% for section_title, data in section_titles.value.items() %}\n    \"{{ section_title }}\": {\n      \"checks\": {{ data.checks | to_json }},\n      \"total\": {{ data.total }},\n      \"passed\": {{ data.passed }},\n      \"failed\": {{ data.failed }}\n    }{% if not loop.last %},{% endif %}\n  {% endfor %}\n}\n",
+    "fingerprint": "ba4e88311043f4c997b6f631cc2be5b934c89d1e2bed1570f8bdf81449c7a9bb",
+    "location": {
+      "path": "roles/host_audit/tasks/create-json.yml",
+      "positions": {
+        "begin": {
+          "line": 9,
+          "column": 16
+        }
+      }
+    },
+    "content": {
+      "body": "Jinja2 template rewrite recommendation: `{\n  \"filename\": \"{{ inventory_hostname }}_general_report.json\",\n  \"timestamp\": \"{{ output_dir.split('_') | last }}\",\n  \"server\": \"{{ inventory_hostname }}\",\n  {% macro increment(dct, key, inc=1) %}\n    {% if dct.update({key: dct[key] + inc}) %} {% endif %}\n  {% endmacro %}\n  {% set section_titles = namespace(value={}) %}\n  {% set section_title = namespace(value=\"\") %}\n  {% for line in results_file %}\n    {% if '🌐' in line %}\n      {% set section_title.value = line | regex_replace('🌐|\\\\s', '') %}\n      {% set _ = section_titles.value.update({section_title.value: {\"checks\": [], \"total\": 0, \"passed\": 0, \"failed\": 0}}) %}\n    {% else %}\n      {% set check_id = line | regex_replace('.*\\\\[CHECK (.*)\\\\].*', '\\\\1') %}\n      {% set check_desc = line | regex_replace('.*\\\\[CHECK (.*)\\\\] ', '') %}\n      {% set check_status = \"pass\" if '✅' in line else \"fail\" %}\n      {% set check_data = {\"id\": check_id, \"description\": check_desc, \"status\": check_status} %}\n      {% set _ = section_titles.value[section_title.value][\"checks\"].append(check_data) %}\n      {{ increment(section_titles.value[section_title.value], \"total\") }}\n      {% if check_status == \"pass\" %}\n        {{ increment(section_titles.value[section_title.value], \"passed\") }}\n      {% else %}\n        {{ increment(section_titles.value[section_title.value], \"failed\") }}\n      {% endif %}\n    {% endif %}\n  {% endfor %}\n\n  {% for section_title, data in section_titles.value.items() %}\n    \"{{ section_title }}\": {\n      \"checks\": {{ data.checks | to_json }},\n      \"total\": {{ data.total }},\n      \"passed\": {{ data.passed }},\n      \"failed\": {{ data.failed }}\n    }{% if not loop.last %},{% endif %}\n  {% endfor %}\n}\n`."
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "risky-file-permissions",
+    "categories": [
+      "unpredictability"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/risky-file-permissions/",
+    "severity": "major",
+    "description": "File permissions unset or incorrect.",
+    "fingerprint": "bf599d65f0f3daa0da6a0fed8aa7422c4ddb15cd4f79657dc3398efbe9a50949",
+    "location": {
+      "path": "roles/host_audit/tasks/create-json.yml",
+      "lines": {
+        "begin": 48
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Save converted JSON data to the file"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "command-instead-of-shell",
+    "categories": [
+      "command-shell",
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/command-instead-of-shell/",
+    "severity": "major",
+    "description": "Use shell only when shell functionality is required.",
+    "fingerprint": "f583a379578949b067f8d9b7bf5e8bdf1a69f84dbc72b2fdf1474a144d3c6b1e",
+    "location": {
+      "path": "roles/host_audit/tasks/main.yml",
+      "lines": {
+        "begin": 3
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Check if the access CLI is signed in"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "no-changed-when",
+    "categories": [
+      "command-shell",
+      "idempotency"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/no-changed-when/",
+    "severity": "major",
+    "description": "Commands should not change things if nothing needs doing.",
+    "fingerprint": "d35aa3a72c7c45e27c186285e07e2deb5166fca85c51dc7c117ca55f7ea54eda",
+    "location": {
+      "path": "roles/host_audit/tasks/main.yml",
+      "lines": {
+        "begin": 3
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Check if the access CLI is signed in"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "risky-shell-pipe",
+    "categories": [
+      "command-shell"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/risky-shell-pipe/",
+    "severity": "major",
+    "description": "Shells that use pipes should set the pipefail option.",
+    "fingerprint": "d2c75f454b533cb6e1093baa8d07acc91f7701c02950c938797d7f194384cbe9",
+    "location": {
+      "path": "roles/host_audit/tasks/audit-filesystems.yml",
+      "lines": {
+        "begin": 30
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Extract TARGET, SOURCE, FSTYPE, OPTIONS of /tmp partition"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "name[template]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/name/",
+    "severity": "major",
+    "description": "Jinja templates should only be at the end of 'name'",
+    "fingerprint": "42358f9689888905bc02662157669dfb21649bfced8572b60966378ab2cf41d3",
+    "location": {
+      "path": "roles/host_audit/tasks/audit-firewall.yml",
+      "positions": {
+        "begin": {
+          "line": 274,
+          "column": 9
+        }
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Get iptables rules from {{ iptables_tables }} tables"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[octal-values]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Forbidden implicit octal value \"0755\"",
+    "fingerprint": "b127ab7ac480e660bd36e46137a00e0b2d8a1f76d64aa5c37719bb76329f79df",
+    "location": {
+      "path": "roles/host_audit/tasks/audit-services.yml",
+      "lines": {
+        "begin": 49
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[brackets]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Too many spaces inside brackets",
+    "fingerprint": "93ba071229a93bffebd2551468f5e92ef3cef035bfe6ec147aa9c222b5c6b54c",
+    "location": {
+      "path": "roles/host_audit/tasks/audit-services.yml",
+      "lines": {
+        "begin": 168
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "name[casing]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/name/",
+    "severity": "major",
+    "description": "All names should start with an uppercase letter.",
+    "fingerprint": "d32e6cb19193944da106c923308266625f246998b922e3008a6b3e4973f70b83",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-a.yml",
+      "positions": {
+        "begin": {
+          "line": 9,
+          "column": 9
+        }
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Scan has started... Wait a minute"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "latest[git]",
+    "categories": [
+      "idempotency"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/latest/",
+    "severity": "major",
+    "description": "Result of the command may vary on subsequent runs.",
+    "fingerprint": "a6dea6df2cede9fd48d9fb1246abc3256fc16008d96367c689ba671535294a15",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-b.yml",
+      "lines": {
+        "begin": 3
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Clone the scanner repository"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[commas]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Too many spaces after comma",
+    "fingerprint": "66c4135fd6c578916620d5ef2d374ed860032bfa2a7f9e7656631d38432f412e",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-c.yml",
+      "lines": {
+        "begin": 23
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[colons]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Too many spaces before colon",
+    "fingerprint": "2af5563690fd26a902be46f4be6b043af5954cc288f4da67b0b92b8f2b4f365f",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-c.yml",
+      "lines": {
+        "begin": 23
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[braces]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Too many spaces inside braces",
+    "fingerprint": "ad0eabb1ddc5a089ffa0532ac0ada872a8fb2c40086805e9095a63ee2d5e40b9",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-c.yml",
+      "lines": {
+        "begin": 23
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "key-order[task]",
+    "categories": [
+      "formatting"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/key-order/",
+    "severity": "major",
+    "description": "You can improve the task key order to: name, when, block",
+    "fingerprint": "c660748708fcc0a277cba1e10c1454252ec61ac3988682b0efd38b4a9172eeb8",
+    "location": {
+      "path": "roles/host_audit/tasks/scan-tool-d.yml",
+      "lines": {
+        "begin": 7
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Clone the audit repository and download its binary"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "deprecated-local-action",
+    "categories": [
+      "deprecations"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/deprecated-local-action/",
+    "severity": "major",
+    "description": "Do not use 'local_action', use 'delegate_to: localhost'.",
+    "fingerprint": "cdea4066b5eac0dc9e57f44ef22e032544add609fde9c24e12f36236f87e7e70",
+    "location": {
+      "path": "roles/host_audit/tasks/upload-results.yml",
+      "lines": {
+        "begin": 3
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Generate application certificates"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "ignore-errors",
+    "categories": [
+      "unpredictability"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/ignore-errors/",
+    "severity": "major",
+    "description": "Use failed_when and specify error conditions instead of using ignore_errors.",
+    "fingerprint": "e91570e285f46aa3a5a31cc0dcfb19b116ffcc64ba4433ec702947a791797189",
+    "location": {
+      "path": "roles/db_docker/handlers/main.yml",
+      "lines": {
+        "begin": 4
+      }
+    },
+    "content": {
+      "body": "Task/Handler: reload database config"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "no-handler",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/no-handler/",
+    "severity": "major",
+    "description": "Tasks that run when changed should likely be handlers.",
+    "fingerprint": "ab1995c120a3b549f82cc3163250e96fffe56432d8c16323740abe063c88bbff",
+    "location": {
+      "path": "roles/db_docker/tasks/main.yml",
+      "positions": {
+        "begin": {
+          "line": 222,
+          "column": 9
+        }
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Validate docker-compose config"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "complexity[tasks]",
+    "categories": [
+      "experimental"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/complexity/",
+    "severity": "minor",
+    "description": "File contains 140 tasks, exceeding the maximum of 100. Consider using `ansible.builtin.include_tasks` to split the tasks into smaller files.",
+    "fingerprint": "a62a65cba1a6438c52d6b75cb8041342dd283d24a02652b30b7a09fd7c9d4e17",
+    "location": {
+      "path": "roles/discovery_install/tasks/main.yml",
+      "lines": {
+        "begin": 1
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "yaml[indentation]",
+    "categories": [
+      "formatting",
+      "yaml"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/yaml/",
+    "severity": "major",
+    "description": "Wrong indentation: expected 0 but found 2",
+    "fingerprint": "ae6408997854c2745f8d84d233a7828b943b1e5b1ad6f4a2e9e10daab58ea716",
+    "location": {
+      "path": "roles/dns_install/tasks/main.yml",
+      "lines": {
+        "begin": 4
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "var-naming[no-reserved]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/var-naming/",
+    "severity": "major",
+    "description": "Variables names must not be Ansible reserved names. (timeout) (vars: timeout)",
+    "fingerprint": "b7f71576ac910b491c73cb11b2676c9a00e42d9ebf4a16c629e040b4d2f1e9b7",
+    "location": {
+      "path": "roles/dns_proxy/defaults/main.yml",
+      "positions": {
+        "begin": {
+          "line": 25,
+          "column": 1
+        }
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "literal-compare",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/literal-compare/",
+    "severity": "major",
+    "description": "Don't compare to literal True/False.",
+    "fingerprint": "228b50bdd82374ea440afa6de7a62f8156d2c4b9b0bf95cf04132c92973cb672",
+    "location": {
+      "path": "roles/docker_root_install_apt/tasks/main.yml",
+      "lines": {
+        "begin": 120
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Log driver install"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "command-instead-of-module",
+    "categories": [
+      "command-shell",
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/command-instead-of-module/",
+    "severity": "major",
+    "description": "curl used in place of get_url or uri module",
+    "fingerprint": "55f820b23867ef8ae66bc68b8ab9086ca26700ff525dd635f8ad9bfb85498b0d",
+    "location": {
+      "path": "roles/go_install/tasks/main.yml",
+      "lines": {
+        "begin": 60
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Check the newest stable version"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "package-latest",
+    "categories": [
+      "idempotency"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/package-latest/",
+    "severity": "major",
+    "description": "Package installs should not use latest.",
+    "fingerprint": "c01f884f92fb2794163d3c6d083661deadeeecf990055a1830395003bb8705ec",
+    "location": {
+      "path": "roles/lb_deploy/tasks/main.yml",
+      "lines": {
+        "begin": 2
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Install software"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "no-free-form",
+    "categories": [
+      "syntax",
+      "risk"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/no-free-form/",
+    "severity": "major",
+    "description": "Avoid using free-form when calling module actions. (apt)",
+    "fingerprint": "e77af4f27d2bc4b757c69a2455b3e6c050cae18580aa1a98b4d3a4e851bc2615",
+    "location": {
+      "path": "roles/lb_upgrade/tasks/main.yml",
+      "lines": {
+        "begin": 30
+      }
+    },
+    "content": {
+      "body": "apt"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "var-naming[pattern]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/var-naming/",
+    "severity": "major",
+    "description": "Variables names should match ^[a-z_][a-z0-9_]*$ regex. (default_NAT_subnets) (vars: default_NAT_subnets)",
+    "fingerprint": "d6d368209cfc1661e21db84c0c276b097a6786f91b6d50532b0e371a5c680032",
+    "location": {
+      "path": "roles/initial_ubuntu_setup/defaults/main.yml",
+      "positions": {
+        "begin": {
+          "line": 7,
+          "column": 1
+        }
+      }
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "partial-become[task]",
+    "categories": [
+      "unpredictability"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/partial-become/",
+    "severity": "major",
+    "description": "``become_user`` should have a corresponding ``become`` at the same level as itself.",
+    "fingerprint": "c4075cbd96696be379f928e2a2f87d6aafb34d66c5972d9c6e899cd27487a0b7",
+    "location": {
+      "path": "roles/disk_setup/tasks/main.yml",
+      "lines": {
+        "begin": 101
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Authenticate the cloud CLI"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "fqcn[action]",
+    "categories": [
+      "formatting"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/fqcn/",
+    "severity": "major",
+    "description": "Use FQCN for module actions, such `ansible.posix.mount`.",
+    "fingerprint": "a5bc2e5158e1ed034b70db0a64976af7ab5edde78b4c50504a24c85b204b3b54",
+    "location": {
+      "path": "roles/disk_setup/tasks/main.yml",
+      "positions": {
+        "begin": {
+          "line": 111,
+          "column": 7
+        }
+      }
+    },
+    "content": {
+      "body": "Action `mount` is not FQCN."
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "name[missing]",
+    "categories": [
+      "idiom"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/name/",
+    "severity": "major",
+    "description": "All tasks should be named.",
+    "fingerprint": "d18011afd01355b841ee66ae74a4307263a8f658dd230762957e7d6a17e46edd",
+    "location": {
+      "path": "roles/ssh_hardening/tasks/main.yml",
+      "lines": {
+        "begin": 3
+      }
+    },
+    "content": {
+      "body": "Task/Handler: include_vars {{ playbook_dir }}/global_vars/vars.yml"
+    }
+  },
+  {
+    "type": "issue",
+    "check_name": "risky-octal",
+    "categories": [
+      "formatting"
+    ],
+    "url": "https://docs.ansible.com/projects/lint/rules/risky-octal/",
+    "severity": "major",
+    "description": "`mode: 644` should have a string value with leading zero `mode: \"01204\"` or use symbolic mode.",
+    "fingerprint": "7bc5058ce5dd001990139cf7eb8c824fda0fe78b3503c97d31ed4d3bd8969fec",
+    "location": {
+      "path": "roles/metrics_agent_install/tasks/main.yml",
+      "lines": {
+        "begin": 90
+      }
+    },
+    "content": {
+      "body": "Task/Handler: Check the GPG keys, add new ones if necessary"
+    }
+  }
+]

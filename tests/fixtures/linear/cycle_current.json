@@ -1,0 +1,690 @@
+{
+  "data": {
+    "cycles": {
+      "nodes": [
+        {
+          "id": "917f6a8e-20c4-52db-a7c2-06c871e54b46",
+          "number": 76,
+          "name": "2026 | Week 42",
+          "startsAt": "2026-10-11T21:00:00.000Z",
+          "endsAt": "2026-10-18T21:00:00.000Z",
+          "team": {
+            "id": "666e6686-a338-5af1-856b-15fa3080b5a3",
+            "key": "ENG"
+          },
+          "issues": {
+            "nodes": [
+              {
+                "id": "454bc284-873d-5e9c-8593-8200ab3c0822",
+                "identifier": "ENG-1",
+                "title": "Rotate deploy keys for the widget service",
+                "url": "https://linear.app/acme/issue/ENG-1/task",
+                "estimate": 3,
+                "dueDate": "2026-10-15",
+                "completedAt": "2026-10-15T15:06:59.230Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T16:00:34.722Z",
+                "updatedAt": "2026-10-15T15:06:59.251Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "25b98113-baf9-514f-9214-1e301e8eeb0a",
+                      "name": "Label 2"
+                    },
+                    {
+                      "id": "4964a99f-347c-5885-9370-12b4db1dd5a0",
+                      "name": "Label 3"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "6e382c5f-64bf-5cc5-a1f7-ee87216da3d5",
+                "identifier": "ENG-2",
+                "title": "Team sync, weekly",
+                "url": "https://linear.app/acme/issue/ENG-2/task",
+                "estimate": 2,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-15T15:33:51.685Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-13T11:51:05.451Z",
+                "updatedAt": "2026-10-15T15:33:51.705Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "25b98113-baf9-514f-9214-1e301e8eeb0a",
+                      "name": "Label 2"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "9fad37bb-256e-5219-bfcd-22faa2df480c",
+                "identifier": "ENG-4",
+                "title": "Review the backup retention policy",
+                "url": "https://linear.app/acme/issue/ENG-4/task",
+                "estimate": 2,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-15T15:05:30.341Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:10.421Z",
+                "updatedAt": "2026-10-15T15:05:30.383Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "6c12f36b-a61d-535a-b278-65eabdf35a13",
+                      "name": "Label 4"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "de795ba9-16fd-50ea-9512-1a2b7bf43db8",
+                "identifier": "ENG-5",
+                "title": "Migrate the staging database to the new cluster",
+                "url": "https://linear.app/acme/issue/ENG-5/task",
+                "estimate": 3,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-16T13:55:06.123Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:09.405Z",
+                "updatedAt": "2026-10-16T13:55:06.142Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "25b98113-baf9-514f-9214-1e301e8eeb0a",
+                      "name": "Label 2"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "cd688073-a886-5271-b6c0-a4f6dba84c52",
+                "identifier": "ENG-6",
+                "title": "Draft the on-call handover notes",
+                "url": "https://linear.app/acme/issue/ENG-6/task",
+                "estimate": 2,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-16T13:55:29.229Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:08.262Z",
+                "updatedAt": "2026-10-16T13:55:29.243Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "88e52cb6-70ef-5a34-af82-170aa3e8a087",
+                      "name": "Label 6"
+                    },
+                    {
+                      "id": "6c12f36b-a61d-535a-b278-65eabdf35a13",
+                      "name": "Label 4"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "55b64e74-e2b6-5f4a-b296-f2e8c31e22e9",
+                "identifier": "ENG-7",
+                "title": "Fix flaky health check on the gateway",
+                "url": "https://linear.app/acme/issue/ENG-7/task",
+                "estimate": 1,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-16T13:56:05.073Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:07.254Z",
+                "updatedAt": "2026-10-16T13:56:05.086Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "16eb4a34-1ab3-5502-874c-a306e675d6cb",
+                      "name": "Label 7"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "a17bb9ab-fec9-5f03-848e-1bf60874ed13",
+                "identifier": "ENG-8",
+                "title": "Update the runbook for certificate renewal",
+                "url": "https://linear.app/acme/issue/ENG-8/task",
+                "estimate": 4,
+                "dueDate": "2026-10-15",
+                "completedAt": "2026-10-14T14:29:50.428Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:06.057Z",
+                "updatedAt": "2026-10-14T14:29:50.457Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "ed70b71f-79d3-5dcd-9f14-2f4efb48d4c1",
+                "identifier": "ENG-9",
+                "title": "Consultations",
+                "url": "https://linear.app/acme/issue/ENG-9/task",
+                "estimate": 4,
+                "dueDate": "2026-10-15",
+                "completedAt": "2026-10-15T15:33:50.330Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:04.510Z",
+                "updatedAt": "2026-10-15T15:33:50.364Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "9606d347-8627-53cf-97e1-3e6660398ebf",
+                "identifier": "ENG-10",
+                "title": "Audit access to the shared buckets",
+                "url": "https://linear.app/acme/issue/ENG-10/task",
+                "estimate": 5,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T13:55:49.617Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:02.990Z",
+                "updatedAt": "2026-10-14T13:55:49.637Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "7bea7503-17da-514f-9e68-36cc438b8a00",
+                "identifier": "ENG-11",
+                "title": "Plan the capacity review",
+                "url": "https://linear.app/acme/issue/ENG-11/task",
+                "estimate": 2,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T13:55:50.783Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:01.552Z",
+                "updatedAt": "2026-10-14T13:55:50.802Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "6c12f36b-a61d-535a-b278-65eabdf35a13",
+                      "name": "Label 4"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "a164ff30-4f69-5a7c-b36a-6769260059b5",
+                "identifier": "ENG-12",
+                "title": "Investigate slow queries on the reporting node",
+                "url": "https://linear.app/acme/issue/ENG-12/task",
+                "estimate": 1,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T12:06:39.349Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:22:00.212Z",
+                "updatedAt": "2026-10-14T12:06:39.379Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "16eb4a34-1ab3-5502-874c-a306e675d6cb",
+                      "name": "Label 7"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "e6387449-8591-5e88-846b-66b1ce086409",
+                "identifier": "ENG-13",
+                "title": "Document the release checklist",
+                "url": "https://linear.app/acme/issue/ENG-13/task",
+                "estimate": 5,
+                "dueDate": "2026-10-13",
+                "completedAt": "2026-10-13T14:53:41.927Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:59.082Z",
+                "updatedAt": "2026-10-13T14:53:41.953Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "f50ba65d-0c6f-5f43-978f-f229fc06a22e",
+                "identifier": "ENG-14",
+                "title": "Replace the expired monitoring token",
+                "url": "https://linear.app/acme/issue/ENG-14/task",
+                "estimate": 3,
+                "dueDate": "2026-10-13",
+                "completedAt": "2026-10-13T14:53:43.153Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:57.763Z",
+                "updatedAt": "2026-10-13T14:53:43.177Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "d461cb40-2266-5b48-8eae-f319a01e0f4b",
+                "identifier": "ENG-15",
+                "title": "Tune alert thresholds for disk usage",
+                "url": "https://linear.app/acme/issue/ENG-15/task",
+                "estimate": 2,
+                "dueDate": "2026-10-12",
+                "completedAt": "2026-10-12T10:18:03.864Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:56.333Z",
+                "updatedAt": "2026-10-12T10:18:04.052Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "6c12f36b-a61d-535a-b278-65eabdf35a13",
+                      "name": "Label 4"
+                    },
+                    {
+                      "id": "4f7e6b9b-fd02-5d84-8e37-af415bb4db46",
+                      "name": "Label 8"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "52bce3ac-25e7-5726-9e67-1e1d20063ce6",
+                "identifier": "ENG-16",
+                "title": "Prepare the quarterly infrastructure summary",
+                "url": "https://linear.app/acme/issue/ENG-16/task",
+                "estimate": 2,
+                "dueDate": "2026-10-12",
+                "completedAt": "2026-10-12T10:18:06.330Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:55.066Z",
+                "updatedAt": "2026-10-12T10:18:06.353Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "25b98113-baf9-514f-9214-1e301e8eeb0a",
+                      "name": "Label 2"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "70bb7264-6476-5e24-a09a-3a96855286b2",
+                "identifier": "ENG-17",
+                "title": "Check the firewall rules of the edge proxies",
+                "url": "https://linear.app/acme/issue/ENG-17/task",
+                "estimate": 3,
+                "dueDate": "2026-10-12",
+                "completedAt": "2026-10-12T10:18:08.365Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:53.770Z",
+                "updatedAt": "2026-10-12T10:18:08.500Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    }
+                  ]
+                },
+                "parent": {
+                  "identifier": "ENG-3"
+                },
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "3d51db9c-6264-54e5-aa83-2d629742a5cc",
+                "identifier": "ENG-18",
+                "title": "Write the post-incident summary",
+                "url": "https://linear.app/acme/issue/ENG-18/task",
+                "estimate": 1,
+                "dueDate": "2026-10-12",
+                "completedAt": "2026-10-12T11:06:23.492Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-12T07:21:48.033Z",
+                "updatedAt": "2026-10-12T11:06:23.513Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "16eb4a34-1ab3-5502-874c-a306e675d6cb",
+                      "name": "Label 7"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "5a6bfebc-74cc-517e-8fb2-a024cdf73117",
+                "identifier": "ENG-3",
+                "title": "Upgrade the base image of the build runners",
+                "url": "https://linear.app/acme/issue/ENG-3/task",
+                "estimate": 1,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-16T13:55:20.889Z",
+                "canceledAt": null,
+                "createdAt": "2026-09-28T07:27:28.143Z",
+                "updatedAt": "2026-10-16T13:55:20.905Z",
+                "priority": 3,
+                "state": {
+                  "id": "e2db4f75-2841-5e09-927f-dcd38df6a056",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+                      "name": "Label 5"
+                    },
+                    {
+                      "id": "4f7e6b9b-fd02-5d84-8e37-af415bb4db46",
+                      "name": "Label 8"
+                    }
+                  ]
+                },
+                "parent": null,
+                "children": {
+                  "nodes": [
+                    {
+                      "id": "6e382c5f-64bf-5cc5-a1f7-ee87216da3d5"
+                    },
+                    {
+                      "id": "a17bb9ab-fec9-5f03-848e-1bf60874ed13"
+                    },
+                    {
+                      "id": "ed70b71f-79d3-5dcd-9f14-2f4efb48d4c1"
+                    },
+                    {
+                      "id": "9606d347-8627-53cf-97e1-3e6660398ebf"
+                    },
+                    {
+                      "id": "7bea7503-17da-514f-9e68-36cc438b8a00"
+                    },
+                    {
+                      "id": "e6387449-8591-5e88-846b-66b1ce086409"
+                    },
+                    {
+                      "id": "f50ba65d-0c6f-5f43-978f-f229fc06a22e"
+                    },
+                    {
+                      "id": "d461cb40-2266-5b48-8eae-f319a01e0f4b"
+                    },
+                    {
+                      "id": "52bce3ac-25e7-5726-9e67-1e1d20063ce6"
+                    },
+                    {
+                      "id": "70bb7264-6476-5e24-a09a-3a96855286b2"
+                    },
+                    {
+                      "id": "e60de0ea-249a-553e-8d5a-b2d629f2d218"
+                    },
+                    {
+                      "id": "ac90480a-8c42-5878-a3f5-8ca4c3c661d4"
+                    },
+                    {
+                      "id": "53301d50-f031-5407-8288-70efb8956b8c"
+                    }
+                  ]
+                }
+              }
+            ],
+            "pageInfo": {
+              "hasNextPage": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

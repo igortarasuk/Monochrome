@@ -1,0 +1,143 @@
+
+[graph]
+all-features = false
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, reached only via iced text shaping; re-check at every iced bump" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, reached only via iced_wgpu's resvg/usvg (svg feature, Material file icons); re-check at every iced bump" },
+  { id = "RUSTSEC-2026-0370", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
+  { id = "RUSTSEC-2026-0372", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
+]
+
+[licenses]
+version = 2
+allow = [
+  "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause",
+  "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016",
+  "MPL-2.0", "OFL-1.1", "CC0-1.0", "BSL-1.0", "0BSD",
+  "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+skip = [
+  { crate = "nix@0.28.0", reason = "transitive; the workspace uses 0.31 (TG1)" },
+  { crate = "nix@0.29.0", reason = "transitive; the workspace uses 0.31 (TG1)" },
+]
+deny = [
+  { crate = "git2", reason = "git is argv through mono-git::run" },
+  { crate = "tauri", reason = "no webview" },
+  { crate = "wry", reason = "no webview" },
+  { crate = "sqlx", reason = "rusqlite is the one driver" },
+  { crate = "diesel", reason = "rusqlite is the one driver" },
+  { crate = "egui", reason = "iced is the toolkit" },
+  { crate = "gpui", reason = "iced is the toolkit" },
+  { crate = "gtk-sys", reason = "rfd uses the XDG portal, not GTK" },
+  { crate = "async-std", reason = "tokio is the runtime" },
+  { crate = "tree-sitter-dockerfile", reason = "pins tree-sitter 0.20; use tree-sitter-dockerfile-updated" },
+  { crate = "tree-sitter-toml", reason = "unmaintained; use tree-sitter-toml-ng" },
+  { crate = "crop", reason = "ropey is the editor's rope" },
+  { crate = "xi-rope", reason = "ropey is the editor's rope" },
+  { crate = "jumprope", reason = "ropey is the editor's rope" },
+  { crate = "similar", reason = "imara-diff is the line diff" },
+  { crate = "helix-core", reason = "no dependency on another editor's internals" },
+  { crate = "reqwest", reason = "ureq is the HTTP client" },
+  { crate = "age", reason = "secrets.vault is the vault format; an old vault.age is read once by vault/legacy.rs" },
+  { crate = "rage", reason = "secrets.vault is the vault format" },
+  { crate = "sequoia-openpgp", reason = "secrets.vault is the vault format" },
+  { crate = "pgp", reason = "secrets.vault is the vault format" },
+  { crate = "aes-gcm", wrappers = ["ssh-cipher"], reason = "XChaCha20-Poly1305 is the vault cipher; ssh-cipher may use it only to open a passphrase-protected OpenSSH key file (MEM step 5)" },
+  { crate = "aes-gcm-siv", reason = "XChaCha20-Poly1305 is the vault cipher" },
+  { crate = "sodiumoxide", reason = "RustCrypto chacha20poly1305 is the vault cipher; no hand-rolled crypto" },
+  { crate = "orion", reason = "RustCrypto chacha20poly1305 is the vault cipher; no hand-rolled crypto" },
+  { crate = "oo7", reason = "the keyring crate is the one keyring API" },
+  { crate = "keyring-core", reason = "keyring 3 is the keyring API; v4 split crates need a decision" },
+  { crate = "dbus-secret-service", reason = "keyring uses async-secret-service over zbus, never libdbus" },
+  { crate = "libdbus-sys", reason = "no linked libdbus; D-Bus is zbus, pure Rust" },
+  { crate = "fancy-regex", reason = "regex is the one pattern engine; no backtracking engines (mono-git search)" },
+  { crate = "onig", reason = "regex is the one pattern engine; no C engines (mono-git search)" },
+  { crate = "pcre2", reason = "regex is the one pattern engine; no C engines (mono-git search)" },
+  { crate = "comrak", reason = "pulldown-cmark is the one Markdown engine" },
+  { crate = "markdown", reason = "markdown-rs: pulldown-cmark is the one Markdown engine" },
+  { crate = "pty-process", reason = "portable-pty is the PTY layer" },
+  { crate = "expectrl", reason = "portable-pty is the PTY layer" },
+  { crate = "rexpect", reason = "portable-pty is the PTY layer" },
+  { crate = "jsonrpsee", reason = "the RPC layer is mono-agents::rpc over serde_json" },
+  { crate = "jsonrpc-core", reason = "the RPC layer is mono-agents::rpc over serde_json" },
+  { crate = "jsonrpc", reason = "the RPC layer is mono-agents::rpc over serde_json" },
+  { crate = "rust-mcp-sdk", reason = "rmcp is the one MCP SDK" },
+  { crate = "rust-mcp-schema", reason = "rmcp is the one MCP SDK" },
+  { crate = "mcp-sdk", reason = "rmcp is the one MCP SDK" },
+  { crate = "mcp-core", reason = "rmcp is the one MCP SDK" },
+  { crate = "mcp-server", reason = "rmcp is the one MCP SDK" },
+  { crate = "mcpkit", reason = "rmcp is the one MCP SDK" },
+  { crate = "nsvg", reason = "iced's svg feature (resvg) draws icons (12-visual-language.md)" },
+  { crate = "librsvg", reason = "no linked librsvg; iced's resvg draws icons (12-visual-language.md)" },
+  { crate = "vt100", reason = "alacritty_terminal is the terminal emulation" },
+  { crate = "termwiz", reason = "alacritty_terminal is the terminal emulation" },
+  { crate = "wezterm-term", reason = "alacritty_terminal is the terminal emulation" },
+  { crate = "iced_term", reason = "the terminal widget is ours over alacritty_terminal" },
+  { crate = "pdfium-render", reason = "hayro draws PDF pages, pure Rust" },
+  { crate = "mupdf", reason = "MuPDF is AGPL; hayro draws PDF pages" },
+  { crate = "mupdf-sys", reason = "MuPDF is AGPL; hayro draws PDF pages" },
+  { crate = "poppler-rs", reason = "no linked poppler; hayro draws PDF pages" },
+  { crate = "pdf-render", reason = "hayro is the one PDF renderer" },
+  { crate = "exr", reason = "no OpenEXR: iced uses image-without-codecs" },
+  { crate = "ravif", reason = "no AVIF encoder: iced uses image-without-codecs (2026-10-26-paste-unmaintained.md)" },
+  { crate = "rav1e", reason = "no AV1 encoder: iced uses image-without-codecs (2026-10-26-paste-unmaintained.md)" },
+  { crate = "clipboard", reason = "arboard is the clipboard library" },
+  { crate = "copypasta", reason = "arboard is the clipboard library" },
+  { crate = "cli-clipboard", reason = "arboard is the clipboard library" },
+  { crate = "terminal-clipboard", reason = "arboard is the clipboard library" },
+  { crate = "x11-clipboard", reason = "arboard owns the X11 clipboard path" },
+  { crate = "lz4_flex", reason = "zstd is the audit payload codec" },
+  { crate = "lz4", reason = "zstd is the audit payload codec" },
+  { crate = "brotli", reason = "zstd is the audit payload codec; only hayro-cmap may bring it", wrappers = ["hayro-cmap"] },
+  { crate = "snap", reason = "zstd is the audit payload codec" },
+  { crate = "sha256", reason = "sha2 computes audit digests" },
+  { crate = "glob", reason = "globset matches policy patterns" },
+  { crate = "wildmatch", reason = "globset matches policy patterns" },
+  { crate = "wax", reason = "globset matches policy patterns" },
+  { crate = "birdcage", reason = "landlock is the session sandbox" },
+  { crate = "extrasafe", reason = "landlock is the session sandbox" },
+  { crate = "hakoniwa", reason = "landlock is the session sandbox" },
+  { crate = "seccompiler", reason = "landlock is the session sandbox; seccomp needs a decision" },
+  { crate = "libseccomp", reason = "landlock is the session sandbox; no C sandbox library" },
+  { crate = "axum", reason = "hyper is the one HTTP server, loopback only" },
+  { crate = "warp", reason = "hyper is the one HTTP server, loopback only" },
+  { crate = "actix-web", reason = "hyper is the one HTTP server, loopback only" },
+  { crate = "tiny_http", reason = "hyper is the one HTTP server, loopback only" },
+  { crate = "hyper-tls", reason = "hyper-rustls is the proxy's TLS" },
+  { crate = "native-tls", reason = "rustls is the one TLS stack" },
+  { crate = "openssl", reason = "rustls is the one TLS stack" },
+  { crate = "libflate", reason = "flate2 decodes proxied answers" },
+  { crate = "async-compression", reason = "flate2 decodes proxied answers off the I/O threads" },
+  { crate = "hyperscan", reason = "gitleaks rules run on regex + aho-corasick; no C matcher" },
+  { crate = "vectorscan-rs", reason = "gitleaks rules run on regex + aho-corasick; no C matcher (09-audit-and-policy.md)" },
+  { crate = "daachorse", reason = "aho-corasick is the one multi-pattern matcher (09-audit-and-policy.md)" },
+  { crate = "shell-words", wrappers = ["portable-pty"], reason = "argv only, never a shell; allowed only inside portable-pty, the PTY layer" },
+]
+
+[[bans.features]]
+crate = "iced"
+deny = ["image"]
+reason = "allocate through iced_runtime; codecs stay out"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

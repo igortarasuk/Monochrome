@@ -1,0 +1,25 @@
+{
+  "data": {
+    "cycles": {
+      "nodes": [
+        {
+          "id": "57bb4a75-a63e-5b2f-becc-76b207991a16",
+          "number": 77,
+          "name": "2026 | Week 43",
+          "startsAt": "2026-10-18T21:00:00.000Z",
+          "endsAt": "2026-10-25T22:00:00.000Z",
+          "team": {
+            "id": "666e6686-a338-5af1-856b-15fa3080b5a3",
+            "key": "ENG"
+          },
+          "issues": {
+            "nodes": [],
+            "pageInfo": {
+              "hasNextPage": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

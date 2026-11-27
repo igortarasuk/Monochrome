@@ -1,0 +1,18 @@
+{
+  "data": {
+    "viewer": {
+      "id": "21e1dc67-dbd3-5550-9a3e-10bd43338489",
+      "name": "Alice Example",
+      "email": "alice@example.com",
+      "teams": {
+        "nodes": [
+          {
+            "id": "666e6686-a338-5af1-856b-15fa3080b5a3",
+            "key": "ENG",
+            "name": "Acme Engineering"
+          }
+        ]
+      }
+    }
+  }
+}

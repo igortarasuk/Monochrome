@@ -1,0 +1,26 @@
+
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 2 }
+fail-fast = false
+
+[profile.quick]
+default-filter = "kind(lib) & !test(/(^|::)slow_/)"
+fail-fast = true
+
+[profile.full]
+default-filter = "all()"
+retries = 0
+
+[test-groups]
+heavy = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = """
+test(=store::sessions::search::tests::a_transcript_over_the_cap_is_counted_when_its_first_part_holds_nothing)
+| test(=views::repo::diff_view::tests::the_word_tint_sits_on_the_ink_of_the_changed_glyphs)
+| test(=views::repo::diff_view::tests::each_word_run_of_a_line_sits_on_its_own_changed_glyphs)
+| test(=views::repo::tests::frames::moving_and_wheeling_over_the_commits_settles_and_moves_only_the_hovered_row)
+"""
+test-group = "heavy"
+threads-required = "num-cpus"
+slow-timeout = { period = "120s", terminate-after = 2 }

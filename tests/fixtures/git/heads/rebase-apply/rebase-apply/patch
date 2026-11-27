@@ -1,0 +1,7 @@
+diff --git a/f4.txt b/f4.txt
+index 97135c5f6523bf39a57be68590ce291653262c2b..78981922613b2afb6025042ff6bd878ac1994e85 100644
+--- a/f4.txt
++++ b/f4.txt
+@@ -1 +1 @@
+-line 4
++a

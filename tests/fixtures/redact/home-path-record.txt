@@ -1,0 +1,1 @@
+Claude Code keeps its own memory under /Users/acme/.claude-work/projects/-Users-acme-Documents-Stage-monochrome/memory/, not in the repository. A relative CLAUDE_CONFIG_DIR (Users/acme/.claude-work, no leading slash) makes Claude Code create a Users/ directory inside the repository and every worktree; set it to /Users/acme/.claude-work.

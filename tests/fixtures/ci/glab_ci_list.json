@@ -1,0 +1,41 @@
+[
+  {
+    "id": 412472,
+    "iid": 604,
+    "project_id": 1349,
+    "status": "success",
+    "source": "schedule",
+    "ref": "master",
+    "sha": "e91d14b41f754480121c7bb74ee069831b4aa61d",
+    "name": "",
+    "web_url": "https://gitlab.example.com/acme/widget/-/pipelines/412472",
+    "updated_at": "2026-10-16T06:10:25.881Z",
+    "created_at": "2026-10-16T06:03:08.74Z"
+  },
+  {
+    "id": 412346,
+    "iid": 603,
+    "project_id": 1349,
+    "status": "success",
+    "source": "schedule",
+    "ref": "master",
+    "sha": "e91d14b41f754480121c7bb74ee069831b4aa61d",
+    "name": "",
+    "web_url": "https://gitlab.example.com/acme/widget/-/pipelines/412346",
+    "updated_at": "2026-10-16T03:10:10.034Z",
+    "created_at": "2026-10-16T03:03:05.314Z"
+  },
+  {
+    "id": 412214,
+    "iid": 602,
+    "project_id": 1349,
+    "status": "success",
+    "source": "schedule",
+    "ref": "master",
+    "sha": "e91d14b41f754480121c7bb74ee069831b4aa61d",
+    "name": "",
+    "web_url": "https://gitlab.example.com/acme/widget/-/pipelines/412214",
+    "updated_at": "2026-10-16T00:10:14.366Z",
+    "created_at": "2026-10-16T00:03:14.881Z"
+  }
+]

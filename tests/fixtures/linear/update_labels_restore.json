@@ -1,0 +1,27 @@
+{
+  "data": {
+    "issueUpdate": {
+      "success": true,
+      "issue": {
+        "id": "6300bca7-817d-44e4-ad6f-d87f2155cac2",
+        "identifier": "ENG-1",
+        "updatedAt": "2026-10-20T11:53:14.099Z",
+        "dueDate": "2026-10-20",
+        "labels": {
+          "nodes": [
+            {
+              "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+              "name": "Label 1",
+              "color": "#5e6ad2"
+            },
+            {
+              "id": "1b5cdd90-635c-47ac-9ffa-a62e93e78480",
+              "name": "Label 2",
+              "color": "#4cb782"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

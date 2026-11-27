@@ -1,0 +1,425 @@
+{
+ "data": {
+  "issues": {
+   "pageInfo": {
+    "hasNextPage": false
+   },
+   "nodes": [
+    {
+     "identifier": "ENG-101",
+     "title": "Closed step 1",
+     "estimate": 3,
+     "startedAt": null,
+     "completedAt": "2026-11-26T12:00:26.254Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003e9"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-102",
+     "title": "Closed step 2",
+     "estimate": 2,
+     "startedAt": null,
+     "completedAt": "2026-11-26T12:00:05.601Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ea"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-103",
+     "title": "Closed step 3",
+     "estimate": 1,
+     "startedAt": "2026-11-25T13:46:48.087Z",
+     "completedAt": "2026-11-25T17:45:09.243Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003eb"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003eb"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-104",
+     "title": "Closed step 4",
+     "estimate": 2,
+     "startedAt": "2026-11-20T16:44:12.493Z",
+     "completedAt": "2026-11-20T18:33:35.827Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ec"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-105",
+     "title": "Closed step 5",
+     "estimate": 7,
+     "startedAt": "2026-11-11T09:27:41.239Z",
+     "completedAt": "2026-11-20T18:04:58.549Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ed"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-106",
+     "title": "Closed step 6",
+     "estimate": 1,
+     "startedAt": null,
+     "completedAt": "2026-11-25T17:51:27.724Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ee"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ee"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-107",
+     "title": "Closed step 7",
+     "estimate": 1,
+     "startedAt": null,
+     "completedAt": "2026-11-25T17:51:26.336Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ef"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003ef"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-108",
+     "title": "Closed step 8",
+     "estimate": 3,
+     "startedAt": "2026-10-30T14:18:22.863Z",
+     "completedAt": "2026-11-20T13:52:11.744Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f0"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f0"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-109",
+     "title": "Closed step 9",
+     "estimate": null,
+     "startedAt": "2026-10-26T08:38:47.814Z",
+     "completedAt": "2026-11-20T14:05:55.606Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "displayName": "ada.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f1"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f1"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-110",
+     "title": "Closed step 10",
+     "estimate": 1,
+     "startedAt": "2026-11-26T09:11:15.572Z",
+     "completedAt": "2026-11-26T12:04:36.491Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "displayName": "bo.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f2"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-111",
+     "title": "Closed step 11",
+     "estimate": 1,
+     "startedAt": "2026-11-25T14:55:27.561Z",
+     "completedAt": "2026-11-25T15:42:57.404Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "displayName": "bo.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f3"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-112",
+     "title": "Closed step 12",
+     "estimate": 1,
+     "startedAt": null,
+     "completedAt": "2026-11-20T15:01:47.994Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "displayName": "bo.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f4"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-113",
+     "title": "Closed step 13",
+     "estimate": 1,
+     "startedAt": "2026-11-25T13:29:55.406Z",
+     "completedAt": "2026-11-25T13:35:49.384Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "displayName": "cy.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f5"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f5"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-114",
+     "title": "Closed step 14",
+     "estimate": 1,
+     "startedAt": "2026-11-24T12:36:31.234Z",
+     "completedAt": "2026-11-24T12:36:32.242Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "displayName": "cy.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f6"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f6"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-115",
+     "title": "Closed step 15",
+     "estimate": 3,
+     "startedAt": null,
+     "completedAt": "2026-11-20T13:43:52.378Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "displayName": "di.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f7"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-116",
+     "title": "Closed step 16",
+     "estimate": 2,
+     "startedAt": null,
+     "completedAt": "2026-11-20T08:40:16.316Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "displayName": "di.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f8"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": []
+     }
+    },
+    {
+     "identifier": "ENG-117",
+     "title": "Closed step 17",
+     "estimate": 1,
+     "startedAt": "2026-11-18T17:07:55.868Z",
+     "completedAt": "2026-11-19T11:58:01.191Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "displayName": "di.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f9"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003f9"
+       }
+      ]
+     }
+    },
+    {
+     "identifier": "ENG-118",
+     "title": "Closed step 18",
+     "estimate": 1,
+     "startedAt": "2026-11-17T12:21:34.770Z",
+     "completedAt": "2026-11-19T15:13:03.082Z",
+     "assignee": {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "displayName": "di.acme"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003fa"
+       }
+      ]
+     },
+     "comments": {
+      "nodes": [
+       {
+        "id": "00000000-0000-0000-0000-0000000003fa"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

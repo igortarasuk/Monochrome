@@ -1,0 +1,17 @@
+{
+  "data": {
+    "issueUpdate": {
+      "success": true,
+      "issue": {
+        "id": "c9200a85-38f2-44ac-9ac3-14829334e8e5",
+        "identifier": "ENG-1",
+        "updatedAt": "2026-10-15T21:50:23.049Z",
+        "state": {
+          "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+          "name": "In Progress",
+          "type": "started"
+        }
+      }
+    }
+  }
+}

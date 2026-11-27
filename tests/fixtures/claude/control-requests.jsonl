@@ -1,0 +1,11 @@
+{"type":"control_request","request_id":"r1","request":{"subtype":"set_permission_mode","mode":"plan"}}
+{"type":"control_request","request_id":"r2","request":{"subtype":"set_model","model":"sonnet"}}
+{"type":"control_request","request_id":"r3","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":1024}}
+{"type":"control_request","request_id":"r4","request":{"subtype":"set_permission_mode","mode":"bogus"}}
+{"type":"control_request","request_id":"m1","request":{"subtype":"set_permission_mode","mode":"manual"}}
+{"type":"control_request","request_id":"m2","request":{"subtype":"set_model","model":"no-such-model-x"}}
+{"type":"control_request","request_id":"m3","request":{"subtype":"set_model"}}
+{"type":"control_request","request_id":"e3","request":{"subtype":"apply_flag_settings","settings":{"effortLevel":"low"}}}
+{"type":"control_request","request_id":"g0","request":{"subtype":"get_settings"}}
+{"type":"control_request","request_id":"g1","request":{"subtype":"apply_flag_settings","settings":{"effortLevel":"low"}}}
+{"type":"control_request","request_id":"g2","request":{"subtype":"get_settings"}}

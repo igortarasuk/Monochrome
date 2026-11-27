@@ -1,0 +1,10 @@
+Add the deploy script
+
+deploy/run.sh
+Wire deploy into CI
+
+ci.yml
+my notes.md
+Drop the notes
+
+my notes.md

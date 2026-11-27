@@ -1,0 +1,317 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use mono_core::redact::{Home, Named, Rule, Rules, Scope};
+
+use crate::audit::{AuditStore, Entry, Kind, Source as AuditSource};
+use crate::proxy::{Hub, LiveRules};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+    pub parent: Option<i64>,
+    pub session: Option<String>,
+    pub repo: Option<String>,
+    pub argv: Vec<String>,
+    pub cwd: Option<String>,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+pub const COMPOSER_SECRET: &str = "COMPOSER_SECRET_";
+
+struct SessionRules {
+    settings: Vec<Rule>,
+    own: Vec<Rule>,
+    values: Vec<Named>,
+    sensitive: Vec<String>,
+    structural: Vec<String>,
+    home: Home,
+    live: LiveRules,
+}
+
+impl SessionRules {
+    fn recompile(&self, list: &[Rule]) -> Result<(), String> {
+        let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        let compiled = Rules::compile(list, &self.values)
+            .and_then(|r| r.with_sensitive_files(&self.sensitive))
+            .map_err(mono_core::err::text)?
+            .protecting(&self.structural)
+            .with_home(&self.home)
+            .remembering()
+            .adopt(&live);
+        *live = Arc::new(compiled);
+        Ok(())
+    }
+}
+
+pub struct Gatekeeper {
+    archive: Option<Arc<AuditStore>>,
+    proxy: Option<Arc<Hub>>,
+    redaction: Mutex<HashMap<String, SessionRules>>,
+    home: Home,
+    plain: std::sync::OnceLock<Arc<Rules>>,
+}
+
+pub const UNKNOWN_SESSION: &str = "unknown";
+
+impl std::fmt::Debug for Gatekeeper {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gatekeeper")
+            .field("archive", &self.archive.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Gatekeeper {
+    pub fn new(archive: Option<Arc<AuditStore>>) -> Self {
+        Self {
+            archive,
+            proxy: None,
+            redaction: Mutex::new(HashMap::new()),
+            home: Home::default(),
+            plain: std::sync::OnceLock::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_home(mut self, home: Home) -> Self {
+        self.home = home;
+        self.plain = std::sync::OnceLock::new();
+        self
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+
+    #[must_use]
+    pub fn with_proxy(mut self, hub: Arc<Hub>) -> Self {
+        self.proxy = Some(hub);
+        self
+    }
+
+    pub fn proxy(&self) -> Option<&Arc<Hub>> {
+        self.proxy.as_ref()
+    }
+
+    pub fn vault(&self) -> Option<Arc<crate::vault::Vault>> {
+        self.open_vault().ok()
+    }
+
+    pub fn open_vault(&self) -> Result<Arc<crate::vault::Vault>, crate::vault::Shut> {
+        self.proxy().ok_or(crate::vault::Shut::Closed)?.open_vault()
+    }
+
+    pub fn set_rules(
+        &self,
+        session: &str,
+        rules: Vec<Rule>,
+        values: Vec<Named>,
+        sensitive: Vec<String>,
+    ) -> Result<LiveRules, String> {
+        let compiled = Rules::compile(&rules, &values)
+            .and_then(|r| r.with_sensitive_files(&sensitive))
+            .map_err(mono_core::err::text)?
+            .with_home(&self.home)
+            .remembering();
+        let live: LiveRules = Arc::new(Mutex::new(Arc::new(compiled)));
+        let mut all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        all.insert(
+            session.to_owned(),
+            SessionRules {
+                settings: rules,
+                own: Vec::new(),
+                values,
+                sensitive,
+                structural: Vec::new(),
+                home: self.home.clone(),
+                live: live.clone(),
+            },
+        );
+        Ok(live)
+    }
+
+    pub fn add_session_rule(&self, session: &str, rule: Rule) -> Result<(), String> {
+        if rule.scope != Scope::Session {
+            return Err(format!(
+                "rule {}: only session rules are added here",
+                rule.id
+            ));
+        }
+        mono_core::redact::check_one(&rule).map_err(mono_core::err::text)?;
+        let mut all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let one = all
+            .get_mut(session)
+            .ok_or_else(|| "the session has no registered rules".to_owned())?;
+        if one.own.iter().chain(&one.settings).any(|r| r.id == rule.id) {
+            return Err(format!("rule {}: the id is used already", rule.id));
+        }
+        let mut own = one.own.clone();
+        own.insert(0, rule);
+        let list: Vec<Rule> = own.iter().chain(&one.settings).cloned().collect();
+        one.recompile(&list)?;
+        one.own = own;
+        Ok(())
+    }
+
+    pub fn keep_whole(&self, session: &str, values: &[String]) -> Result<(), String> {
+        let mut all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let one = all
+            .get_mut(session)
+            .ok_or_else(|| "the session has no registered rules".to_owned())?;
+        let new: Vec<String> = values
+            .iter()
+            .filter(|v| !v.is_empty() && !one.structural.contains(v))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let old = one.structural.len();
+        one.structural.extend(new);
+        let list: Vec<Rule> = one.own.iter().chain(&one.settings).cloned().collect();
+        one.recompile(&list)
+            .inspect_err(|_| one.structural.truncate(old))
+    }
+
+    pub fn store_composer_secrets(
+        &self,
+        session: Option<&str>,
+        values: &[String],
+    ) -> Result<Vec<String>, String> {
+        let vault = self
+            .proxy
+            .as_ref()
+            .and_then(|h| h.vault())
+            .ok_or("the vault is not open")?;
+        let mut taken = vault.names().map_err(mono_core::err::text)?;
+        let mut out = Vec::with_capacity(values.len());
+        for value in values {
+            let name = (1..=taken.len() + 1)
+                .map(|n| format!("{COMPOSER_SECRET}{n}"))
+                .find(|n| !taken.contains(n))
+                .unwrap_or_default();
+            vault
+                .set(
+                    &name,
+                    value,
+                    Vec::new(),
+                    mono_core::domain::SecretApproval::AlwaysAsk,
+                )
+                .map_err(mono_core::err::text)?;
+            if let Some(s) = session {
+                let mut rule = Rule::new(
+                    &format!("composer-{name}"),
+                    mono_core::redact::Match::Literal(value.clone()),
+                );
+                rule.scope = Scope::Session;
+                let _ = self.add_session_rule(s, rule);
+            }
+            taken.push(name.clone());
+            out.push(name);
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn values_of(&self, session: &str) -> (Vec<Named>, Vec<Named>) {
+        let all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(one) = all.get(session) else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut added = Vec::new();
+        for r in &one.own {
+            let name = r.id.strip_prefix("composer-");
+            if let (Some(name), mono_core::redact::Match::Literal(v)) = (name, &r.matcher) {
+                added.push((name.to_owned(), v.clone().into()));
+            }
+        }
+        (one.values.clone(), added)
+    }
+
+    pub(crate) fn rules_now(&self, session: &str) -> Option<Arc<Rules>> {
+        let all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let one = all.get(session)?;
+        Some(
+            one.live
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        )
+    }
+
+    pub fn rules_for(&self, session: Option<&str>) -> Arc<Rules> {
+        let all = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match session.and_then(|s| all.get(s)) {
+            Some(one) => crate::proxy::current(&one.live),
+            None => self.plain().clone(),
+        }
+    }
+
+    pub fn unregister(&self, session: &str) {
+        let mut rules = self
+            .redaction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        rules.remove(session);
+    }
+
+    fn plain(&self) -> &Arc<Rules> {
+        self.plain.get_or_init(|| {
+            let all = mono_core::redact::builtin_rules();
+            let (rules, failed) = Rules::compile_or_none(&all);
+            if let Some(e) = failed {
+                tracing::error!("built-in rules do not compile: {e}");
+            }
+            Arc::new(rules.with_home(&self.home))
+        })
+    }
+
+    fn append(&self, entry: Entry) -> Option<i64> {
+        let archive = self.archive.as_ref()?;
+        archive
+            .append(entry)
+            .map_err(|e| tracing::warn!("policy decision not archived: {e}"))
+            .ok()
+    }
+
+    pub fn record_command(&self, ran: &Ran) -> Option<i64> {
+        let outcome = ran
+            .exit_code
+            .map_or_else(|| "error".to_owned(), |c| format!("exit:{c}"));
+        let subject = serde_json::to_string(&ran.argv).unwrap_or_default();
+        let mut e =
+            Entry::new(Kind::Command, "agent", &subject, &outcome).with_source(AuditSource::Gate);
+        e.session = Some(
+            ran.session
+                .clone()
+                .unwrap_or_else(|| UNKNOWN_SESSION.into()),
+        );
+        e.repo.clone_from(&ran.repo);
+        e.cwd.clone_from(&ran.cwd);
+        e.parent = ran.parent;
+        e.payload = Some(format!("stdout:\n{}\nstderr:\n{}", ran.stdout, ran.stderr));
+        self.append(e)
+    }
+}
+
+#[cfg(test)]
+mod tests;

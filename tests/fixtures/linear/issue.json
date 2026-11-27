@@ -1,0 +1,188 @@
+{
+  "data": {
+    "issue": {
+      "id": "c9200a85-38f2-44ac-9ac3-14829334e8e5",
+      "identifier": "ENG-1",
+      "title": "Rotate deploy keys for the widget service",
+      "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+      "url": "https://linear.app/acme/issue/ENG-1/task",
+      "priority": 3,
+      "estimate": 1,
+      "createdAt": "2026-09-28T07:27:28.143Z",
+      "updatedAt": "2026-10-15T21:50:23.049Z",
+      "dueDate": "2026-10-16",
+      "state": {
+        "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+        "name": "In Progress",
+        "type": "started"
+      },
+      "team": {
+        "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+        "key": "ENG",
+        "name": "Engineering"
+      },
+      "project": {
+        "id": "91b4f83c-e44c-493f-990a-d2459cdcdc05",
+        "name": "Project A"
+      },
+      "parent": null,
+      "children": {
+        "nodes": [
+          {
+            "id": "159f983b-c96f-4491-bbe2-b13136a0a90d",
+            "identifier": "ENG-2",
+            "title": "Connect the databases to the bastion",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "70abad3f-897a-45ef-a183-fd2242653c60",
+            "identifier": "ENG-3",
+            "title": "Team sync, weekly",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "1c1b5d13-6d8d-4647-a2f3-253cd4fca2f0",
+            "identifier": "ENG-4",
+            "title": "Add node exporter role to inventory",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "0fccdb99-125f-482f-8975-71671607a629",
+            "identifier": "ENG-5",
+            "title": "Build auth dashboard templates",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "cf224914-e365-4062-8c5b-4279fc58d5e8",
+            "identifier": "ENG-6",
+            "title": "Log source tarball checksum in build",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "6828f485-9475-4ddf-9244-14885dd9f293",
+            "identifier": "ENG-7",
+            "title": "Repoint log driver to the new sink",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "09a4cc8d-6be7-4c93-94af-54084e1f6e9d",
+            "identifier": "ENG-8",
+            "title": "Consultations in chat and calls",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "72085bf3-4c74-4758-bbcf-0b874344b23e",
+            "identifier": "ENG-9",
+            "title": "Commit reusable dashboard template",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "069133c2-8d47-4591-9c65-5dd690740b36",
+            "identifier": "ENG-10",
+            "title": "Prune stale datasources",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "ea7b496a-c88a-4a00-a2d5-56058bddc216",
+            "identifier": "ENG-11",
+            "title": "Verify backups on the standby",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "04553730-8508-4e6d-9890-8cfcbfcdeab3",
+            "identifier": "ENG-12",
+            "title": "Document the on-call rotation",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "07ad3812-a354-4282-ad98-b18901bb6d13",
+            "identifier": "ENG-13",
+            "title": "Upgrade the agent on every host",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          },
+          {
+            "id": "6e87975f-4d1e-46ab-8409-78cc5e1d1534",
+            "identifier": "ENG-14",
+            "title": "Tidy the firewall rules",
+            "state": {
+              "name": "Done",
+              "type": "completed"
+            }
+          }
+        ]
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+            "name": "teleport"
+          },
+          {
+            "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+            "name": "Setup"
+          },
+          {
+            "id": "61515fa0-0afa-4f49-be82-bef6705aad8e",
+            "name": "Task"
+          }
+        ]
+      },
+      "comments": {
+        "nodes": [
+          {
+            "id": "9d8a00f8-14b8-465a-8af4-a3843f6e72bc",
+            "body": "Progress note: the role is applied on the first host.",
+            "createdAt": "2026-10-14T14:29:48.886Z",
+            "user": {
+              "name": "Ada Lovelace"
+            }
+          },
+          {
+            "id": "3c9b9771-60ee-44f4-aa01-41fdf760e1d1",
+            "body": "Progress note: the role is applied on the first host.",
+            "createdAt": "2026-10-09T14:07:01.626Z",
+            "user": {
+              "name": "Ada Lovelace"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

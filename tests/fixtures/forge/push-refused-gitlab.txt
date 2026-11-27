@@ -1,0 +1,5 @@
+Warning: Permanently added 'git.example.org' (ED25519) to the list of known hosts.
+remote: GitLab: You are not allowed to push code to protected branches on this project.
+To git.example.org:acme/widget.git
+ ! [remote rejected] HEAD -> main (pre-receive hook declined)
+error: failed to push some refs to 'git.example.org:acme/widget.git'

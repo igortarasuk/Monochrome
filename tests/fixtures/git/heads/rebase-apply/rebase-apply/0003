@@ -1,0 +1,19 @@
+From 206bb94fd06b882b071912b68c27749fe4606b83 Mon Sep 17 00:00:00 2001
+From: Acme Dev <dev@example.com>
+Date: Thu, 15 Oct 2026 12:14:50 +0300
+Subject: topic2 three
+
+---
+ f4.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/f4.txt b/f4.txt
+index 78981922613b2afb6025042ff6bd878ac1994e85..f2ad6c76f0115a6ba5b00456a849810e7ec0af20 100644
+--- a/f4.txt
++++ b/f4.txt
+@@ -1 +1 @@
+-a
++c
+-- 
+2.55.0
+

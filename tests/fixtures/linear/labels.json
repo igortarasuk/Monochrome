@@ -1,0 +1,213 @@
+{
+  "data": {
+    "viewer": {
+      "id": "c9d150a0-b259-46b2-ac67-78af9e5e09f0",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com"
+    },
+    "issueLabels": {
+      "nodes": [
+        {
+          "id": "6ae18593-1ca5-4d38-b513-d33bafb8632f",
+          "name": "Label 12"
+        },
+        {
+          "id": "568f6fd1-f365-47df-8558-046db63f1cd8",
+          "name": "Label 13"
+        },
+        {
+          "id": "ef22280a-6012-46d4-87eb-52dade624234",
+          "name": "Label 14"
+        },
+        {
+          "id": "ec1cc757-e3eb-4b5d-87af-02ce938000fb",
+          "name": "Label 8"
+        },
+        {
+          "id": "fac56951-d30f-4518-953c-234e3dba329a",
+          "name": "Label 15"
+        },
+        {
+          "id": "926a0ab2-a29d-4deb-b0eb-2ff1ec0b6186",
+          "name": "Label 16"
+        },
+        {
+          "id": "7db68ed1-88f1-4891-abb2-66fda3c343dc",
+          "name": "Label 17"
+        },
+        {
+          "id": "2d41c745-0e8b-40ee-ad53-201716ebe3b4",
+          "name": "Label 18"
+        },
+        {
+          "id": "eaac60db-8cb4-4537-bdc5-f1cd04970b74",
+          "name": "Label 19"
+        },
+        {
+          "id": "e9f537bb-042e-439a-bd2a-3fad219c26ad",
+          "name": "Label 20"
+        },
+        {
+          "id": "d008d815-d7ba-4208-8770-dbddcd15684c",
+          "name": "Label 21"
+        },
+        {
+          "id": "0bacb2cd-a72c-429c-a29b-41caf9b2b7ef",
+          "name": "Label 22"
+        },
+        {
+          "id": "cc651647-3251-4d20-a550-059826456325",
+          "name": "Label 23"
+        },
+        {
+          "id": "57218a90-8ac0-4391-841c-78d4d2713d1c",
+          "name": "Label 24"
+        },
+        {
+          "id": "29d1e0e0-1771-4920-a0b3-627b0f1bcc51",
+          "name": "Label 25"
+        },
+        {
+          "id": "87f6f0aa-f51e-42e1-baa8-d66f18428d32",
+          "name": "Label 26"
+        },
+        {
+          "id": "1bdd1724-92d5-45fe-8cd7-bd38e8fc3609",
+          "name": "Label 27"
+        },
+        {
+          "id": "23211aaf-b451-4e1b-86b9-a63b8d27b078",
+          "name": "Label 28"
+        },
+        {
+          "id": "a81da6ab-c2fc-4eb8-8c71-ca8db080461d",
+          "name": "Label 29"
+        },
+        {
+          "id": "69634317-0374-49d9-b4b8-a2a2ff1e1dcd",
+          "name": "Label 30"
+        },
+        {
+          "id": "99514960-3fa8-4e83-bc49-71fc3c1b1550",
+          "name": "Label 31"
+        },
+        {
+          "id": "52fde687-1523-4fe2-8d72-daf408d23747",
+          "name": "Label 32"
+        },
+        {
+          "id": "a7822a18-dd36-484e-b32f-b9dcb90d7f58",
+          "name": "Label 33"
+        },
+        {
+          "id": "fed9e660-7cb9-4639-a744-9d4fdd982ae1",
+          "name": "Label 34"
+        },
+        {
+          "id": "f5544ba8-df7e-404b-aba3-0293d5a36b27",
+          "name": "Label 35"
+        },
+        {
+          "id": "ce9d963e-d5e7-4b89-807c-c499af61a66f",
+          "name": "Label 36"
+        },
+        {
+          "id": "ba9e2512-2edc-4e13-a874-6cff500d45f2",
+          "name": "Label 37"
+        },
+        {
+          "id": "a7ea0355-7ca3-409c-b6b8-3abdcc96ab1c",
+          "name": "Label 38"
+        },
+        {
+          "id": "8bd2ea1b-18c5-41ce-8b54-6f69b726f7ba",
+          "name": "Label 39"
+        },
+        {
+          "id": "7d19e6af-e73d-4f89-b16a-9207e2ffab6f",
+          "name": "Label 40"
+        },
+        {
+          "id": "5fc9aadb-1f89-44b7-863a-c8430e4797ff",
+          "name": "Label 41"
+        },
+        {
+          "id": "55c2529e-fe19-4ad7-bed6-8b80613fde6f",
+          "name": "Label 42"
+        },
+        {
+          "id": "4ded1374-1a43-4238-80fa-a06c692bba62",
+          "name": "Label 43"
+        },
+        {
+          "id": "35f0c588-cc94-44f2-a4ce-ba1e9aa71960",
+          "name": "Label 44"
+        },
+        {
+          "id": "20044635-69d1-4421-b878-e1307f555636",
+          "name": "Label 45"
+        },
+        {
+          "id": "129d4b1e-5de7-41ae-b459-f6e41079c9db",
+          "name": "Label 46"
+        },
+        {
+          "id": "fa6ffacb-db81-44f8-b421-95ba133066f1",
+          "name": "Label 47"
+        },
+        {
+          "id": "60246335-e323-4d6e-a452-e776c054426a",
+          "name": "Label 48"
+        },
+        {
+          "id": "fa3c550f-ca64-4c87-b1c8-d63f576b0a8c",
+          "name": "Label 49"
+        },
+        {
+          "id": "09bd0d8f-2afb-4873-b304-c87704a2c9ad",
+          "name": "Label 50"
+        },
+        {
+          "id": "a5a71df3-0c02-4879-a904-00c454675b2c",
+          "name": "Label 51"
+        },
+        {
+          "id": "ac1062b8-85a0-49eb-bba5-b4972bb0d6c4",
+          "name": "Label 52"
+        },
+        {
+          "id": "6d54481e-f7ad-44d6-83fc-cca49d8c08b2",
+          "name": "Label 53"
+        },
+        {
+          "id": "e9040c71-e05c-478b-8e8d-4b6f3e340572",
+          "name": "Label 54"
+        },
+        {
+          "id": "86823429-7161-4376-8e3e-eb5dd71c60e9",
+          "name": "Label 55"
+        },
+        {
+          "id": "86b20141-ecce-4f66-b027-67b077d9c64e",
+          "name": "Label 4"
+        },
+        {
+          "id": "5c7f2170-e515-481f-bdc9-ec9e28ae74bc",
+          "name": "Label 56"
+        },
+        {
+          "id": "90dd8057-c443-4a3f-85d5-9e8f429827de",
+          "name": "Label 57"
+        },
+        {
+          "id": "1bfc3e2c-3f98-44d7-aaf6-0abb55e956f6",
+          "name": "Label 58"
+        },
+        {
+          "id": "3e8871c7-d3c3-4c3d-8854-a79af8364ecd",
+          "name": "Label 59"
+        }
+      ]
+    }
+  }
+}

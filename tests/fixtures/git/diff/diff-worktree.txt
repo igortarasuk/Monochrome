@@ -1,0 +1,12 @@
+diff --git a/letters.txt b/letters.txt
+index 4df0f66..166d941 100644
+--- a/letters.txt
++++ b/letters.txt
+@@ -1,6 +1,6 @@
+ a
+ B
+-c
++C
+ d
+ e
+ f

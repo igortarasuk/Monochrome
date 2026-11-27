@@ -1,0 +1,43 @@
+# A CI pipeline for the YAML scene test (nested mappings carry the
+# indent guides). Not run by anything.
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  CARGO_TERM_COLOR: always
+  REGISTRY: registry.example.com/acme
+
+build:
+  stage: build
+  image: rust:1.90
+  script:
+    - cargo build --workspace --release
+  artifacts:
+    paths:
+      - target/release/acme
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: always
+    - when: manual
+
+test:
+  stage: test
+  needs: [build]
+  services:
+    - name: postgres:16
+      alias: db
+  variables:
+    DATABASE_URL: postgres://acme:acme@db/acme
+  script:
+    - cargo nextest run --workspace
+
+deploy:
+  stage: deploy
+  environment:
+    name: staging
+    url: https://staging.example.com
+  script:
+    - ./deploy.sh staging

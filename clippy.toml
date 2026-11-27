@@ -1,0 +1,13 @@
+too-many-arguments-threshold = 8
+
+disallowed-methods = [
+  { path = "tokio::runtime::Handle::block_on", reason = "never block a thread on the runtime" },
+  { path = "tokio::runtime::Runtime::block_on", reason = "only the binary's main may block on the runtime" },
+  { path = "std::env::var_os", reason = "read the environment once at boot and inject; tests must never reach the real PATH" },
+  { path = "std::env::var", reason = "read the environment once at boot and inject; tests must never reach the real PATH" },
+]
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

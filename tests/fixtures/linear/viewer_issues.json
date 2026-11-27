@@ -1,0 +1,479 @@
+{
+  "data": {
+    "viewer": {
+      "id": "c9d150a0-b259-46b2-ac67-78af9e5e09f0",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "assignedIssues": {
+        "nodes": [
+          {
+            "id": "ee06f5e5-6002-4a46-a075-c2b89d3f0332",
+            "identifier": "ENG-15",
+            "title": "Rotate deploy keys for the widget service",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-15/task",
+            "priority": 3,
+            "estimate": 2,
+            "createdAt": "2026-10-12T07:22:08.262Z",
+            "updatedAt": "2026-10-15T21:50:27.173Z",
+            "dueDate": "2026-10-16",
+            "state": {
+              "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+              "name": "Todo",
+              "type": "unstarted"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "ac59da6e-da24-4de3-91a9-b7b54e35e1b0",
+              "name": "Project B"
+            },
+            "parent": null,
+            "children": {
+              "nodes": []
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "01f7aaa9-3bef-44db-b39a-c55909c8b2e6",
+                  "name": "General"
+                },
+                {
+                  "id": "1b5cdd90-635c-47ac-9ffa-a62e93e78480",
+                  "name": "Monitoring"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d099b5cb-2f5c-4820-a40f-8ad346b2f1e2",
+            "identifier": "ENG-16",
+            "title": "Connect the databases to the bastion",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-16/task",
+            "priority": 3,
+            "estimate": 1,
+            "createdAt": "2026-10-12T07:22:07.254Z",
+            "updatedAt": "2026-10-15T21:50:23.572Z",
+            "dueDate": "2026-10-16",
+            "state": {
+              "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+              "name": "Todo",
+              "type": "unstarted"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "ac59da6e-da24-4de3-91a9-b7b54e35e1b0",
+              "name": "Project B"
+            },
+            "parent": null,
+            "children": {
+              "nodes": []
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "ef22280a-6012-46d4-87eb-52dade624234",
+                  "name": "Calls"
+                }
+              ]
+            }
+          },
+          {
+            "id": "c9200a85-38f2-44ac-9ac3-14829334e8e5",
+            "identifier": "ENG-1",
+            "title": "Team sync, weekly",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-1/task",
+            "priority": 3,
+            "estimate": 1,
+            "createdAt": "2026-09-28T07:27:28.143Z",
+            "updatedAt": "2026-10-15T21:50:23.049Z",
+            "dueDate": "2026-10-16",
+            "state": {
+              "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+              "name": "In Progress",
+              "type": "started"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "91b4f83c-e44c-493f-990a-d2459cdcdc05",
+              "name": "Project A"
+            },
+            "parent": null,
+            "children": {
+              "nodes": [
+                {
+                  "id": "159f983b-c96f-4491-bbe2-b13136a0a90d",
+                  "identifier": "ENG-2"
+                },
+                {
+                  "id": "70abad3f-897a-45ef-a183-fd2242653c60",
+                  "identifier": "ENG-3"
+                },
+                {
+                  "id": "1c1b5d13-6d8d-4647-a2f3-253cd4fca2f0",
+                  "identifier": "ENG-4"
+                },
+                {
+                  "id": "0fccdb99-125f-482f-8975-71671607a629",
+                  "identifier": "ENG-5"
+                },
+                {
+                  "id": "cf224914-e365-4062-8c5b-4279fc58d5e8",
+                  "identifier": "ENG-6"
+                },
+                {
+                  "id": "6828f485-9475-4ddf-9244-14885dd9f293",
+                  "identifier": "ENG-7"
+                },
+                {
+                  "id": "09a4cc8d-6be7-4c93-94af-54084e1f6e9d",
+                  "identifier": "ENG-8"
+                },
+                {
+                  "id": "72085bf3-4c74-4758-bbcf-0b874344b23e",
+                  "identifier": "ENG-9"
+                },
+                {
+                  "id": "069133c2-8d47-4591-9c65-5dd690740b36",
+                  "identifier": "ENG-10"
+                },
+                {
+                  "id": "ea7b496a-c88a-4a00-a2d5-56058bddc216",
+                  "identifier": "ENG-11"
+                },
+                {
+                  "id": "04553730-8508-4e6d-9890-8cfcbfcdeab3",
+                  "identifier": "ENG-12"
+                },
+                {
+                  "id": "07ad3812-a354-4282-ad98-b18901bb6d13",
+                  "identifier": "ENG-13"
+                },
+                {
+                  "id": "6e87975f-4d1e-46ab-8409-78cc5e1d1534",
+                  "identifier": "ENG-14"
+                }
+              ]
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+                  "name": "teleport"
+                },
+                {
+                  "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                  "name": "Setup"
+                },
+                {
+                  "id": "61515fa0-0afa-4f49-be82-bef6705aad8e",
+                  "name": "Task"
+                }
+              ]
+            }
+          },
+          {
+            "id": "95aacc66-657d-402f-8fe2-7a53d2b5052c",
+            "identifier": "ENG-17",
+            "title": "Add node exporter role to inventory",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-17/task",
+            "priority": 3,
+            "estimate": 3,
+            "createdAt": "2026-10-12T07:22:09.405Z",
+            "updatedAt": "2026-10-15T21:50:17.834Z",
+            "dueDate": "2026-10-16",
+            "state": {
+              "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+              "name": "Todo",
+              "type": "unstarted"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "ac59da6e-da24-4de3-91a9-b7b54e35e1b0",
+              "name": "Project B"
+            },
+            "parent": null,
+            "children": {
+              "nodes": []
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "dbaf90d3-cb86-4ce8-a919-9bdbcb0de2d9",
+                  "name": "Update"
+                }
+              ]
+            }
+          },
+          {
+            "id": "78ecb364-9f3b-4527-9b5f-ce22beb05ad3",
+            "identifier": "ENG-18",
+            "title": "Build auth dashboard templates",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-18/task",
+            "priority": 4,
+            "estimate": null,
+            "createdAt": "2026-06-10T06:38:32.881Z",
+            "updatedAt": "2026-09-28T09:09:09.655Z",
+            "dueDate": null,
+            "state": {
+              "id": "69d898c5-0bbf-4f23-b5b4-aa03e511c898",
+              "name": "Backlog",
+              "type": "backlog"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "91b4f83c-e44c-493f-990a-d2459cdcdc05",
+              "name": "Project A"
+            },
+            "parent": {
+              "id": "0ffb29bb-619b-4964-bc29-6e7cee2678a0",
+              "identifier": "ENG-19"
+            },
+            "children": {
+              "nodes": [
+                {
+                  "id": "62fb35a8-4be7-4bb4-ba26-bacd68873cf5",
+                  "identifier": "ENG-20"
+                },
+                {
+                  "id": "5be10b41-8175-4486-9a2f-4e4e28e30df1",
+                  "identifier": "ENG-21"
+                },
+                {
+                  "id": "ab8e1abb-07a6-44a9-84d6-d49ef70df69d",
+                  "identifier": "ENG-22"
+                },
+                {
+                  "id": "dcf1ae06-3986-4629-b57e-bb9399436676",
+                  "identifier": "ENG-23"
+                }
+              ]
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+                  "name": "teleport"
+                }
+              ]
+            }
+          },
+          {
+            "id": "9f405707-a7b1-420d-afad-a4ab61c3f70e",
+            "identifier": "ENG-24",
+            "title": "Log source tarball checksum in build",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-24/task",
+            "priority": 3,
+            "estimate": 1,
+            "createdAt": "2026-08-10T07:07:02.735Z",
+            "updatedAt": "2026-08-14T13:11:21.335Z",
+            "dueDate": null,
+            "state": {
+              "id": "c20b18c6-12ac-4dbb-96df-55524dc79b9b",
+              "name": "Duplicate",
+              "type": "duplicate"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "15d6c2e4-e458-4d34-8f61-6d7fb73a609b",
+              "name": "Project C"
+            },
+            "parent": {
+              "id": "81f97625-71f2-4c84-9982-6168f9c27e14",
+              "identifier": "ENG-25"
+            },
+            "children": {
+              "nodes": []
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "1b5cdd90-635c-47ac-9ffa-a62e93e78480",
+                  "name": "Monitoring"
+                }
+              ]
+            }
+          },
+          {
+            "id": "81f97625-71f2-4c84-9982-6168f9c27e14",
+            "identifier": "ENG-25",
+            "title": "Repoint log driver to the new sink",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-25/task",
+            "priority": 3,
+            "estimate": 1,
+            "createdAt": "2026-08-07T13:44:34.445Z",
+            "updatedAt": "2026-08-14T13:11:20.325Z",
+            "dueDate": null,
+            "state": {
+              "id": "c20b18c6-12ac-4dbb-96df-55524dc79b9b",
+              "name": "Duplicate",
+              "type": "duplicate"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "15d6c2e4-e458-4d34-8f61-6d7fb73a609b",
+              "name": "Project C"
+            },
+            "parent": {
+              "id": "a29c2efd-c9bd-4c06-91d4-afbe3accca69",
+              "identifier": "ENG-26"
+            },
+            "children": {
+              "nodes": [
+                {
+                  "id": "9f405707-a7b1-420d-afad-a4ab61c3f70e",
+                  "identifier": "ENG-24"
+                },
+                {
+                  "id": "1d3d8d82-5662-4900-9c5f-58541da06537",
+                  "identifier": "ENG-27"
+                },
+                {
+                  "id": "36fb8119-b363-47b7-ba89-b7580da438f7",
+                  "identifier": "ENG-28"
+                }
+              ]
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "1b5cdd90-635c-47ac-9ffa-a62e93e78480",
+                  "name": "Monitoring"
+                }
+              ]
+            }
+          },
+          {
+            "id": "0ffb29bb-619b-4964-bc29-6e7cee2678a0",
+            "identifier": "ENG-19",
+            "title": "Consultations in chat and calls",
+            "description": "## Background\n\nWhy this task exists.\n\n## Scope\n\nWhat is delivered.",
+            "url": "https://linear.app/acme/issue/ENG-19/task",
+            "priority": 2,
+            "estimate": null,
+            "createdAt": "2026-06-10T06:38:05.419Z",
+            "updatedAt": "2026-06-10T06:38:05.419Z",
+            "dueDate": null,
+            "state": {
+              "id": "69d898c5-0bbf-4f23-b5b4-aa03e511c898",
+              "name": "Backlog",
+              "type": "backlog"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "91b4f83c-e44c-493f-990a-d2459cdcdc05",
+              "name": "Project A"
+            },
+            "parent": {
+              "id": "c81f6ccf-6a4e-4915-a2a9-2dcf538f1df0",
+              "identifier": "ENG-29"
+            },
+            "children": {
+              "nodes": [
+                {
+                  "id": "452514ab-02c8-40c2-8515-556de41a4b63",
+                  "identifier": "ENG-30"
+                },
+                {
+                  "id": "78ecb364-9f3b-4527-9b5f-ce22beb05ad3",
+                  "identifier": "ENG-18"
+                },
+                {
+                  "id": "023a2726-a9d9-45ff-bf54-389620c0fb32",
+                  "identifier": "ENG-31"
+                }
+              ]
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+                  "name": "teleport"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ec67c142-3ae3-44af-a5c3-437c5e66e4a5",
+            "identifier": "ENG-32",
+            "title": "Commit reusable dashboard template",
+            "description": "",
+            "url": "https://linear.app/acme/issue/ENG-32/task",
+            "priority": 3,
+            "estimate": 3,
+            "createdAt": "2025-12-15T08:41:31.964Z",
+            "updatedAt": "2026-01-05T08:54:55.648Z",
+            "dueDate": null,
+            "state": {
+              "id": "c20b18c6-12ac-4dbb-96df-55524dc79b9b",
+              "name": "Duplicate",
+              "type": "duplicate"
+            },
+            "team": {
+              "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+              "key": "ENG",
+              "name": "Engineering"
+            },
+            "project": {
+              "id": "15d6c2e4-e458-4d34-8f61-6d7fb73a609b",
+              "name": "Project C"
+            },
+            "parent": null,
+            "children": {
+              "nodes": []
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "id": "d81e8590-5a8d-4860-b820-51bacf062c36",
+                  "name": "Troubleshooting"
+                }
+              ]
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "ec67c142-3ae3-44af-a5c3-437c5e66e4a5"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+.gitignore:2:/build/	./build/
+.gitignore:3:*.log	./app.log
+.gitignore:4:!keep.log	./keep.log
+.gitignore:5:my dir/	./my dir/
+.git/info/exclude:7:local-notes.txt	./local-notes.txt
+/home/dev/.config/git/ignore:1:*.swp	./editor.swp

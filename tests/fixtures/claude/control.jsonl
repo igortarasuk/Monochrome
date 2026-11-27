@@ -1,0 +1,13 @@
+{"type":"control_response","response":{"subtype":"success","request_id":"r1","response":{"mode":"plan"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"plan","uuid":"id_0001","session_id":"id_0002"}
+{"type":"control_response","response":{"subtype":"success","request_id":"r3"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"r4","error":"Cannot set permission mode: must be one of acceptEdits, auto, bypassPermissions, default, dontAsk, plan","error_code":"invalid_mode"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"r2","response":{"model":"claude-sonnet-5-5"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"default"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"id_0003","session_id":"id_0004"}
+{"type":"control_response","response":{"subtype":"error","request_id":"m2","error":"Model 'no-such-model-x' not found","error_code":"not_found","model":"claude-opus-5-5"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"m3","response":{"model":"claude-opus-5-5"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"e3"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"g0","response":{"sources":[],"applied":{"model":"claude-opus-5-5","effort":"medium","advisor":null,"ultracode":false,"ultracodeRequested":false,"ultracodeAvailable":false}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"g1"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"g2","response":{"sources":[{"source":"flagSettings","settings":{"effortLevel":"low"}}],"applied":{"model":"claude-opus-5-5","effort":"low","advisor":null,"ultracode":false,"ultracodeRequested":false,"ultracodeAvailable":false}}}}

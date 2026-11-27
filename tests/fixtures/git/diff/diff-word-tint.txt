@@ -1,0 +1,29 @@
+diff --git a/tasks.yml b/tasks.yml
+index 70dd9ab..e08140d 100644
+--- a/tasks.yml
++++ b/tasks.yml
+@@ -5,15 +5,15 @@
+ #
+ # Docs: https://example.com/widget
+ #
+-# Supported OS: Ubuntu 22.04, Ubuntu 24.04
++# Supported OS: Ubuntu 24.04, Ubuntu 26.04
+ 
+ - name: "ENG-1 | Assert supported OS version"
+   ansible.builtin.assert:
+     that:
+       - facts["distribution"] == "Ubuntu"
+-      - facts["distribution_version"] is version('22.04', '>=')
++      - facts["distribution_version"] is version('24.04', '>=')
+     fail_msg: >
+-      ENG-1 mitigation supports Ubuntu 22.04+ only.
++      ENG-1 mitigation supports Ubuntu 24.04+ only.
+       Detected: {{ facts["distribution"] }}
+     success_msg: "OS check passed"
+ 
+@@ -102,4 +102,4 @@
+ # filler line 102
+ # filler line 103
+ # filler line 104
+-	path: /srv/acme/widget-22.04.conf
++	path: /srv/acme/widget-24.04.conf

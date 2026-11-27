@@ -1,0 +1,226 @@
+use std::path::Path;
+
+use crate::ops::{self, LOCAL};
+use crate::parse::diff::{FileDiff, parse_diff};
+use crate::parse::log::{Commit, parse_log};
+use crate::parse::{ParseError, text};
+use crate::read::{DIFF_OPTS, ReadError, Result};
+use crate::run::{Git, GitError};
+
+const RANGE_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D%x00";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cherry {
+    pub oid: String,
+    pub applied: bool,
+}
+
+fn check(rev: &str) -> Result<()> {
+    ops::check_rev(rev).map_err(|_| {
+        ReadError::Parse(ParseError::Invalid {
+            what: "revision",
+            value: rev.to_owned(),
+        })
+    })
+}
+
+pub fn resolve(git: &Git, repo: &Path, rev: &str) -> Result<Option<String>> {
+    check(rev)?;
+    let argv = ["rev-parse", "-q", "--verify", rev];
+    let out = git.run_any(repo, &argv, LOCAL, None)?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(text(out.stdout.trim_ascii())))
+}
+
+pub fn merge_base(git: &Git, repo: &Path, a: &str, b: &str) -> Result<Option<String>> {
+    check(a)?;
+    check(b)?;
+    let argv = ["merge-base", a, b];
+    let out = git.run_any(repo, &argv, LOCAL, None)?;
+    match out.status.code() {
+        Some(0) => Ok(Some(text(out.stdout.trim_ascii()))),
+        Some(1) => Ok(None),
+        code => Err(failed(&argv, code, &out.stderr)),
+    }
+}
+
+fn failed(argv: &[&str], code: Option<i32>, stderr: &[u8]) -> ReadError {
+    ReadError::Git(GitError::Failed {
+        argv: argv.iter().map(|s| (*s).to_owned()).collect(),
+        code,
+        stderr: crate::run::redact(String::from_utf8_lossy(stderr).trim()),
+    })
+}
+
+pub fn range(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<Vec<Commit>> {
+    check(base)?;
+    check(tip)?;
+    let span = format!("{base}..{tip}");
+    let argv = [
+        "--no-optional-locks",
+        "rev-list",
+        "--reverse",
+        "--topo-order",
+        "--no-commit-header",
+        RANGE_FORMAT,
+        &span,
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(parse_range(&out.stdout)?)
+}
+
+pub fn parse_range(input: &[u8]) -> std::result::Result<Vec<Commit>, ParseError> {
+    let mut flat = Vec::with_capacity(input.len());
+    for record in input.split(|b| *b == b'\n').filter(|r| !r.is_empty()) {
+        if !record.ends_with(&[0]) {
+            return Err(ParseError::Truncated {
+                what: "rev-list record",
+            });
+        }
+        flat.extend_from_slice(record);
+    }
+    parse_log(&flat)
+}
+
+pub fn cherry(git: &Git, repo: &Path, upstream: &str, tip: &str) -> Result<Vec<Cherry>> {
+    check(upstream)?;
+    check(tip)?;
+    let argv = ["--no-optional-locks", "cherry", upstream, tip];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(parse_cherry(&out.stdout)?)
+}
+
+pub fn parse_cherry(input: &[u8]) -> std::result::Result<Vec<Cherry>, ParseError> {
+    let all = String::from_utf8_lossy(input);
+    all.lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let (mark, oid) = l.split_once(' ').ok_or(ParseError::Truncated {
+                what: "cherry line",
+            })?;
+            let applied = match mark {
+                "-" => true,
+                "+" => false,
+                other => {
+                    return Err(ParseError::Unknown {
+                        what: "cherry mark",
+                        value: other.to_owned(),
+                    });
+                }
+            };
+            if oid.is_empty() || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(ParseError::Invalid {
+                    what: "commit id",
+                    value: oid.to_owned(),
+                });
+            }
+            Ok(Cherry {
+                oid: oid.to_owned(),
+                applied,
+            })
+        })
+        .collect()
+}
+
+pub fn diff_range(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<Vec<FileDiff>> {
+    check(base)?;
+    check(tip)?;
+    let mut argv = vec!["-c", "core.quotePath=false", "--no-optional-locks", "diff"];
+    argv.extend(DIFF_OPTS);
+    argv.extend([base, tip, "--"]);
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(parse_diff(&out.stdout)?)
+}
+
+pub fn uncommitted(git: &Git, root: &Path, staged: bool) -> Result<Vec<FileDiff>> {
+    let mut argv = vec!["-c", "core.quotePath=false", "--no-optional-locks", "diff"];
+    argv.extend(DIFF_OPTS);
+    if staged {
+        argv.push("--cached");
+    }
+    argv.push("--");
+    let out = git.run(root, &argv, LOCAL)?;
+    Ok(parse_diff(&out.stdout)?)
+}
+
+pub fn patch_ids(
+    git: &Git,
+    repo: &Path,
+    revs: &[&str],
+    walk: bool,
+) -> Result<Vec<(String, String)>> {
+    revs.iter().try_for_each(|r| check(r))?;
+    let mut argv = vec![
+        "--no-optional-locks",
+        "log",
+        "-p",
+        "--no-color",
+        "--no-ext-diff",
+        "--format=commit %H",
+    ];
+    if !walk {
+        argv.push("--no-walk=unsorted");
+    }
+    argv.extend(revs);
+    argv.push("--");
+    let log = git.run(repo, &argv, LOCAL)?;
+    let pid = ["patch-id", "--stable"];
+    let out = git.run_stdin(repo, &pid, &log.stdout, LOCAL, None)?;
+    if !out.status.success() {
+        return Err(failed(&pid, out.status.code(), &out.stderr));
+    }
+    Ok(parse_patch_ids(&out.stdout)?)
+}
+
+pub fn parse_patch_ids(input: &[u8]) -> std::result::Result<Vec<(String, String)>, ParseError> {
+    let hex = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_hexdigit());
+    String::from_utf8_lossy(input)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| match l.split_once(' ') {
+            Some((p, c)) if hex(p) && hex(c) => Ok((p.to_owned(), c.to_owned())),
+            _ => Err(ParseError::Invalid {
+                what: "patch-id line",
+                value: l.to_owned(),
+            }),
+        })
+        .collect()
+}
+
+pub fn in_the_way(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix('\t'))
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+pub fn is_empty(git: &Git, repo: &Path, oid: &str) -> Result<bool> {
+    check(oid)?;
+    let parent = format!("{oid}^");
+    let argv = ["diff-tree", "--quiet", "--no-ext-diff", &parent, oid, "--"];
+    let out = git.run_any(repo, &argv, LOCAL, None)?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => Err(failed(&argv, code, &out.stderr)),
+    }
+}
+
+pub fn is_ancestor(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool> {
+    check(rev)?;
+    check(onto)?;
+    let argv = ["merge-base", "--is-ancestor", rev, onto];
+    let out = git.run_any(repo, &argv, LOCAL, None)?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => Err(failed(&argv, code, &out.stderr)),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,17 @@
+diff --git a/view.rs b/view.rs
+index f73c2eb..5855d8c 100644
+--- a/view.rs
++++ b/view.rs
+@@ -1,8 +1,8 @@
+-/// Spans of a drawn line: syntax colours, then the end-of-file marker.
+-/// Tints are not span backgrounds: [`code`] draws them from measurement.
++/// Spans of a drawn line: syntax colours, then its faint tail.
++/// Tints are not span backgrounds: [`drawn_text`] measures them.
+ fn line_spans<'a>(d: &Drawn<'a>) -> Vec<Span<'a>> {
+-    if d.eol {
+-        out.push(span("  ⏎ no newline at end of file").color(color(theme::TEXT_FAINT)));
++    if let Some(t) = &d.tail {
++        out.push(span(t.clone()).color(color(theme::TEXT_FAINT)));
+     }
+     out
+ }

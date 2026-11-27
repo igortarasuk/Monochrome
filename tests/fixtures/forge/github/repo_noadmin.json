@@ -1,0 +1,1 @@
+{"id":1,"name":"tool","full_name":"acme-org/tool","private":false,"fork":false,"default_branch":"trunk","permissions":{"admin":false,"maintain":false,"push":false,"triage":false,"pull":true},"archived":false,"disabled":false,"visibility":"public","owner":{"login":"acme-org","id":2,"type":"Organization"}}

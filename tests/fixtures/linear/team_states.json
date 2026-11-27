@@ -1,0 +1,77 @@
+{
+  "data": {
+    "teams": {
+      "nodes": [
+        {
+          "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+          "key": "ENG",
+          "name": "Engineering",
+          "states": {
+            "nodes": [
+              {
+                "id": "a246414c-b1e0-4844-9551-022cbf74f7c7",
+                "name": "Delete",
+                "type": "started",
+                "position": 3914.39
+              },
+              {
+                "id": "4afe00d1-637c-436a-bfcf-525ab273497e",
+                "name": "Approve",
+                "type": "started",
+                "position": 3008.87
+              },
+              {
+                "id": "3de2e53d-b842-4842-bd44-c6688ec2fe95",
+                "name": "Ordered",
+                "type": "started",
+                "position": 1986.76
+              },
+              {
+                "id": "c20b18c6-12ac-4dbb-96df-55524dc79b9b",
+                "name": "Duplicate",
+                "type": "duplicate",
+                "position": 5
+              },
+              {
+                "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                "name": "Done",
+                "type": "completed",
+                "position": 3
+              },
+              {
+                "id": "71dd245d-2b23-4b84-8b1f-52009472a92f",
+                "name": "Canceled",
+                "type": "canceled",
+                "position": 4
+              },
+              {
+                "id": "69d898c5-0bbf-4f23-b5b4-aa03e511c898",
+                "name": "Backlog",
+                "type": "backlog",
+                "position": 0
+              },
+              {
+                "id": "59f0b14c-fd81-4865-aab3-784435eecf3a",
+                "name": "Blocked",
+                "type": "started",
+                "position": 1060.94
+              },
+              {
+                "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+                "name": "Todo",
+                "type": "unstarted",
+                "position": 1
+              },
+              {
+                "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+                "name": "In Progress",
+                "type": "started",
+                "position": 2
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

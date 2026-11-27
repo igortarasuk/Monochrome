@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monochrome</title>
+<meta name="description" content="A native desktop workspace for Claude Code agents and git repositories, for macOS and Linux.">
+<link rel="icon" href="assets/icon.png">
+<style>
+:root {
+  --bg: #fafafa; --fg: #111; --muted: #666; --line: #e3e3e3; --card: #fff; --code: #f1f1f1;
+  --max: 1080px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0b0b; --fg: #ececec; --muted: #9a9a9a; --line: #262626; --card: #141414; --code: #1c1c1c; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: inherit; text-underline-offset: 3px; }
+code, pre { font: 14px/1.5 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; margin: 12px 0 0; }
+pre code { background: none; padding: 0; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 16px; }
+header { border-bottom: 1px solid var(--line); }
+nav { display: flex; align-items: center; gap: 20px; height: 56px; }
+nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; text-decoration: none; margin-right: auto; }
+nav .brand img { width: 24px; height: 24px; }
+nav a { text-decoration: none; color: var(--muted); }
+nav a:hover { color: var(--fg); }
+.hero { padding: 64px 0 32px; }
+.hero h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+.hero p { font-size: 19px; color: var(--muted); max-width: 640px; margin: 0 0 28px; }
+.badge { display: inline-block; font-size: 13px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); margin-bottom: 18px; }
+.btns { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 500; border: 1px solid var(--line); }
+.btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+figure { margin: 0; }
+.shot { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.shot img { display: block; width: 100%; height: auto; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+section { padding: 48px 0; border-top: 1px solid var(--line); }
+section h2 { font-size: 26px; margin: 0 0 20px; letter-spacing: -0.01em; }
+.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.card h3 { margin: 0 0 6px; font-size: 16px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.gallery { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.scroll { overflow-x: auto; }
+footer { color: var(--muted); font-size: 14px; padding: 32px 0 48px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) { nav a.opt { display: none; } .gallery { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#"><img src="assets/icon.png" alt="">Monochrome</a>
+      <a class="opt" href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a class="opt" href="#sync">Sync</a>
+      <a href="https://github.com/igortarasuk/Monochrome">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <span class="badge">Preview · macOS and Linux</span>
+    <h1>A desktop workspace for Claude Code agents.</h1>
+    <p>Git history and diffs, terminals, agent sessions, tasks, secrets and an audit trail in one native window. Written in Rust.</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/igortarasuk/Monochrome/releases/latest">Download</a>
+      <a class="btn" href="https://github.com/igortarasuk/Monochrome">Source on GitHub</a>
+    </div>
+  </div>
+
+  <figure class="shot"><img src="assets/session.png" alt="An agent session transcript next to the changes list" width="1206" height="900"></figure>
+
+  <section id="features">
+    <h2>Features</h2>
+    <div class="grid">
+      <div class="card"><h3>Repositories</h3><p>Commit graph, diffs with word-level highlights, file explorer, editor with tree-sitter highlighting, project-wide search and replace, worktrees.</p></div>
+      <div class="card"><h3>Agent sessions</h3><p>Claude Code in a real terminal or as a transcript. Queue prompts, interrupt a turn, answer questions, watch usage limits. One branch per session.</p></div>
+      <div class="card"><h3>Profiles</h3><p>Work and personal Claude Code config directories side by side, each with its own projects, sessions, git identity and secrets.</p></div>
+      <div class="card"><h3>Secrets vault</h3><p>Encrypted and backed by the OS keyring. Agents get secrets through a helper, and values are masked in transcripts, pastes and logs.</p></div>
+      <div class="card"><h3>Audit</h3><p>A local proxy records what agents send to the API and which tools they run, with redaction applied before anything is stored.</p></div>
+      <div class="card"><h3>Memory and planning</h3><p>Project memory and skills for agents over MCP, a task board, a cycle calendar and Linear integration.</p></div>
+      <div class="card"><h3>Forge and CI</h3><p>GitHub and GitLab merge requests and a live CI view, using <code>gh</code> and <code>glab</code>.</p></div>
+      <div class="card"><h3>Notifications</h3><p>Native banners, sounds and a Dock or launcher badge when an agent is waiting for you.</p></div>
+    </div>
+  </section>
+
+  <section id="preview">
+    <h2>Preview</h2>
+    <div class="gallery">
+      <figure><div class="shot"><img src="assets/changes.png" alt="Staged and unstaged changes with a diff" loading="lazy" width="1280" height="860"></div><figcaption>Changes and diffs</figcaption></figure>
+      <figure><div class="shot"><img src="assets/question.png" alt="An agent asking a multiple-choice question" loading="lazy" width="1280" height="860"></div><figcaption>Answering an agent's question</figcaption></figure>
+      <figure><div class="shot"><img src="assets/memory.png" alt="A memory record the agent wrote during a session" loading="lazy" width="1280" height="860"></div><figcaption>Agent memory notes</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p>Download the archive for your platform from <a href="https://github.com/igortarasuk/Monochrome/releases/latest">the latest release</a>. Each archive comes with a <code>.sha256</code> checksum.</p>
+    <div class="scroll">
+      <table>
+        <tr><th>Platform</th><th>Archive</th></tr>
+        <tr><td>macOS, Apple silicon</td><td><code>monochrome-&lt;version&gt;-aarch64-apple-darwin.tar.gz</code></td></tr>
+        <tr><td>macOS, Intel</td><td><code>monochrome-&lt;version&gt;-x86_64-apple-darwin.tar.gz</code></td></tr>
+        <tr><td>Linux, x86_64</td><td><code>monochrome-&lt;version&gt;-x86_64-unknown-linux-gnu.tar.gz</code></td></tr>
+        <tr><td>Linux, ARM64</td><td><code>monochrome-&lt;version&gt;-aarch64-unknown-linux-gnu.tar.gz</code></td></tr>
+      </table>
+    </div>
+
+    <h3>macOS</h3>
+    <p>The app is not signed or notarized yet. Remove the quarantine flag after you unpack it:</p>
+<pre><code>tar -xzf monochrome-*-apple-darwin.tar.gz
+xattr -dr com.apple.quarantine Monochrome.app
+mv Monochrome.app /Applications/</code></pre>
+
+    <h3>Linux</h3>
+    <p>Needs Wayland or X11, a Vulkan or OpenGL driver and glibc 2.35 or newer.</p>
+<pre><code>tar -xzf monochrome-*-linux-gnu.tar.gz
+install -Dm755 monochrome-*/monochrome ~/.local/bin/monochrome
+install -Dm755 monochrome-*/mono-sync ~/.local/bin/mono-sync</code></pre>
+
+    <h3>Requirements</h3>
+    <p><code>git</code> on <code>PATH</code> and <a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a> installed and signed in. Optional: <code>gh</code> or <code>glab</code> for merge requests and CI, and a Linear API key for the task board.</p>
+
+    <h3>From source</h3>
+<pre><code>git clone https://github.com/igortarasuk/Monochrome.git
+cd Monochrome
+cargo build --release -p monochrome -p mono-sync
+./target/release/monochrome</code></pre>
+  </section>
+
+  <section id="sync">
+    <h2>Team sync</h2>
+    <p><code>mono-sync</code> is an optional self-hosted server that shares records and skills between your devices and team members over mutual TLS. Devices join with an invite code that expires after a set number of hours.</p>
+<pre><code># on the server
+mono-sync serve --data /var/lib/mono-sync --listen 0.0.0.0:7443 --host sync.example.com
+mono-sync invite --data /var/lib/mono-sync --user alice
+
+# on a device
+mono-sync join --dir ~/.mono-sync --server sync.example.com:7443 --name sync.example.com \
+  --ca ca.pem --code &lt;code&gt; --actor alice --label work</code></pre>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">MIT licensed · <a href="https://github.com/igortarasuk/Monochrome/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/igortarasuk/Monochrome/issues">Issues</a></div>
+</footer>
+</body>
+</html>

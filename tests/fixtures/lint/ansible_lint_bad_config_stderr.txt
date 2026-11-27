@@ -1,0 +1,38 @@
+Traceback (most recent call last):
+  File [35m"/usr/bin/ansible-lint"[0m, line [35m8[0m, in [35m<module>[0m
+    sys.exit([31m_run_cli_entrypoint[0m[1;31m()[0m)
+             [31m~~~~~~~~~~~~~~~~~~~[0m[1;31m^^[0m
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/__main__.py"[0m, line [35m454[0m, in [35m_run_cli_entrypoint[0m
+    sys.exit([31mmain[0m[1;31m(sys.argv)[0m)
+             [31m~~~~[0m[1;31m^^^^^^^^^^[0m
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/__main__.py"[0m, line [35m318[0m, in [35mmain[0m
+    cache_dir_lock = initialize_options(argv[1:])
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/__main__.py"[0m, line [35m125[0m, in [35minitialize_options[0m
+    new_options = cli.get_config(arguments or [])
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/cli.py"[0m, line [35m638[0m, in [35mget_config[0m
+    file_config, options.config_file = [31mload_config[0m[1;31m([0m
+                                       [31m~~~~~~~~~~~[0m[1;31m^[0m
+        [1;31moptions.config_file, project_path=options.project_dir[0m
+        [1;31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1;31m)[0m
+    [1;31m^[0m
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/cli.py"[0m, line [35m116[0m, in [35mload_config[0m
+    for error in [31mvalidate_file_schema[0m[1;31m(config_lintable)[0m:
+                 [31m~~~~~~~~~~~~~~~~~~~~[0m[1;31m^^^^^^^^^^^^^^^^^[0m
+  File [35m"/usr/lib/python3.14/site-packages/ansiblelint/schemas/main.py"[0m, line [35m102[0m, in [35mvalidate_file_schema[0m
+    yaml_data = yaml_load_safe(file.content)
+  File [35m"/usr/lib/python3.14/site-packages/yaml/__init__.py"[0m, line [35m81[0m, in [35mload[0m
+    return [31mloader.get_single_data[0m[1;31m()[0m
+           [31m~~~~~~~~~~~~~~~~~~~~~~[0m[1;31m^^[0m
+  File [35m"/usr/lib/python3.14/site-packages/yaml/constructor.py"[0m, line [35m49[0m, in [35mget_single_data[0m
+    node = self.get_single_node()
+  File [35m"yaml/_yaml.pyx"[0m, line [35m674[0m, in [35myaml._yaml.CParser.get_single_node[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m688[0m, in [35myaml._yaml.CParser._compose_document[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m732[0m, in [35myaml._yaml.CParser._compose_node[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m846[0m, in [35myaml._yaml.CParser._compose_mapping_node[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m730[0m, in [35myaml._yaml.CParser._compose_node[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m805[0m, in [35myaml._yaml.CParser._compose_sequence_node[0m
+  File [35m"yaml/_yaml.pyx"[0m, line [35m861[0m, in [35myaml._yaml.CParser._parse_next_event[0m
+[1;35myaml.parser.ParserError[0m: [35mwhile parsing a flow node
+did not find expected node content
+  in "<unicode string>", line 3, column 1[0m

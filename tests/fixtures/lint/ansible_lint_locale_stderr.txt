@@ -1,0 +1,43 @@
+ERROR: Ansible requires the locale encoding to be UTF-8; Detected None.
+Traceback (most recent call last):
+  File "/usr/bin/ansible-lint", line 8, in <module>
+    sys.exit(_run_cli_entrypoint())
+             ~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/site-packages/ansiblelint/__main__.py", line 454, in _run_cli_entrypoint
+    sys.exit(main(sys.argv))
+             ~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/ansiblelint/__main__.py", line 380, in main
+    app = get_app(
+        offline=None,
+        cached=True,
+    )  # to be sure we use the offline value from settings
+  File "/usr/lib/python3.14/site-packages/ansiblelint/app.py", line 452, in get_app
+    app = App(options=options)
+  File "/usr/lib/python3.14/site-packages/ansiblelint/app.py", line 54, in __init__
+    self.runtime = Runtime(
+                   ~~~~~~~^
+        project_dir=Path(options.project_dir),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        verbosity=options.verbosity,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/lib/python3.14/site-packages/ansible_compat/runtime.py", line 245, in __init__
+    self.config = AnsibleConfig(cache_dir=self.cache_dir)
+                  ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/ansible_compat/config.py", line 601, in __init__
+    config_dump = subprocess.check_output(
+        ["ansible-config", "dump"],
+        universal_newlines=True,
+        env=env,
+    )
+  File "/usr/lib/python3.14/subprocess.py", line 473, in check_output
+    return run(*popenargs, stdout=PIPE, timeout=timeout, check=True,
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+               **kwargs).stdout
+               ^^^^^^^^^
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['ansible-config', 'dump']' returned non-zero exit status 1.

@@ -1,0 +1,15 @@
+---
+- name: install the web package
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+- name: Write the site config
+  ansible.builtin.copy:
+    dest: /etc/nginx/conf.d/site.conf
+    content: "server { listen 80; server_name example.com; root /srv/www; index index.html; location / { try_files $uri $uri/ =404; } } # padding padding padding padding padding"
+    mode: "0644"
+
+- name: Show the site
+  ansible.builtin.debug:
+    msg: "{{web_site}}"

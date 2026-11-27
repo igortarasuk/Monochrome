@@ -1,0 +1,12 @@
+diff --git a/tasks.yml b/tasks.yml
+index f895724..cd31da7 100644
+--- a/tasks.yml
++++ b/tasks.yml
+@@ -4,6 +4,6 @@
+       - facts["distribution"] == "Ubuntu"
+     fail_msg: >
+       ENG-1 mitigation supports Ubuntu 22.04+ only.
+-    success_msg: "OS check passed on widget-ubuntu-22.04-lts-release-matrix-acme for {{ facts['distribution'] }} {{ facts['distribution_version'] }} at /srv/acme/widget"
++    success_msg: "OS check passed on widget-ubuntu-24.04-lts-release-matrix-acme for {{ facts['distribution'] }} {{ facts['distribution_version'] }} at /srv/acme/widget"
+ 
+ - name: "ENG-1 | Done"

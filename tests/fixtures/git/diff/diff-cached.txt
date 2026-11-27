@@ -1,0 +1,66 @@
+diff --git a/added.txt b/added.txt
+new file mode 100644
+index 0000000..fa49b07
+--- /dev/null
++++ b/added.txt
+@@ -0,0 +1 @@
++new file
+diff --git a/blob.bin b/blob.bin
+index d7cd33e..decf079 100644
+Binary files a/blob.bin and b/blob.bin differ
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+index 3367afd..0000000
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-old
+diff --git a/letters.txt b/letters.txt
+index 4f7cbe7..4df0f66 100644
+--- a/letters.txt
++++ b/letters.txt
+@@ -1,5 +1,5 @@
+ a
+-b
++B
+ c
+ d
+ e
+@@ -10,5 +10,5 @@ i
+ j
+ k
+ l
+-m
++M
+ n
+diff --git a/main.rs b/main.rs
+index 1b7c1e7..c570053 100644
+--- a/main.rs
++++ b/main.rs
+@@ -1,3 +1,4 @@
+ fn main() {
+-    println!("hi");
++    println!("ðřýŵíť");
++    let x = 1;
+ }
+diff --git a/nonl.txt b/nonl.txt
+index 20cbb4d..0ba6e66 100644
+--- a/nonl.txt
++++ b/nonl.txt
+@@ -1 +1 @@
+-no newline
+\ No newline at end of file
++no newline changed
+\ No newline at end of file
+diff --git a/rename_me.txt b/renamed.txt
+similarity index 76%
+rename from rename_me.txt
+rename to renamed.txt
+index 68cce7a..7853fa3 100644
+--- a/rename_me.txt
++++ b/renamed.txt
+@@ -1,3 +1,4 @@
+ keep me
+ line2
+ line3
++line4

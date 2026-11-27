@@ -1,0 +1,29 @@
+[package]
+name = "mono-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+notify.workspace = true
+libc.workspace = true
+mono-core.workspace = true
+tempfile.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "snapshot"
+harness = false
+
+[[bench]]
+name = "graph"
+harness = false

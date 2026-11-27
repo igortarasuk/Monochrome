@@ -1,0 +1,6 @@
+          
+   ERROR  
+          
+  No pipeline found for branch no-such-branch and failed to find associated merge request: no merge request available 
+  for "no-such-branch".                                                                                               
+

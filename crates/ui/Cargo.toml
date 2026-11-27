@@ -1,0 +1,45 @@
+[package]
+name = "mono-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+mono-core.workspace = true
+mono-git.workspace = true
+mono-agents.workspace = true
+mono-sync.workspace = true
+time.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+iced_runtime = "=0.14.0"
+iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "x11", "wayland", "thread-pool", "canvas", "advanced", "crisp", "svg", "image-without-codecs"] }
+png = "0.18"
+arboard.workspace = true
+hayro.workspace = true
+rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSSet", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSResponder"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+rusqlite.workspace = true
+iced_test = "=0.14.0"
+mono-agents = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

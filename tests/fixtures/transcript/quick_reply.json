@@ -1,0 +1,147 @@
+{
+  "notes": "Fenced code blocks (an unterminated fence runs to the end) are replaced by a paragraph break and inline code spans are deleted before the text is split into paragraphs on blank lines; only the last non-empty paragraph is judged. That paragraph qualifies if it contains an ASCII or full-width question mark anywhere, or matches the decide pattern: 'let me know|tell me|say' directly followed by 'if|whether', or 'confirm|decide|choose' followed later in the same sentence (no full stop or exclamation mark between) by 'whether'. Matching is case-insensitive and requires whole words. turnAsksQuestion looks only at the last assistant block with non-blank text, scanning from the end.",
+  "cases": [
+    {
+      "name": "closing question in English",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Done.\n\nShould I continue with the deploy?"
+      },
+      "expected": true
+    },
+    {
+      "name": "closing question then a follow-up sentence",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Done.\n\nContinue? If so, I will run the migration."
+      },
+      "expected": true
+    },
+    {
+      "name": "question earlier in the reply is not the closing paragraph",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Why did it fail? The token expired.\n\nFixed."
+      },
+      "expected": false
+    },
+    {
+      "name": "question mark inside inline code ignored",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Use `a ? b : c` here."
+      },
+      "expected": false
+    },
+    {
+      "name": "question mark inside code block ignored",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Run:\n\n```sh\ncurl 'x?y=1'\n```"
+      },
+      "expected": false
+    },
+    {
+      "name": "empty text",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": ""
+      },
+      "expected": false
+    },
+    {
+      "name": "confirm with two whethers",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Done.\n\nConfirm whether to cut the release and whether to commit."
+      },
+      "expected": true
+    },
+    {
+      "name": "decide then whether later in the sentence",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Decide, when you can, whether to continue."
+      },
+      "expected": true
+    },
+    {
+      "name": "English let me know if",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Done.\n\nLet me know if I should commit."
+      },
+      "expected": true
+    },
+    {
+      "name": "English tell me whether",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Tell me whether to push."
+      },
+      "expected": true
+    },
+    {
+      "name": "confirm without whether is not a decision",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "Confirm which item to take."
+      },
+      "expected": false
+    },
+    {
+      "name": "confirmed is not the imperative",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "The tests confirmed more. A clean run."
+      },
+      "expected": false
+    },
+    {
+      "name": "English will say nothing",
+      "input": {
+        "fn": "endsWithQuestion",
+        "text": "It will say nothing if the file is empty."
+      },
+      "expected": false
+    },
+    {
+      "name": "turn: last assistant reply asks, trailing tool block skipped",
+      "input": {
+        "fn": "turnAsksQuestion",
+        "turn": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "Deploy?"
+          },
+          {
+            "id": "a",
+            "role": "assistant",
+            "text": "Ready. Approve the rollout?"
+          },
+          {
+            "id": "t",
+            "role": "tool",
+            "text": "ls"
+          }
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "turn: no assistant reply at all",
+      "input": {
+        "fn": "turnAsksQuestion",
+        "turn": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "Deploy?"
+          }
+        ]
+      },
+      "expected": false
+    }
+  ]
+}

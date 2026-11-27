@@ -1,0 +1,8 @@
+./target/
+./a.log
+./build/
+./target/debug/x
+./sp ace.log
+./ůńí.log
+"./quo\"te.log"
+./:(icase)x.log

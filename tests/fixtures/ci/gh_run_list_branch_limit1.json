@@ -1,0 +1,14 @@
+[
+  {
+    "conclusion": "success",
+    "createdAt": "2026-10-16T08:27:55Z",
+    "databaseId": 38873861244,
+    "event": "schedule",
+    "headBranch": "trunk",
+    "headSha": "3d7967df5a94052b0554898ffa02526f0f90b8c9",
+    "number": 8322,
+    "status": "completed",
+    "url": "https://github.com/acme/widget/actions/runs/38873861244",
+    "workflowName": "Triage Scheduled Tasks"
+  }
+]

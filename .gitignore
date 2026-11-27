@@ -1,0 +1,10 @@
+/target
+/dist
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+
+# local tooling, not part of the repo
+/.claude/
+/scripts/render-icon.swift

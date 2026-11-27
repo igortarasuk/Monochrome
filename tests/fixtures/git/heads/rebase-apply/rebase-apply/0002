@@ -1,0 +1,21 @@
+From c750bff77edca8dd4aa1f621df8c39d88a451555 Mon Sep 17 00:00:00 2001
+From: Acme Dev <dev@example.com>
+Date: Thu, 15 Oct 2026 12:14:50 +0300
+Subject: topic2 two
+
+---
+ g2.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 g2.txt
+
+diff --git a/g2.txt b/g2.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..61780798228d17af2d34fce4cfbdf35556832472
+--- /dev/null
++++ b/g2.txt
+@@ -0,0 +1 @@
++b
+-- 
+2.55.0
+
+

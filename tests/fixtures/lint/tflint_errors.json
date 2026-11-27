@@ -1,0 +1,1 @@
+{"issues":[],"errors":[{"message":"Failed to run in .; exit status 1\n\nFailed to initialize plugins; Plugin \"nosuch\" not found in /home/ada/.tflint.d/plugins\n","severity":"error"}]}

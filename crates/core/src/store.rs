@@ -1,0 +1,293 @@
+use std::path::Path;
+
+use anyhow::Context;
+use rusqlite::Connection;
+
+mod codec;
+pub mod events;
+pub mod infra;
+pub mod instance;
+pub mod logkeys;
+pub mod logs;
+pub mod memory;
+pub mod mono_runs;
+pub mod monos;
+pub mod notes;
+pub mod planning;
+pub mod profiles;
+pub mod repo_mode;
+pub mod repos;
+pub mod review_comments;
+pub mod secrets;
+pub mod sessions;
+pub mod settings;
+pub mod shares;
+pub mod skill_review;
+pub mod skills;
+pub mod tasks;
+pub mod teams;
+pub mod tenancy;
+pub mod tools;
+pub mod vectors;
+pub mod workstreams;
+
+pub use codec::{Error, Result};
+
+pub struct Store {
+    conn: Connection,
+}
+
+const BUSY: std::time::Duration = std::time::Duration::from_secs(10);
+
+const BASE: usize = 34;
+const SCHEMA: &str = include_str!("../migrations/0001_schema.sql");
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0002_audience.sql")];
+
+const REPAIRS: &[(&str, &str, &str)] = &[
+    ("review_comment", "anchor_before", "TEXT"),
+    ("review_comment", "anchor_after", "TEXT"),
+];
+
+type Schema = std::collections::BTreeMap<String, Vec<String>>;
+
+fn schema(conn: &Connection) -> rusqlite::Result<Schema> {
+    let mut tables = conn.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' \
+         AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )?;
+    let names: Vec<String> = tables
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = Schema::new();
+    for name in names {
+        let mut cols = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
+        let list = cols
+            .query_map([&name], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        out.insert(name, list);
+    }
+    Ok(out)
+}
+
+fn fresh_schema() -> anyhow::Result<Schema> {
+    Ok(schema(Store::open_in_memory()?.conn())?)
+}
+
+fn differences(have: &Schema, want: &Schema) -> Vec<String> {
+    let mut out = Vec::new();
+    for (table, cols) in want {
+        match have.get(table) {
+            None => out.push(format!("{table}: missing")),
+            Some(got) => {
+                let lacks: Vec<&str> = cols
+                    .iter()
+                    .filter(|c| !got.contains(c))
+                    .map(String::as_str)
+                    .collect();
+                let extra: Vec<&str> = got
+                    .iter()
+                    .filter(|c| !cols.contains(c))
+                    .map(String::as_str)
+                    .collect();
+                if !lacks.is_empty() || !extra.is_empty() {
+                    out.push(format!(
+                        "{table}: lacks [{}], extra [{}]",
+                        lacks.join(", "),
+                        extra.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    out.extend(
+        (have.keys())
+            .filter(|t| !want.contains_key(*t))
+            .map(|t| format!("{t}: not in the migrations")),
+    );
+    out
+}
+
+fn private_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+fn wal(conn: &Connection) -> rusqlite::Result<()> {
+    let start = std::time::Instant::now();
+    loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0)) {
+            Ok(_) => return Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::DatabaseBusy && start.elapsed() < BUSY =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+impl Store {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        private_file(path).with_context(|| format!("create {}", path.display()))?;
+        let conn = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        conn.busy_timeout(BUSY)?;
+        wal(&conn).context("journal mode")?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let mut store = Self { conn };
+        store.migrate()?;
+        store.repair()?;
+        Ok(store)
+    }
+
+    pub fn open_in_memory() -> anyhow::Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let mut store = Self { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> anyhow::Result<()> {
+        if self.version()? >= BASE + MIGRATIONS.len() {
+            return Ok(());
+        }
+        let steps = std::iter::once(&SCHEMA).chain(MIGRATIONS);
+        for (i, sql) in steps.enumerate() {
+            let next = if i == 0 { BASE } else { BASE + i };
+            let tx = self
+                .conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            let version = usize::try_from(version).context("negative user_version")?;
+            if version >= next {
+                continue;
+            }
+            if version != 0 && version < BASE {
+                anyhow::bail!("database at schema {version} is older than the baseline {BASE}");
+            }
+            tx.execute_batch(sql)
+                .context(format!("schema step {next}"))?;
+            let next = i64::try_from(next).context("migration count overflow")?;
+            tx.pragma_update(None, "user_version", next)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    fn repair(&mut self) -> anyhow::Result<()> {
+        let missing = |conn: &Connection| -> rusqlite::Result<Vec<(&str, &str, &str)>> {
+            let have = schema(conn)?;
+            Ok(REPAIRS
+                .iter()
+                .filter(|(t, c, _)| {
+                    have.get(*t)
+                        .is_some_and(|cols| !cols.iter().any(|x| x == c))
+                })
+                .copied()
+                .collect())
+        };
+        if missing(&self.conn)?.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for (table, column, decl) in missing(&tx)? {
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))
+                .context(format!("repair {table}.{column}"))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn drift(&self) -> anyhow::Result<Vec<String>> {
+        Ok(differences(&schema(&self.conn)?, &fresh_schema()?))
+    }
+
+    fn version(&self) -> anyhow::Result<usize> {
+        let v: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        usize::try_from(v).context("negative user_version")
+    }
+
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_repair_names_a_column_a_fresh_file_has() {
+        let fresh = fresh_schema().unwrap();
+        for (table, column, _) in REPAIRS {
+            let cols = fresh.get(*table).unwrap_or_else(|| panic!("{table}"));
+            assert!(cols.iter().any(|c| c == column), "{table}.{column}");
+        }
+        let empty = Store::open_in_memory().unwrap();
+        assert!(empty.drift().unwrap().is_empty(), "a fresh file matches");
+        empty
+            .conn()
+            .execute_batch("CREATE TABLE stray (x)")
+            .unwrap();
+        let said = empty.drift().unwrap();
+        assert_eq!(said, ["stray: not in the migrations"]);
+        let mut want = fresh.clone();
+        want.insert("ghost".into(), vec!["x".into()]);
+        assert_eq!(differences(&fresh, &want), ["ghost: missing"]);
+    }
+
+    #[test]
+    fn concurrent_first_opens_of_a_fresh_database_all_succeed() {
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("m.db");
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    let p = path.clone();
+                    std::thread::spawn(move || match Store::open(&p) {
+                        Ok(_) => Ok(()),
+                        Err(e) => Err(format!("{e:#}")),
+                    })
+                })
+                .collect();
+            for h in handles {
+                let r = h.join().unwrap();
+                assert!(r.is_ok(), "round {round}: {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn migrations_apply_on_fresh_database() {
+        let store = Store::open_in_memory().unwrap();
+        let v: i64 = store
+            .conn()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(usize::try_from(v).unwrap(), BASE + MIGRATIONS.len());
+    }
+
+    #[test]
+    fn the_database_file_is_owner_only_new_or_old() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        drop(Store::open(&path).unwrap());
+        assert_eq!(mode(&path), 0o600);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(Store::open(&path).unwrap());
+        assert_eq!(mode(&path), 0o600, "an older file is tightened");
+    }
+}

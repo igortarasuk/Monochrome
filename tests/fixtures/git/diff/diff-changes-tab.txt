@@ -1,0 +1,18 @@
+diff --git a/credentials/stats b/credentials/stats
+new file mode 100644
+index 0000000..96510f2
+--- /dev/null
++++ b/credentials/stats
+@@ -0,0 +1 @@
++example-placeholder
+diff --git a/roles/cleanup/defaults/main.yml b/roles/cleanup/defaults/main.yml
+index 06d0a38..c45d54f 100644
+--- a/roles/cleanup/defaults/main.yml
++++ b/roles/cleanup/defaults/main.yml
+@@ -9,4 +9,5 @@ cleanup_packages:
+   - ubuntu-advantage-tools
+   - ufw
+   - vsftpd
+-  - xserver-xorg*
++  - xserver-xorg* 
++

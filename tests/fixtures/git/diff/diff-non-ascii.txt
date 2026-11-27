@@ -1,0 +1,11 @@
+diff --git a/mask.go b/mask.go
+index 82d54b1..f5a1ad9 100644
+--- a/mask.go
++++ b/mask.go
+@@ -1,5 +1,5 @@
+ func check() {
+ 	got := mask("secret")
+ 	t.Errorf("got: %q", got)
+-	cases := []T{{in: "ðářóľłķéĵ", want: "hidden, 9 characters"}}
++	cases := []T{{in: "ðářóľł", want: "hidden, 6 characters"}}
+ }

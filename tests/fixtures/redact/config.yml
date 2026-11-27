@@ -1,0 +1,17 @@
+app:
+  name: widget
+  replicas: 3
+database:
+  host: db.example.com
+  user: app
+  password: hunter
+  pool_size: 10
+oauth:
+  client_id: widget-web
+  client_secret: topsecretvalue
+  token_url: https://auth.example.com/token
+api:
+  token: "abcdefghij"
+  cert_file: /etc/acme/client.pem
+deploy:
+  token: ${{ secrets.DEPLOY_TOKEN }}

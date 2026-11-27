@@ -1,0 +1,6 @@
+Revert "touch f5"
+
+This reverts commit 1a43d568e50a2c7bffd06c8696373d3170944317.
+
+# Conflicts:
+#	f5.txt

@@ -1,0 +1,63 @@
+0000000000000000000000000000000000000000 1 1 1
+author Not Committed Yet
+author-mail <not.committed.yet>
+author-time 1792163014
+author-tz +0300
+committer Not Committed Yet
+committer-mail <not.committed.yet>
+committer-time 1792163014
+committer-tz +0300
+summary Version of notes.md from notes.md
+previous 6ba79a7d65ed823feb3534ab15037f445d404b50 notes.md
+filename notes.md
+	line zero
+a1945d9feee3be31b74dd4e51382fac89b53d288 1 2 1
+author Ada Lovelace
+author-mail <ada@example.com>
+author-time 1788246000
+author-tz +0300
+committer Ada Lovelace
+committer-mail <ada@example.com>
+committer-time 1788246000
+committer-tz +0300
+summary Add notes
+filename notes.md
+	line one
+6ba79a7d65ed823feb3534ab15037f445d404b50 2 3 1
+author Grace Hopper
+author-mail <grace@example.com>
+author-time 1791613800
+author-tz +0300
+committer Ada Lovelace
+committer-mail <ada@example.com>
+committer-time 1791613800
+committer-tz +0300
+summary Change line two, add line four
+previous a1945d9feee3be31b74dd4e51382fac89b53d288 notes.md
+filename notes.md
+	line two changed
+a1945d9feee3be31b74dd4e51382fac89b53d288 3 4 1
+author Ada Lovelace
+author-mail <ada@example.com>
+author-time 1788246000
+author-tz +0300
+committer Ada Lovelace
+committer-mail <ada@example.com>
+committer-time 1788246000
+committer-tz +0300
+summary Add notes
+filename notes.md
+	line three
+6ba79a7d65ed823feb3534ab15037f445d404b50 4 5 1
+author Grace Hopper
+author-mail <grace@example.com>
+author-time 1791613800
+author-tz +0300
+committer Ada Lovelace
+committer-mail <ada@example.com>
+committer-time 1791613800
+committer-tz +0300
+summary Change line two, add line four
+previous a1945d9feee3be31b74dd4e51382fac89b53d288 notes.md
+filename notes.md
+	line four

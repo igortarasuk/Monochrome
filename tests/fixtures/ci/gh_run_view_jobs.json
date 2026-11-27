@@ -1,0 +1,65 @@
+{
+  "conclusion": "success",
+  "databaseId": 38873861244,
+  "headBranch": "trunk",
+  "jobs": [
+    {
+      "completedAt": "2026-10-16T08:28:06Z",
+      "conclusion": "success",
+      "databaseId": 116884107887,
+      "name": "no-response / noResponse",
+      "startedAt": "2026-10-16T08:27:59Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-10-16T08:28:00Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-10-16T08:27:59Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-10-16T08:28:04Z",
+          "conclusion": "success",
+          "name": "Run lee-dohm/no-response@9bb0a4b5e6a45046f00353d5de7d90fb8bd773bb",
+          "number": 2,
+          "startedAt": "2026-10-16T08:28:00Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-10-16T08:28:05Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 3,
+          "startedAt": "2026-10-16T08:28:04Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/acme/widget/actions/runs/38873861244/job/116884107887"
+    },
+    {
+      "completedAt": "2026-10-16T08:27:56Z",
+      "conclusion": "skipped",
+      "databaseId": 116884109539,
+      "name": "stale",
+      "startedAt": "2026-10-16T08:27:56Z",
+      "status": "completed",
+      "steps": [],
+      "url": "https://github.com/acme/widget/actions/runs/38873861244/job/116884109539"
+    },
+    {
+      "completedAt": "2026-10-16T08:27:56Z",
+      "conclusion": "skipped",
+      "databaseId": 116884109672,
+      "name": "pitch-surface",
+      "startedAt": "2026-10-16T08:27:56Z",
+      "status": "completed",
+      "steps": [],
+      "url": "https://github.com/acme/widget/actions/runs/38873861244/job/116884109672"
+    }
+  ],
+  "status": "completed",
+  "url": "https://github.com/acme/widget/actions/runs/38873861244",
+  "workflowName": "Triage Scheduled Tasks"
+}

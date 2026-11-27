@@ -1,0 +1,5 @@
+machine api.example.com
+  login bob
+  password hunter
+machine git.example.com login ci password letmein
+default login anonymous password guest

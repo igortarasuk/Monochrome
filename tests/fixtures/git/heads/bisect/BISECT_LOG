@@ -1,0 +1,7 @@
+git bisect start
+# status: waiting for both 'good' and 'bad' commits
+# bad: [06d03e1d40f7e5a474bff1bdcc5261aa1cfe3f03] touch f5 again
+git bisect bad 06d03e1d40f7e5a474bff1bdcc5261aa1cfe3f03
+# status: waiting for 'good' commit(s), 'bad' commit known
+# good: [09bbb34bd0873e5e85d4fc7ed1725499c80c8380] ENG-1 add f5
+git bisect good 09bbb34bd0873e5e85d4fc7ed1725499c80c8380

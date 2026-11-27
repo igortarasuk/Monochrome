@@ -1,0 +1,695 @@
+{
+  "data": {
+    "cycles": {
+      "nodes": [
+        {
+          "id": "e6216c71-7352-491f-a58e-77431240a2a2",
+          "number": 76,
+          "name": "2026 | Week 42",
+          "startsAt": "2026-10-11T21:00:00.000Z",
+          "endsAt": "2026-10-18T21:00:00.000Z",
+          "progress": 0.5925925925925926,
+          "team": {
+            "id": "78f5709e-3f5c-4a3a-898f-8284e00ca88a",
+            "key": "ENG"
+          },
+          "issues": {
+            "nodes": [
+              {
+                "id": "e5f57a8a-bcc8-4662-a5a3-0f9a7bad4cef",
+                "identifier": "ENG-39",
+                "title": "Rotate deploy keys for the widget service",
+                "estimate": 2,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-16T09:09:43.590Z",
+                "updatedAt": "2026-10-16T09:09:46.152Z",
+                "priority": 3,
+                "state": {
+                  "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+                  "name": "Todo",
+                  "type": "unstarted"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "27542326-c8a7-4b2d-abdb-65a4b8bac18c",
+                "identifier": "ENG-40",
+                "title": "Connect the databases to the bastion",
+                "estimate": 3,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-16T08:48:56.525Z",
+                "updatedAt": "2026-10-16T08:49:06.284Z",
+                "priority": 2,
+                "state": {
+                  "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+                  "name": "Todo",
+                  "type": "unstarted"
+                },
+                "labels": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "652333e9-cd1f-46a3-acdf-49d2c050f73d",
+                "identifier": "ENG-41",
+                "title": "Team sync, weekly",
+                "estimate": 3,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-16T08:48:25.746Z",
+                "updatedAt": "2026-10-16T08:49:10.002Z",
+                "priority": 2,
+                "state": {
+                  "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+                  "name": "Todo",
+                  "type": "unstarted"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "23febaca-bda5-4b09-a0ed-eef4a287f4cf",
+                "identifier": "ENG-42",
+                "title": "Add node exporter role to inventory",
+                "estimate": 1,
+                "dueDate": null,
+                "completedAt": "2026-10-16T08:48:03.800Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-16T08:48:03.751Z",
+                "updatedAt": "2026-10-16T08:48:03.751Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "32e5e7d1-74ad-4292-9e20-a663e31b0984",
+                "identifier": "ENG-43",
+                "title": "Build auth dashboard templates",
+                "estimate": 3,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-16T08:29:21.127Z",
+                "updatedAt": "2026-10-16T08:49:14.766Z",
+                "priority": 2,
+                "state": {
+                  "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+                  "name": "In Progress",
+                  "type": "started"
+                },
+                "labels": {
+                  "nodes": []
+                }
+              },
+              {
+                "id": "153493a4-aade-4186-beee-204e8809b87a",
+                "identifier": "ENG-44",
+                "title": "Log source tarball checksum in build",
+                "estimate": 2,
+                "dueDate": null,
+                "completedAt": "2026-10-16T08:14:55.248Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-16T08:14:55.132Z",
+                "updatedAt": "2026-10-16T08:14:55.132Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "550d26a2-579c-428e-b0da-4962fae0aad2",
+                      "name": "Label 2"
+                    },
+                    {
+                      "id": "dbaf90d3-cb86-4ce8-a919-9bdbcb0de2d9",
+                      "name": "Label 3"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "7f5005f2-1d2e-407c-99b9-e02177437191",
+                "identifier": "ENG-45",
+                "title": "Repoint log driver to the new sink",
+                "estimate": 1,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-15T16:11:18.170Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-15T16:11:18.135Z",
+                "updatedAt": "2026-10-15T16:16:58.697Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "86b20141-ecce-4f66-b027-67b077d9c64e",
+                      "name": "Label 4"
+                    },
+                    {
+                      "id": "550d26a2-579c-428e-b0da-4962fae0aad2",
+                      "name": "Label 2"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "69c972c2-ba24-4543-a8b7-5bedd9226abf",
+                "identifier": "ENG-46",
+                "title": "Consultations in chat and calls",
+                "estimate": 1,
+                "dueDate": null,
+                "completedAt": "2026-10-16T08:35:03.285Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T17:26:28.846Z",
+                "updatedAt": "2026-10-16T08:35:18.373Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "130c5b9a-1e4a-4764-abcb-c1d16e758a65",
+                      "name": "Label 5"
+                    },
+                    {
+                      "id": "550d26a2-579c-428e-b0da-4962fae0aad2",
+                      "name": "Label 2"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "92e4886e-5381-4fa9-af7d-8bf350649f5f",
+                "identifier": "ENG-47",
+                "title": "Commit reusable dashboard template",
+                "estimate": 1,
+                "dueDate": null,
+                "completedAt": "2026-10-15T15:46:34.270Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T16:16:19.576Z",
+                "updatedAt": "2026-10-15T15:47:01.407Z",
+                "priority": 1,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "4b9d64f6-1f4a-4f4d-806e-8f5a7239e1a8",
+                "identifier": "ENG-33",
+                "title": "Prune stale datasources",
+                "estimate": 3,
+                "dueDate": "2026-10-15",
+                "completedAt": "2026-10-15T15:06:59.230Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T16:00:34.722Z",
+                "updatedAt": "2026-10-15T15:06:59.251Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+                      "name": "Label 6"
+                    },
+                    {
+                      "id": "dbaf90d3-cb86-4ce8-a919-9bdbcb0de2d9",
+                      "name": "Label 3"
+                    },
+                    {
+                      "id": "d81e8590-5a8d-4860-b820-51bacf062c36",
+                      "name": "Label 7"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "d518953b-2c0d-4ca9-8264-8bc907aa5ef3",
+                "identifier": "ENG-48",
+                "title": "Verify backups on the standby",
+                "estimate": 1,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T14:01:53.657Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T14:01:53.578Z",
+                "updatedAt": "2026-10-14T14:03:34.765Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "ec1cc757-e3eb-4b5d-87af-02ce938000fb",
+                      "name": "Label 8"
+                    },
+                    {
+                      "id": "5d853e10-7245-48ed-81e6-8e63dc3e3f80",
+                      "name": "Label 9"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "96ade2c4-9444-4326-bee1-d9ba3ca91404",
+                "identifier": "ENG-49",
+                "title": "Document the on-call rotation",
+                "estimate": 3,
+                "dueDate": "2026-10-16",
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-14T13:53:48.440Z",
+                "updatedAt": "2026-10-15T21:50:17.960Z",
+                "priority": 2,
+                "state": {
+                  "id": "4cfba4bb-3b22-4148-9f09-65e6b95e43ae",
+                  "name": "Todo",
+                  "type": "unstarted"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "ec1cc757-e3eb-4b5d-87af-02ce938000fb",
+                      "name": "Label 8"
+                    },
+                    {
+                      "id": "5d853e10-7245-48ed-81e6-8e63dc3e3f80",
+                      "name": "Label 9"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "e072530b-a10f-428b-ac0d-ace5dc802ff3",
+                "identifier": "ENG-50",
+                "title": "Upgrade the agent on every host",
+                "estimate": 3,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-15T16:33:25.387Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T13:18:42.965Z",
+                "updatedAt": "2026-10-16T08:23:49.646Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "550d26a2-579c-428e-b0da-4962fae0aad2",
+                      "name": "Label 2"
+                    },
+                    {
+                      "id": "dbaf90d3-cb86-4ce8-a919-9bdbcb0de2d9",
+                      "name": "Label 3"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "232d2197-5195-403d-817b-1078c13cacf3",
+                "identifier": "ENG-51",
+                "title": "Tidy the firewall rules",
+                "estimate": 2,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T14:12:12.775Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T11:56:14.963Z",
+                "updatedAt": "2026-10-14T14:12:47.079Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "01f7aaa9-3bef-44db-b39a-c55909c8b2e6",
+                      "name": "Label 10"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "86ed69d6-3a3c-4c31-b245-e24e95910dc3",
+                "identifier": "ENG-52",
+                "title": "Rotate deploy keys for the widget service",
+                "estimate": 2,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T11:46:43.652Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T11:46:43.580Z",
+                "updatedAt": "2026-10-14T11:46:43.580Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "b843f4cd-ff94-4455-93f5-8036e9de854c",
+                      "name": "Label 11"
+                    },
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "2002bc5a-0336-4d49-a1ed-694c55562e09",
+                "identifier": "ENG-53",
+                "title": "Connect the databases to the bastion",
+                "estimate": 2,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T11:37:33.241Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T11:37:33.173Z",
+                "updatedAt": "2026-10-14T11:37:33.173Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "b843f4cd-ff94-4455-93f5-8036e9de854c",
+                      "name": "Label 11"
+                    },
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "f8823cf8-f686-434d-9fb7-b1a25792d28c",
+                "identifier": "ENG-54",
+                "title": "Team sync, weekly",
+                "estimate": 3,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T11:37:28.855Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T11:37:28.787Z",
+                "updatedAt": "2026-10-14T11:37:28.787Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "b843f4cd-ff94-4455-93f5-8036e9de854c",
+                      "name": "Label 11"
+                    },
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "8135b6aa-1f75-416b-b615-0322a762de6b",
+                "identifier": "ENG-55",
+                "title": "Add node exporter role to inventory",
+                "estimate": 3,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-14T11:37:23.417Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T11:37:23.338Z",
+                "updatedAt": "2026-10-14T11:37:23.338Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "b843f4cd-ff94-4455-93f5-8036e9de854c",
+                      "name": "Label 11"
+                    },
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "d37333b0-1bac-4d7e-bf2d-fbd7b4d5bf18",
+                "identifier": "ENG-56",
+                "title": "Build auth dashboard templates",
+                "estimate": 1,
+                "dueDate": null,
+                "completedAt": "2026-10-14T10:43:59.677Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-14T10:16:54.696Z",
+                "updatedAt": "2026-10-14T10:44:00.135Z",
+                "priority": 1,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "51c89a74-036d-4a05-92a4-c7ce518bcea6",
+                "identifier": "ENG-57",
+                "title": "Log source tarball checksum in build",
+                "estimate": 3,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-13T13:44:18.518Z",
+                "updatedAt": "2026-10-15T13:00:42.800Z",
+                "priority": 3,
+                "state": {
+                  "id": "1423d4b7-8cbf-465f-94b5-5dd956adcbc6",
+                  "name": "In Progress",
+                  "type": "started"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "01f7aaa9-3bef-44db-b39a-c55909c8b2e6",
+                      "name": "Label 10"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "ef4bf105-e3c7-47d6-9da0-0fc395c9aa69",
+                "identifier": "ENG-58",
+                "title": "Repoint log driver to the new sink",
+                "estimate": 3,
+                "dueDate": null,
+                "completedAt": null,
+                "canceledAt": null,
+                "createdAt": "2026-10-13T12:37:37.426Z",
+                "updatedAt": "2026-10-16T08:27:48.994Z",
+                "priority": 2,
+                "state": {
+                  "id": "59f0b14c-fd81-4865-aab3-784435eecf3a",
+                  "name": "Blocked",
+                  "type": "started"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "906b8687-c4d8-427f-9a17-01e57329087d",
+                "identifier": "ENG-59",
+                "title": "Consultations in chat and calls",
+                "estimate": 1,
+                "dueDate": "2026-10-14",
+                "completedAt": "2026-10-13T12:38:01.873Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-13T12:32:06.581Z",
+                "updatedAt": "2026-10-13T12:38:01.889Z",
+                "priority": 2,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    },
+                    {
+                      "id": "550d26a2-579c-428e-b0da-4962fae0aad2",
+                      "name": "Label 2"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "159f983b-c96f-4491-bbe2-b13136a0a90d",
+                "identifier": "ENG-2",
+                "title": "Commit reusable dashboard template",
+                "estimate": 2,
+                "dueDate": "2026-10-16",
+                "completedAt": "2026-10-15T15:33:51.685Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-13T11:51:05.451Z",
+                "updatedAt": "2026-10-15T15:33:51.705Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "293cf340-64b5-46db-9dc3-837d63f3c442",
+                      "name": "Label 6"
+                    },
+                    {
+                      "id": "dbaf90d3-cb86-4ce8-a919-9bdbcb0de2d9",
+                      "name": "Label 3"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "219a2440-4a62-4661-8b5a-5c73c8aa43fe",
+                "identifier": "ENG-60",
+                "title": "Prune stale datasources",
+                "estimate": 3,
+                "dueDate": "2026-10-22",
+                "completedAt": "2026-10-15T13:07:52.797Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-13T11:13:44.408Z",
+                "updatedAt": "2026-10-15T13:07:52.816Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "01f7aaa9-3bef-44db-b39a-c55909c8b2e6",
+                      "name": "Label 10"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "9a3c8b40-a845-4823-b534-70cf34e77477",
+                "identifier": "ENG-61",
+                "title": "Verify backups on the standby",
+                "estimate": 1,
+                "dueDate": null,
+                "completedAt": "2026-10-13T11:31:38.113Z",
+                "canceledAt": null,
+                "createdAt": "2026-10-13T08:58:43.816Z",
+                "updatedAt": "2026-10-13T11:31:38.136Z",
+                "priority": 3,
+                "state": {
+                  "id": "ac324a27-5216-42e1-b5ec-c17aeee3e039",
+                  "name": "Done",
+                  "type": "completed"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "id": "07c82618-3d51-4de8-aafb-ced47abc2b21",
+                      "name": "Label 1"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

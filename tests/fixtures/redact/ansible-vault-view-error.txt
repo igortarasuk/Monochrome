@@ -1,0 +1,8 @@
+[ERROR]: Failed to view 'group_vars/all/vault.yaml': Decryption failed (no vault secrets were found that could decrypt).
+
+Failed to view 'group_vars/all/vault.yaml'.
+
+<<< caused by >>>
+
+Decryption failed (no vault secrets were found that could decrypt).
+Origin: /home/user/work/acme-provision/.monochrome-worktrees/5e748311/group_vars/all/vault.yaml

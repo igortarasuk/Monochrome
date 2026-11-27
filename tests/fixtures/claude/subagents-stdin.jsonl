@@ -1,0 +1,1 @@
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Launch two subagents in parallel with the Task tool, in one message: one runs `echo a1` then `echo a2` via Bash, the other runs `echo b1` via Bash; each reports its outputs. Keep everything minimal, then reply with the outputs."}]}}

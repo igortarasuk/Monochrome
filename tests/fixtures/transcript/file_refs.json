@@ -1,0 +1,259 @@
+{
+  "source": "src/features/files/model/fileReferenceExists.test.ts; src/features/sessions/ui/AgentMarkdown.fileLinks.test.ts; src-tauri/src/path_probe.rs (tests module)",
+  "fork_ref": "git branch monochrome (the files are absent on the fork's main)",
+  "notes": "Only inline code spans are candidates: no whitespace, at most 240 characters, a last path segment of letters, digits and a few punctuation marks that is either a known extensionless name or has an alphabetic extension of up to 12 characters; a trailing :line, :line:col or #L12 suffix is ignored when judging, and kept as the navigation target. A candidate resolves against the project directory (absolute paths, '~/' and Windows drive paths are kept as is, URLs with a scheme are rejected); inside a local project it is checked against the project file index (kept as a link while the check is pending and when the check fails), elsewhere through the disk probe, which expands '~/' to the home directory, rejects empty, over 4096 bytes and non-absolute paths, and accepts regular files only. Results are cached for 30 seconds, at most 200 entries per cache.",
+  "cases": [
+    {
+      "name": "project index: suffix match on relative path",
+      "input": {
+        "fn": "projectHasFile",
+        "files": [
+          {
+            "name": "vault.yml",
+            "relative": "roles/db/vars/vault.yml",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/vars/vault.yml"
+          },
+          {
+            "name": "40-users-acme_xml.j2",
+            "relative": "roles/db/templates/40-users-acme_xml.j2",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+          }
+        ],
+        "path": "/home/alice/acme/vars/vault.yml",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": true
+    },
+    {
+      "name": "project index: match by bare file name",
+      "input": {
+        "fn": "projectHasFile",
+        "files": [
+          {
+            "name": "vault.yml",
+            "relative": "roles/db/vars/vault.yml",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/vars/vault.yml"
+          },
+          {
+            "name": "40-users-acme_xml.j2",
+            "relative": "roles/db/templates/40-users-acme_xml.j2",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+          }
+        ],
+        "path": "/home/alice/acme/vault.yml",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": true
+    },
+    {
+      "name": "project index: similar but different name",
+      "input": {
+        "fn": "projectHasFile",
+        "files": [
+          {
+            "name": "vault.yml",
+            "relative": "roles/db/vars/vault.yml",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/vars/vault.yml"
+          },
+          {
+            "name": "40-users-acme_xml.j2",
+            "relative": "roles/db/templates/40-users-acme_xml.j2",
+            "isDir": false,
+            "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+          }
+        ],
+        "path": "/home/alice/acme/40-users-acme.xml",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": false
+    },
+    {
+      "name": "inside project and missing from index",
+      "input": {
+        "fn": "fileReferenceExists",
+        "path": "/home/alice/acme/acme_tls.xml",
+        "cwd": "/home/alice/acme",
+        "mocks": {
+          "isLocalProjectPrefix": "/home/alice/",
+          "projectIndex": [
+            {
+              "name": "vault.yml",
+              "relative": "roles/db/vars/vault.yml",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/vars/vault.yml"
+            },
+            {
+              "name": "40-users-acme_xml.j2",
+              "relative": "roles/db/templates/40-users-acme_xml.j2",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+            }
+          ]
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "inside project and present in index",
+      "input": {
+        "fn": "fileReferenceExists",
+        "path": "/home/alice/acme/vars/vault.yml",
+        "cwd": "/home/alice/acme",
+        "mocks": {
+          "isLocalProjectPrefix": "/home/alice/",
+          "projectIndex": [
+            {
+              "name": "vault.yml",
+              "relative": "roles/db/vars/vault.yml",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/vars/vault.yml"
+            },
+            {
+              "name": "40-users-acme_xml.j2",
+              "relative": "roles/db/templates/40-users-acme_xml.j2",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+            }
+          ]
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "project index is listed once for two checks within the cache window",
+      "input": {
+        "fn": "fileReferenceExists x2",
+        "paths": [
+          "/home/alice/acme/acme_tls.xml",
+          "/home/alice/acme/vars/vault.yml"
+        ],
+        "cwd": "/home/alice/acme",
+        "mocks": {
+          "isLocalProjectPrefix": "/home/alice/",
+          "projectIndex": [
+            {
+              "name": "vault.yml",
+              "relative": "roles/db/vars/vault.yml",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/vars/vault.yml"
+            },
+            {
+              "name": "40-users-acme_xml.j2",
+              "relative": "roles/db/templates/40-users-acme_xml.j2",
+              "isDir": false,
+              "path": "/home/alice/acme/roles/db/templates/40-users-acme_xml.j2"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "results": [
+          false,
+          true
+        ],
+        "listProjectFilesCalls": 1
+      }
+    },
+    {
+      "name": "outside the project: asks the disk probe",
+      "input": {
+        "fn": "fileReferenceExists",
+        "path": "/etc/acme.yaml",
+        "cwd": "/home/alice/acme",
+        "mocks": {
+          "isLocalProjectPrefix": "/home/alice/",
+          "pathIsFile": false
+        }
+      },
+      "expected": {
+        "result": false,
+        "invoke": {
+          "command": "path_is_file",
+          "args": {
+            "path": "/etc/acme.yaml"
+          }
+        }
+      }
+    },
+    {
+      "name": "index listing fails: result is unknown",
+      "input": {
+        "fn": "fileReferenceExists",
+        "path": "/home/alice/acme/a.yml",
+        "cwd": "/home/alice/acme",
+        "mocks": {
+          "isLocalProjectPrefix": "/home/alice/",
+          "projectIndexError": "offline"
+        }
+      },
+      "expected": null
+    },
+    {
+      "name": "markdown: only existing inline file references render as links",
+      "input": {
+        "fn": "renderInlineCode",
+        "text": "Rendered `40-users-acme.xml` from `vars/vault.yml`.",
+        "cwd": "/home/alice/acme",
+        "missingSuffix": "40-users-acme.xml"
+      },
+      "expected": {
+        "40-users-acme.xml": {
+          "link": false,
+          "clickOpens": null
+        },
+        "vars/vault.yml": {
+          "link": true,
+          "clickOpens": [
+            "/home/alice/acme/vars/vault.yml",
+            null
+          ]
+        }
+      }
+    },
+    {
+      "name": "disk probe: existing file",
+      "input": {
+        "fn": "path_is_file",
+        "target": "existing file, absolute"
+      },
+      "expected": true
+    },
+    {
+      "name": "disk probe: directory",
+      "input": {
+        "fn": "path_is_file",
+        "target": "existing directory, absolute"
+      },
+      "expected": false
+    },
+    {
+      "name": "disk probe: missing absolute path",
+      "input": {
+        "fn": "path_is_file",
+        "target": "absolute path to a missing file"
+      },
+      "expected": false
+    },
+    {
+      "name": "disk probe: relative path",
+      "input": {
+        "fn": "path_is_file",
+        "target": "relative.txt"
+      },
+      "expected": false
+    },
+    {
+      "name": "disk probe: empty string",
+      "input": {
+        "fn": "path_is_file",
+        "target": ""
+      },
+      "expected": false
+    }
+  ]
+}

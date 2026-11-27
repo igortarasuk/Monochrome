@@ -1,0 +1,3 @@
+stdout:
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 902 filtered out; finished in 0.57s
+stderr:

@@ -1,0 +1,1 @@
+{"learned":[{"kind":"convention","text":"Use ripgrep (`rg`) for all content searches in this project and never `grep`. `grep` is too slow on the vendored tree. This applies to Bash commands, pipelines and sub-agent prompts.","files":[]}],"drop":[]}

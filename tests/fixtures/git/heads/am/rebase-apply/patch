@@ -1,0 +1,14 @@
+---
+ f4.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/f4.txt b/f4.txt
+index 97135c5..7898192 100644
+--- a/f4.txt
++++ b/f4.txt
+@@ -1 +1 @@
+-line 4
++a
+-- 
+2.55.0
+

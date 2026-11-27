@@ -1,0 +1,71 @@
+{
+  "source": "src/features/sessions/model/commandLabel.test.ts",
+  "fork_ref": "git branch monochrome (the files are absent on the fork's main)",
+  "notes": "The prefix is matched as 'cd', then a double-quoted, single-quoted or bare argument, then '&&' or ';', with optional surrounding whitespace; trailing slashes are trimmed on both sides before comparing (a lone '/' is kept). The directory counts as the project when equal, or when one side starts with '~/' and the other ends with the part after the tilde. Nothing is stripped when no project directory is given or when nothing but whitespace would remain after the prefix.",
+  "cases": [
+    {
+      "name": "drops cd into project with &&",
+      "input": {
+        "command": "cd /home/alice/acme && git status",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "git status"
+    },
+    {
+      "name": "drops quoted cd with trailing slash and semicolon",
+      "input": {
+        "command": "cd \"/home/alice/acme/\" ; npm test",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "npm test"
+    },
+    {
+      "name": "tilde project matches absolute dir by suffix",
+      "input": {
+        "command": "cd /home/alice/acme && ls",
+        "cwd": "~/acme"
+      },
+      "expected": "ls"
+    },
+    {
+      "name": "keeps cd elsewhere",
+      "input": {
+        "command": "cd /tmp && ls",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "cd /tmp && ls"
+    },
+    {
+      "name": "keeps cd into a subdirectory",
+      "input": {
+        "command": "cd /home/alice/acme/src && ls",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "cd /home/alice/acme/src && ls"
+    },
+    {
+      "name": "keeps a standalone cd",
+      "input": {
+        "command": "cd /home/alice/acme",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "cd /home/alice/acme"
+    },
+    {
+      "name": "keeps a command without cd",
+      "input": {
+        "command": "git status",
+        "cwd": "/home/alice/acme"
+      },
+      "expected": "git status"
+    },
+    {
+      "name": "keeps cd when no project directory is known",
+      "input": {
+        "command": "cd /home/alice/acme && ls",
+        "cwd": null
+      },
+      "expected": "cd /home/alice/acme && ls"
+    }
+  ]
+}

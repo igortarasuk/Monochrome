@@ -1,0 +1,2393 @@
+{
+  "source": "src/features/sessions/model/transcriptActivity.test.ts",
+  "fork_ref": "git branch monochrome (the files are absent on the fork's main)",
+  "notes": "Expected items are listed as {type, ids}; ids appear only where the test asserts them, otherwise only the type is pinned. Compound fn names chain the steps on the same blocks, and 'items', 'fold' ({start,end} indices into the items, or null) and 'folded' (ids of foldedBlocks) appear only when asserted; a case with a missing key asserts nothing about it. In groupTurnItems, blocks are first dropped when they are an empty reasoning or empty assistant block, an interjection whose text starts with a task-notification tag, or a hidden tool (kind tasks, or an incomplete call with a weak title and no preview); a block with role 'tasks' or 'plan' is never activity. A system row counts as work unless it has an interjection, a remoteControl flag or is a notice (notice tag or the literal interrupt text); a subagent call (kind agent, no pending approval) goes to a 'subagents' item while live, and when settled only if it failed. foldableWork scans backwards from the first background-tool activity that follows prose (or the end), folds the last activity that already has prose before it, and extends the fold start over adjacent foldable items (activity without a pending approval, subagent stacks, prose).",
+  "block_shape": "Block = {id, role: user|assistant|reasoning|tool|approval|system|tasks|plan, text, streaming?, tool?: {kind, title, status, preview?, background?}, approval?: {requestId, decided?: allow|deny|cancelled}, notice?: error|interrupt, interjection?: {customType}}",
+  "cases": [
+    {
+      "name": "consecutive shell calls form one activity stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "c",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "approvals waiting do not split a stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 1
+            }
+          },
+          {
+            "id": "c",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 2
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty streaming assistant placeholder does not split a stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ghost",
+            "role": "assistant",
+            "text": "",
+            "streaming": true
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 1
+            }
+          },
+          {
+            "id": "c",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 2
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "provider todo call is hidden in favour of the tasks block",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "todo-tool",
+            "role": "tool",
+            "text": "Update TODOs",
+            "tool": {
+              "kind": "tasks",
+              "title": "Update TODOs",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "tasks",
+            "role": "tasks",
+            "text": "[~] Implement",
+            "taskList": {
+              "items": [
+                {
+                  "text": "Implement",
+                  "status": "in_progress"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "tasks"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hidden todo call is not running work",
+      "input": {
+        "fn": "activityStillRunning",
+        "blocks": [
+          {
+            "id": "todo-tool",
+            "role": "tool",
+            "text": "Update TODOs",
+            "streaming": true,
+            "tool": {
+              "kind": "tasks",
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "edits fold into the activity stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "Edited src/App.tsx",
+            "tool": {
+              "kind": "edit",
+              "title": "Edited src/App.tsx",
+              "status": "completed",
+              "preview": {
+                "kind": "write",
+                "path": "src/App.tsx",
+                "fileName": "App.tsx"
+              }
+            }
+          },
+          {
+            "id": "c",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "edit awaiting approval stays out of the stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "Edited src/App.tsx",
+            "tool": {
+              "kind": "edit",
+              "title": "Edited src/App.tsx",
+              "status": "completed",
+              "preview": {
+                "kind": "write",
+                "path": "src/App.tsx",
+                "fileName": "App.tsx"
+              }
+            },
+            "approval": {
+              "requestId": 1
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "assistant prose is never folded into activity",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "cut the release"
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "text": "Running the checks first."
+          },
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "text": "Checks pass. Bumping:"
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "Edited src/App.tsx",
+            "tool": {
+              "kind": "edit",
+              "title": "Edited src/App.tsx",
+              "status": "completed",
+              "preview": {
+                "kind": "write",
+                "path": "src/App.tsx",
+                "fileName": "App.tsx"
+              }
+            }
+          },
+          {
+            "id": "a3",
+            "role": "assistant",
+            "text": "Released."
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "u"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "a1"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "a"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "a2"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "b"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "a3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "trailing run of prose blocks stays out of the stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "text": "Half"
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "text": "Done",
+            "streaming": true
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "prose stays standalone when the turn ends on a tool call",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a1",
+            "role": "assistant",
+            "text": "Looking now."
+          },
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "a1"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "a"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "thinking joins the stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "r",
+            "role": "reasoning",
+            "text": "**Checking the config**"
+          },
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "Done."
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "r",
+            "a"
+          ]
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "prose is the boundary between reasoning and tool groups",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a1",
+            "role": "assistant",
+            "text": "I’ll inspect the config first."
+          },
+          {
+            "id": "r1",
+            "role": "reasoning",
+            "text": "Weighing the options."
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "Read src/App.tsx",
+            "tool": {
+              "kind": "read",
+              "title": "Read src/App.tsx",
+              "status": "completed",
+              "preview": {
+                "kind": "read",
+                "path": "src/App.tsx",
+                "fileName": "App.tsx"
+              }
+            }
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "text": "The config is healthy. I’m checking the build next."
+          },
+          {
+            "id": "r2",
+            "role": "reasoning",
+            "text": "Weighing the options."
+          },
+          {
+            "id": "t2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "a1"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "r1",
+            "t1"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "a2"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "r2",
+            "t2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading reasoning is its own group before the first prose",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "Investigate it"
+          },
+          {
+            "id": "r1",
+            "role": "reasoning",
+            "text": "I should inspect the current changes."
+          },
+          {
+            "id": "r2",
+            "role": "reasoning",
+            "text": "I need a structured checklist."
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "text": "I’ll investigate the current changes."
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "Read src/App.tsx",
+            "tool": {
+              "kind": "read",
+              "title": "Read src/App.tsx",
+              "status": "completed",
+              "preview": {
+                "kind": "read",
+                "path": "src/App.tsx",
+                "fileName": "App.tsx"
+              }
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "u"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "r1",
+            "r2"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "a1"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "t1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delegated runs get their own item while live",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "note",
+            "role": "assistant",
+            "text": "I will run two reviews."
+          },
+          {
+            "id": "a1",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "in_progress"
+            }
+          },
+          {
+            "id": "a2",
+            "role": "tool",
+            "text": "Quality review",
+            "tool": {
+              "kind": "agent",
+              "title": "Quality review",
+              "status": "in_progress"
+            }
+          },
+          {
+            "id": "s1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block",
+          "ids": [
+            "note"
+          ]
+        },
+        {
+          "type": "subagents",
+          "ids": [
+            "a1",
+            "a2"
+          ]
+        },
+        {
+          "type": "activity",
+          "ids": [
+            "s1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "narration between spawns starts a fresh subagent stack",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a1",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "in_progress"
+            }
+          },
+          {
+            "id": "note",
+            "role": "assistant",
+            "text": "Adding one more."
+          },
+          {
+            "id": "a2",
+            "role": "tool",
+            "text": "Quality review",
+            "tool": {
+              "kind": "agent",
+              "title": "Quality review",
+              "status": "in_progress"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "subagents",
+          "ids": [
+            "a1"
+          ]
+        },
+        {
+          "type": "block",
+          "ids": [
+            "note"
+          ]
+        },
+        {
+          "type": "subagents",
+          "ids": [
+            "a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fold spans a subagent stack but folded blocks exclude the runs",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "lead",
+            "role": "assistant",
+            "text": "Running two reviews."
+          },
+          {
+            "id": "a1",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "in_progress"
+            }
+          },
+          {
+            "id": "s1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "answer",
+            "role": "assistant",
+            "text": "Both agree."
+          }
+        ]
+      },
+      "expected": {
+        "items": [
+          {
+            "type": "block",
+            "ids": [
+              "lead"
+            ]
+          },
+          {
+            "type": "subagents",
+            "ids": [
+              "a1"
+            ]
+          },
+          {
+            "type": "activity",
+            "ids": [
+              "s1"
+            ]
+          },
+          {
+            "type": "block",
+            "ids": [
+              "answer"
+            ]
+          }
+        ],
+        "fold": {
+          "start": 0,
+          "end": 2
+        },
+        "folded": [
+          "lead",
+          "s1"
+        ]
+      }
+    },
+    {
+      "name": "status row stays inside surrounding work (default options)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "st",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "status row stays inside surrounding work (settled false)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ],
+        "options": {
+          "settled": false
+        }
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "st",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "status row stays inside surrounding work (settled true)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "st",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "interjection keeps its own row while live",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        }
+      ]
+    },
+    {
+      "name": "interjection folds into the trail once settled",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "i1",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delegated run is pinned while live",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ag",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "activity"
+        },
+        {
+          "type": "subagents"
+        },
+        {
+          "type": "activity"
+        }
+      ]
+    },
+    {
+      "name": "delegated run folds into the trail once settled",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ag",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "activity",
+          "ids": [
+            "a",
+            "ag",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "summary line of a trail with a settled subagent",
+      "input": {
+        "fn": "workSummaryLine",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ag",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": "Ran 2 commands · Ran a subagent"
+    },
+    {
+      "name": "failed delegated run keeps its own row outside the fold once settled",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ag",
+            "role": "tool",
+            "text": "Correctness review",
+            "tool": {
+              "kind": "agent",
+              "title": "Correctness review",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "dead",
+            "role": "tool",
+            "text": "Quality review",
+            "tool": {
+              "kind": "agent",
+              "title": "Quality review",
+              "status": "failed"
+            }
+          },
+          {
+            "id": "t2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "It could not finish."
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": {
+        "items": [
+          {
+            "type": "block"
+          },
+          {
+            "type": "activity"
+          },
+          {
+            "type": "subagents"
+          },
+          {
+            "type": "activity"
+          },
+          {
+            "type": "block"
+          }
+        ],
+        "fold": {
+          "start": 1,
+          "end": 3
+        },
+        "folded": [
+          "t1",
+          "ag",
+          "t2"
+        ]
+      }
+    },
+    {
+      "name": "settled fold spans status rows and notes",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "t2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "i2",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "t3",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "All set."
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": {
+        "fold": {
+          "start": 1,
+          "end": 1
+        },
+        "folded": [
+          "t1",
+          "st",
+          "t2",
+          "i1",
+          "i2",
+          "t3"
+        ]
+      }
+    },
+    {
+      "name": "summary line of that folded trail",
+      "input": {
+        "fn": "workSummaryLine",
+        "blocks": [
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "t2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "i2",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "t3",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": "Ran 3 commands · 2 notes"
+    },
+    {
+      "name": "notes after the answer stay a separate trail under it",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "All set."
+          },
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "i2",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": {
+        "items": [
+          {
+            "type": "block"
+          },
+          {
+            "type": "activity"
+          },
+          {
+            "type": "block"
+          },
+          {
+            "type": "activity"
+          }
+        ],
+        "fold": {
+          "start": 1,
+          "end": 1
+        }
+      }
+    },
+    {
+      "name": "title of a trail made only of notes",
+      "input": {
+        "fn": "activityPhaseTitle",
+        "blocks": [
+          {
+            "id": "i1",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          },
+          {
+            "id": "i2",
+            "role": "system",
+            "text": "new message in #general",
+            "interjection": {
+              "customType": "irc:incoming"
+            }
+          }
+        ]
+      },
+      "expected": "2 notes"
+    },
+    {
+      "name": "status rows are never running work",
+      "input": {
+        "fn": "activityStillRunning",
+        "blocks": [
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "status rows after a done call are not running work",
+      "input": {
+        "fn": "activityStillRunning",
+        "blocks": [
+          {
+            "id": "done",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "st",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "st2",
+            "role": "system",
+            "text": "Working on it"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "error notice stays outside the trail (default options)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "e1",
+            "role": "system",
+            "text": "Provider connection lost",
+            "notice": "error"
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "It failed."
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "error notice stays outside the trail (settled false)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "e1",
+            "role": "system",
+            "text": "Provider connection lost",
+            "notice": "error"
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "It failed."
+          }
+        ],
+        "options": {
+          "settled": false
+        }
+      },
+      "expected": [
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "error notice stays outside the trail (settled true)",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "e1",
+            "role": "system",
+            "text": "Provider connection lost",
+            "notice": "error"
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "It failed."
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "error notice after a completed call, bare sequence",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "e1",
+            "role": "system",
+            "text": "Provider connection lost",
+            "notice": "error"
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        }
+      ]
+    },
+    {
+      "name": "fold stops short of the error row",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "e1",
+            "role": "system",
+            "text": "Provider connection lost",
+            "notice": "error"
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "It failed."
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": {
+        "items": [
+          {
+            "type": "block"
+          },
+          {
+            "type": "activity"
+          },
+          {
+            "type": "block"
+          },
+          {
+            "type": "block"
+          }
+        ],
+        "folded": [
+          "t1"
+        ]
+      }
+    },
+    {
+      "name": "persisted interrupt text without a notice tag stays outside the trail",
+      "input": {
+        "fn": "groupTurnItems",
+        "blocks": [
+          {
+            "id": "a",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "int",
+            "role": "system",
+            "text": "Turn interrupted when Monochrome quit."
+          },
+          {
+            "id": "b",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ],
+        "options": {
+          "settled": true
+        }
+      },
+      "expected": [
+        {
+          "type": "activity"
+        },
+        {
+          "type": "block"
+        },
+        {
+          "type": "activity"
+        }
+      ]
+    },
+    {
+      "name": "status-only group summary",
+      "input": {
+        "fn": "workSummaryLine",
+        "blocks": [
+          {
+            "id": "s1",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "s2",
+            "role": "system",
+            "text": "Working on it"
+          }
+        ]
+      },
+      "expected": "Status update"
+    },
+    {
+      "name": "thought among statuses reads as thinking",
+      "input": {
+        "fn": "workSummaryLine",
+        "blocks": [
+          {
+            "id": "s1",
+            "role": "system",
+            "text": "Advisor reviewed this turn"
+          },
+          {
+            "id": "r1",
+            "role": "reasoning",
+            "text": "Weighing the options."
+          }
+        ]
+      },
+      "expected": "Thought"
+    },
+    {
+      "name": "fold: work the agent already answered for",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "n1",
+            "role": "assistant",
+            "text": "Checking the other half now."
+          },
+          {
+            "id": "c2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "All set."
+          }
+        ]
+      },
+      "expected": {
+        "fold": {
+          "start": 1,
+          "end": 3
+        },
+        "folded": [
+          "c1",
+          "n1",
+          "c2"
+        ]
+      }
+    },
+    {
+      "name": "fold: work with no answer yet",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "fold": null
+      }
+    },
+    {
+      "name": "fold: only an opening note then a call",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "a",
+            "role": "assistant",
+            "text": "On it."
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "fold": null
+      }
+    },
+    {
+      "name": "fold: live group stays outside while the agent works on",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "n1",
+            "role": "assistant",
+            "text": "That worked. Running the tests."
+          },
+          {
+            "id": "c2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "fold": {
+          "start": 1,
+          "end": 1
+        }
+      }
+    },
+    {
+      "name": "fold: a plan and anything under it never folds",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "p",
+            "role": "plan",
+            "text": "## Plan"
+          },
+          {
+            "id": "c2",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "done",
+            "role": "assistant",
+            "text": "Built it."
+          }
+        ]
+      },
+      "expected": {
+        "fold": {
+          "start": 3,
+          "end": 3
+        }
+      }
+    },
+    {
+      "name": "fold: live interjection is a hard boundary",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "before",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "answer",
+            "role": "assistant",
+            "text": "The complete answer."
+          },
+          {
+            "id": "advisor",
+            "role": "system",
+            "text": "Check the fallback.",
+            "interjection": {
+              "customType": "advisor",
+              "severity": "nit"
+            }
+          },
+          {
+            "id": "after",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "ack",
+            "role": "assistant",
+            "text": "Checked."
+          }
+        ]
+      },
+      "expected": {
+        "fold": {
+          "start": 3,
+          "end": 3
+        },
+        "folded": [
+          "after"
+        ]
+      }
+    },
+    {
+      "name": "fold: approval attached to earlier work stays outside",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "pending",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 1
+            }
+          },
+          {
+            "id": "n1",
+            "role": "assistant",
+            "text": "I need permission to run that command."
+          }
+        ]
+      },
+      "expected": {
+        "fold": null
+      }
+    },
+    {
+      "name": "fold: earlier approval is not swallowed by later fold",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "pending",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "pending"
+            },
+            "approval": {
+              "requestId": 1
+            }
+          },
+          {
+            "id": "n1",
+            "role": "assistant",
+            "text": "Checking something else meanwhile."
+          },
+          {
+            "id": "finished",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          },
+          {
+            "id": "n2",
+            "role": "assistant",
+            "text": "That check passed."
+          }
+        ]
+      },
+      "expected": {
+        "folded": [
+          "n1",
+          "finished"
+        ]
+      }
+    },
+    {
+      "name": "fold: resolved approval folds normally",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "approved",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            },
+            "approval": {
+              "requestId": 1,
+              "decided": "allow"
+            }
+          },
+          {
+            "id": "n1",
+            "role": "assistant",
+            "text": "The command succeeded."
+          }
+        ]
+      },
+      "expected": {
+        "fold": {
+          "start": 0,
+          "end": 0
+        }
+      }
+    },
+    {
+      "name": "fold line position before any fold exists",
+      "input": {
+        "fn": "groupTurnItems>firstFoldableIndex",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "c1",
+            "role": "tool",
+            "text": "bash ls",
+            "tool": {
+              "kind": "shell",
+              "title": "bash ls",
+              "status": "completed"
+            }
+          }
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "name": "fold line position in a turn with no work",
+      "input": {
+        "fn": "groupTurnItems>firstFoldableIndex",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          }
+        ]
+      },
+      "expected": -1
+    },
+    {
+      "name": "fold: a turn that only answered",
+      "input": {
+        "fn": "groupTurnItems>foldableWork>foldedBlocks",
+        "blocks": [
+          {
+            "id": "u",
+            "role": "user",
+            "text": "go"
+          },
+          {
+            "id": "a",
+            "role": "assistant",
+            "text": "Here you go."
+          }
+        ]
+      },
+      "expected": {
+        "fold": null
+      }
+    },
+    {
+      "name": "prose summary strips emphasis and code marks, first paragraph only",
+      "input": {
+        "fn": "proseSummary",
+        "text": "**Full checks pass** — `cargo fmt` and 134 tests.\n\nBumping:"
+      },
+      "expected": "Full checks pass — cargo fmt and 134 tests."
+    },
+    {
+      "name": "prose summary skips fenced code and list markers",
+      "input": {
+        "fn": "proseSummary",
+        "text": "```ts\nconst a = 1;\n```\n\n- Ran [checks](x.md)"
+      },
+      "expected": "Ran checks"
+    }
+  ]
+}

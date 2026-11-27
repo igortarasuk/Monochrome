@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Run `touch marker.txt` via the Bash tool, then reply with one word: done."}]}}
+{"type":"control_response","response":{"subtype":"success","request_id":"id_0012","response":{"behavior":"allow","updatedInput":{"command":"touch marker.txt","description":"Create marker.txt in the working directory"}}}}

@@ -1,0 +1,43 @@
+{
+  "data": {
+    "issueLabels": {
+      "nodes": [
+        {
+          "id": "9c22c676-845c-5e27-bdd7-35dd151e5b33",
+          "name": "Label 1"
+        },
+        {
+          "id": "25b98113-baf9-514f-9214-1e301e8eeb0a",
+          "name": "Label 2"
+        },
+        {
+          "id": "4964a99f-347c-5885-9370-12b4db1dd5a0",
+          "name": "Label 3"
+        },
+        {
+          "id": "6c12f36b-a61d-535a-b278-65eabdf35a13",
+          "name": "Label 4"
+        },
+        {
+          "id": "e3895c55-8c41-5291-adcb-aebc29beef00",
+          "name": "Label 5"
+        },
+        {
+          "id": "88e52cb6-70ef-5a34-af82-170aa3e8a087",
+          "name": "Label 6"
+        },
+        {
+          "id": "16eb4a34-1ab3-5502-874c-a306e675d6cb",
+          "name": "Label 7"
+        },
+        {
+          "id": "4f7e6b9b-fd02-5d84-8e37-af415bb4db46",
+          "name": "Label 8"
+        }
+      ],
+      "pageInfo": {
+        "hasNextPage": false
+      }
+    }
+  }
+}

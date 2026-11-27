@@ -1,0 +1,15 @@
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": false,
+  "projectsDirectory": "/Users/acme/.claude/projects",
+  "configDirectory": "/Users/acme/.claude",
+  "loginExpiresAt": "2026-11-11T09:50:55.729Z",
+  "email": "engineer@example.com",
+  "orgId": "00000000-0000-4000-8000-000000000000",
+  "orgName": "engineer@example.com's Organization",
+  "subscriptionType": "pro",
+  "storedClaudeAiLogin": true,
+  "planTier": "pro"
+}
