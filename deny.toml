@@ -12,7 +12,6 @@ targets = [
 version = 2
 yanked = "deny"
 ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, reached only via rmcp; re-check at every rmcp bump" },
   { id = "RUSTSEC-2024-0436", reason = "paste unmaintained, a proc-macro reached only via wgpu-hal's metal backend on macOS; re-check at every iced bump" },
   { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, reached only via iced text shaping; re-check at every iced bump" },
   { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, reached only via iced_wgpu's resvg/usvg (svg feature, Material file icons); re-check at every iced bump" },
