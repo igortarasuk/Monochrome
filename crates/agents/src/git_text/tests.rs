@@ -48,7 +48,7 @@ impl Rig {
 
     fn at(&self, dir: &Path, argv: &[&str]) {
         self.git
-            .run(dir, argv, Duration::from_secs(30))
+            .raw(dir, argv, Duration::from_secs(30))
             .unwrap_or_else(|e| panic!("{e}"));
     }
 

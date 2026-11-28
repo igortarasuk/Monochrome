@@ -23,7 +23,7 @@ fn git() -> Git {
 
 fn repo_at(dir: &Path) -> Repo {
     git()
-        .run(dir, &["init", "-q", "-b", "main"], LOCAL)
+        .raw(dir, &["init", "-q", "-b", "main"], LOCAL)
         .unwrap();
     Repo {
         id: RepoId::new(),

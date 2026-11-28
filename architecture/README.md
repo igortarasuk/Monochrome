@@ -14,9 +14,11 @@ optional self-hosted sync server.
 ## Crates
 
 ```
-mono-core    domain types, the SQLite store, settings, redaction, the editor engine
+mono-core    domain types, the SQLite store, settings, redaction, the editor engine, the process
+             runner (`process`: every child process the app starts, git included)
    ^
-mono-git     the only place that runs git; parsing of its output; repository watching
+mono-git     the only place that runs git (git environment and argv on top of `process`);
+             parsing of its output; repository watching
    ^
 mono-agents  agent harness (pty, stream parsing), rpc and MCP servers, broker, vault, policy,
    ^         audit store, proxy, memory, forge and Linear clients
@@ -32,9 +34,12 @@ Allowed dependency edges, lowest first: `core <- git <- agents <- ui <- monochro
 Known debt, tracked in TASKS.md and frozen by the architecture tests so it cannot grow:
 
 - `mono-ui -> mono-sync`: the settings page calls the daemon, tenant and control modules directly,
-  so the GUI links the server's TLS and PKI stack.
-- `mono-sync -> mono-agents`: the daemon uses the audit store, shadow identity, memory clean-up,
-  delta backfill and the transcript path.
+  so the GUI builds the server code. The heavy crates (rustls, rcgen, x509-parser, ssh-key) are
+  needed by the client half too; see [decisions/0006](decisions/0006-sync-below-agents.md).
+
+`mono-sync` depends on `mono-core` and `mono-git` only. It records audit rows through
+`mono_core::audit::Trail`, which the GUI's `AuditStore` implements
+([decisions/0006](decisions/0006-sync-below-agents.md)).
 
 ## Processes
 
@@ -51,7 +56,7 @@ Known debt, tracked in TASKS.md and frozen by the architecture tests so it canno
 - iced main thread: `App::update` and `App::view`. Nothing blocking runs here.
 - UI pool (tokio, 2 workers): blocking jobs through `Pool::run`; results come back as messages.
 - rpc runtime (1 worker) and proxy runtime (2 workers), owned by the binary.
-- Dedicated threads: audit writer, vector indexer, retention, git pipe readers.
+- Dedicated threads: audit writer, vector indexer, retention, process pipe readers.
 - `mono_core::events::Bus`: bounded broadcast, capacity 1024; the UI resyncs on `Lagged`.
 - Generation numbers on repository snapshots; late results are dropped by generation.
 
@@ -89,11 +94,14 @@ Checked:
 - Crate dependency edges are limited to the list above plus the frozen debt: test
   `crate_edges_are_the_allowed_ones`.
 - git runs only through `mono_git`: `deny.toml` bans `git2`; test `git_runs_only_through_mono_git`
-  (no `Command::new` of a git binary outside `crates/git`); test `raw_git_argv_stays_inside_mono_git`
-  (no `Git::run`, `run_any` or `run_stdin` with the caller's own argv outside `crates/git`, a textual
-  match; what remains is the git runner used for non-git programs, see
-  [decisions/0003](decisions/0003-one-process-runner-below-mono-git.md), plus one test helper, frozen
-  per file).
+  (no `Command::new` of a git binary outside `crates/git`); `Git::run`, `run_any` and `run_stdin`
+  are `pub(crate)`, so a caller outside mono-git asks a typed mono-git function. Test fixtures set
+  up repositories with `Git::raw`, which exists only with mono-git's `test-support` feature,
+  enabled in `[dev-dependencies]` ([decisions/0003](decisions/0003-one-process-runner-below-mono-git.md)).
+- Child processes start through `mono_core::process` (`Program`, `spawn_detached`): test
+  `processes_start_through_the_process_module` (no `Command::new` in production code outside
+  `crates/core/src/process.rs`; six spawns that need `exec`, a pty, a cleared environment, the
+  login shell or a daemon start are frozen per file).
 - SQL lives only in the store modules that own a database: tests
   `sql_calls_stay_in_the_stores_that_own_a_database` and
   `the_sql_driver_stays_in_the_stores_that_own_a_database` (homes: `core/store`, `agents/audit`,

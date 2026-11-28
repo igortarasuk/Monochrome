@@ -28,7 +28,7 @@ async fn memory_search_over_rpc_uses_the_embedder_the_server_was_given() {
         .unwrap()
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null")
         .with_env("GIT_CONFIG_NOSYSTEM", "1");
-    git.run(
+    git.raw(
         dir.path(),
         &["init", "-q", "-b", "main"],
         std::time::Duration::from_secs(20),

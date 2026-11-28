@@ -23,7 +23,10 @@ fn read(app: &mut App, seq: u64, monos: Vec<Mono>) {
         monos,
         ..Catalog::default()
     };
-    let _ = app.update(Message::Monos(PageMsg::Loaded(seq, Ok(c))));
+    let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::Loaded(
+        seq,
+        Ok(c),
+    ))));
 }
 
 #[test]
@@ -39,7 +42,7 @@ fn the_rail_lists_the_monos_and_a_row_opens_the_page_on_it() {
     );
     apply(&mut app, msgs);
     assert_eq!(app.active_tab(), Some(&Tab::Page(Page::Monos)));
-    assert_eq!(app.monos.model.mono().map(|m| m.id), Some(ops.id));
+    assert_eq!(app.pages.monos.model.mono().map(|m| m.id), Some(ops.id));
     assert!(found(&app, "New session"));
 }
 
@@ -51,7 +54,7 @@ fn a_written_mono_reads_the_page_again_and_settings_opens_at_monos() {
     let _ = app.update(Message::Settings(views::settings::Msg::MonosChanged));
     read(&mut app, 2, vec![mono("Laya")]);
     assert_eq!(app.rail.model.monos.len(), 1, "the second read landed");
-    let _ = app.update(Message::Monos(PageMsg::OpenSettings));
+    let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::OpenSettings)));
     assert!(matches!(app.overlay, Some(Overlay::Settings)));
     assert_eq!(app.settings.model.query(), "Monos");
 }
@@ -61,7 +64,7 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
     let (mut app, _rt, ids) = with_projects(&["a", "b"]);
     let laya = mono("Laya");
     read(&mut app, 1, vec![laya.clone()]);
-    let _ = app.update(Message::Monos(PageMsg::NewSession));
+    let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::NewSession)));
     let gone = Handoff {
         repo: mono_core::domain::RepoId::new(),
         project: "gone".into(),
@@ -75,9 +78,9 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
             run: None,
         }),
     };
-    let _ = app.update(Message::Monos(PageMsg::Start(gone)));
+    let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::Start(gone))));
     {
-        let mut page = crate::testing::simulator(app.monos.view(app.look));
+        let mut page = crate::testing::simulator(app.pages.monos.view(app.look));
         assert!(page.find("gone is not a registered project").is_ok());
     }
     let h = Handoff {
@@ -93,7 +96,7 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
             run: None,
         }),
     };
-    let _ = app.update(Message::Monos(PageMsg::Start(h)));
+    let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::Start(h))));
     assert_eq!(app.rail.model.selected(), Some(ids[1]));
     let waiting = app
         .mono_handoff

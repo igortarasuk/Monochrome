@@ -31,7 +31,7 @@ struct Fx {
 fn fx() -> Fx {
     let dir = tempfile::tempdir().unwrap();
     git()
-        .run(
+        .raw(
             dir.path(),
             &["init", "-q", "-b", "main"],
             Duration::from_secs(20),
@@ -313,7 +313,7 @@ fn a_pass_keeps_the_ids_of_what_it_removed() {
     let pass = memory::passes(f.store.conn(), f.repo, 10)
         .unwrap()
         .remove(0);
-    let gone = gone(&pass);
+    let gone = pass.gone();
     assert_eq!(gone.len(), 1);
     assert_eq!(gone[0].id, old.to_string());
     let new = memory::get(f.store.conn(), &pass.added[0])
@@ -354,7 +354,7 @@ fn undoing_a_pass_drops_what_it_added_and_brings_back_what_it_removed() {
         .unwrap()
         .remove(0);
     assert_eq!(pass.session, Some(f.session));
-    assert_eq!(gone(&pass).len(), 1);
+    assert_eq!(pass.gone().len(), 1);
     assert!(undo(&f.store, f.repo, &pass, T0).unwrap());
     let left = memory::list(f.store.conn(), f.repo).unwrap();
     let mut texts: Vec<&str> = left.iter().map(|r| r.text.as_str()).collect();
@@ -505,7 +505,7 @@ fn a_pass_learns_from_events_after_its_mark_and_a_repeat_changes_nothing() {
     let events = mono_core::store::events::after(conn, session, None).unwrap();
     let said = events
         .iter()
-        .find(|e| e.kind == crate::harness::delta::MESSAGE)
+        .find(|e| e.kind == mono_core::store::events::lines::MESSAGE)
         .unwrap();
     assert_eq!(memory::evidenced_by(conn, &said.id).unwrap(), first.added);
     let ev = memory::evidence(conn, &first.added[0]).unwrap();

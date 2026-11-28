@@ -45,11 +45,11 @@ impl Env {
     }
 
     fn try_git(&self, d: &Path, argv: &[&str]) -> bool {
-        self.git.run(d, argv, Duration::from_secs(60)).is_ok()
+        self.git.raw(d, argv, Duration::from_secs(60)).is_ok()
     }
 
     fn out(&self, d: &Path, argv: &[&str]) -> String {
-        let o = self.git.run(d, argv, Duration::from_secs(60)).unwrap();
+        let o = self.git.raw(d, argv, Duration::from_secs(60)).unwrap();
         String::from_utf8(o.stdout).unwrap().trim().to_owned()
     }
 
@@ -324,7 +324,7 @@ fn committing_local_changes_after_a_refused_pick_does_not_offer_continue() {
         .clone()
         .with_env("GIT_AUTHOR_DATE", "2031-01-01T00:00:00 +0000");
     later
-        .run(
+        .raw(
             &d,
             &["commit", "-q", "-a", "-m", "my own change"],
             Duration::from_secs(60),
@@ -358,7 +358,7 @@ fn committing_local_changes_after_a_refused_revert_does_not_offer_continue() {
         .with_env("GIT_AUTHOR_DATE", "2031-01-01T00:00:00 +0000");
     g(&e.git, &d, &["add", "c"]);
     later
-        .run(
+        .raw(
             &d,
             &["commit", "-q", "-m", "my own change"],
             Duration::from_secs(60),

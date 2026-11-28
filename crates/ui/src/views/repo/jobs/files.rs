@@ -666,12 +666,12 @@ mod tests {
         let wt = d.path().join("wt");
         let wt_arg = wt.display().to_string();
         let argv = ["worktree", "add", "-q", wt_arg.as_str(), "feat"];
-        git.run(&repo, &argv, Duration::from_secs(30)).unwrap();
+        git.raw(&repo, &argv, Duration::from_secs(30)).unwrap();
         assert!(wt.join(".git").is_file());
         run(&wt, &git, &ex("other.txt"), &nowhere()).unwrap();
         assert!(text(&exclude).ends_with("/new.txt\n/other.txt\n"));
         let seen = git
-            .run(&wt, &["check-ignore", "other.txt"], Duration::from_secs(10))
+            .raw(&wt, &["check-ignore", "other.txt"], Duration::from_secs(10))
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&seen.stdout).trim(), "other.txt");
     }

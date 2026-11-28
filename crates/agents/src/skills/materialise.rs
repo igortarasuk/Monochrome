@@ -309,14 +309,14 @@ mod tests {
             .unwrap()
             .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
         let t = std::time::Duration::from_secs(10);
-        git.run(d.path(), &["init", "-q", "-b", "main"], t).unwrap();
+        git.raw(d.path(), &["init", "-q", "-b", "main"], t).unwrap();
         let id = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
         let mut commit = id.to_vec();
         commit.extend(["commit", "-q", "--allow-empty", "-m", "x"]);
-        git.run(d.path(), &commit, t).unwrap();
+        git.raw(d.path(), &commit, t).unwrap();
         let linked = d.path().join("linked");
         let at = linked.to_str().unwrap();
-        git.run(d.path(), &["worktree", "add", "-q", "--detach", at], t)
+        git.raw(d.path(), &["worktree", "add", "-q", "--detach", at], t)
             .unwrap();
         let line = mono_git::worktree::EXCLUDE_LINE;
         ensure_excluded(&git, &linked, line).unwrap();

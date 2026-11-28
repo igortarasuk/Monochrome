@@ -58,7 +58,7 @@ impl Fixture {
     }
 
     pub(super) fn git(&self, argv: &[&str]) -> String {
-        match self.git.run(&self.repo(), argv, Duration::from_secs(30)) {
+        match self.git.raw(&self.repo(), argv, Duration::from_secs(30)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
             Err(e) => panic!("{argv:?}: {e}"),
         }

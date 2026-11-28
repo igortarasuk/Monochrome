@@ -230,7 +230,8 @@ fn colon_offset(text: &str) -> String {
 }
 
 fn midnight_from(date: PathBuf) -> Result<String, String> {
-    let out = Git::new(date)
+    let out = mono_core::process::Program::new(date)
+        .with_env("LC_ALL", "C")
         .run(Path::new("/"), &MIDNIGHT_ARGS, Duration::from_secs(5))
         .map_err(|e| format!("local midnight: {e}"))?;
     let text = colon_offset(String::from_utf8_lossy(&out.stdout).trim());
@@ -247,7 +248,7 @@ pub(crate) fn open_folder(
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
     let binary = editor::find_program(editor::OPENER, path_var, &editor::is_executable)
         .ok_or(format!("`{}` not found on PATH", editor::OPENER))?;
-    mono_git::run::spawn_detached(&binary, &[dir.display().to_string()])
+    mono_core::process::spawn_detached(&binary, &[dir.display().to_string()])
         .map_err(|e| format!("{}: {e}", binary.display()))
 }
 
@@ -337,7 +338,7 @@ mod tests {
     }
 
     fn repo(git: &Git, dir: &Path) {
-        git.run(dir, &["init", "-q", "-b", "main"], Duration::from_secs(10))
+        git.raw(dir, &["init", "-q", "-b", "main"], Duration::from_secs(10))
             .unwrap();
     }
 

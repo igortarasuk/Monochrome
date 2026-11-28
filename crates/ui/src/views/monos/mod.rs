@@ -7,9 +7,12 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 use mono_core::domain::MonoId;
+use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
 use self::page::{Effect, Msg, PageModel};
+use crate::pages::{Ask, Env, Host, Roster, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::views::projects::monos::MonoRow;
@@ -108,6 +111,44 @@ impl MonosView {
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
         self.model.view(l, &self.list, self.offset)
+    }
+}
+
+impl Host for MonosView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::Start(h) => Ask::StartMono(h).into(),
+            Msg::OpenSettings => Ask::Settings("Monos").into(),
+            m => {
+                let task = self.update(m);
+                Step::with(task, vec![Ask::MonoRows(self.rows())])
+            }
+        }
+    }
+
+    fn opened(&mut self, _at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.open().into()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        match event {
+            Event::MonoRun(id) => self.run(*id).into(),
+            _ => Step::none(),
+        }
     }
 }
 

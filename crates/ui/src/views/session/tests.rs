@@ -16,13 +16,22 @@ use mono_agents::harness::fake::FakeHarness;
 use mono_core::events::Bus;
 use tokio::sync::watch;
 
+use super::composer::at_end;
+use super::effects::end_task;
+use super::grid::GridSnap;
+use super::launch::fresh_title;
 use super::model::{AgentTab, Kind, RunState};
+use super::model::{Focus, Header};
 use super::term::TermHandle;
 use super::transcript::{Row, Tone};
 use super::*;
 use crate::icons::ui::Ui;
 use crate::testing::geometry::{first_overlap, inside};
 use crate::testing::{drain, ph};
+use crate::widgets::virtual_list::Port;
+use mono_agents::harness::Profile;
+use mono_core::domain::SessionId;
+use mono_core::layout::splits::Axis;
 
 const FIXTURE: &str = include_str!("../../../../../tests/fixtures/claude/session.jsonl");
 
@@ -379,7 +388,7 @@ fn a_send_into_an_ended_session_continues_its_conversation() {
     let session = a.session.unwrap();
     let typed = text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new("go on".into())));
     settle(&mut v, &c, vec![Msg::Composer(id, typed), Msg::Send(id)]);
-    assert_eq!(v.composers[&id].text().trim(), "", "sent, so cleared");
+    assert_eq!(v.composer_text(id).unwrap().trim(), "", "sent, so cleared");
     let spawned = h.spawned.lock().unwrap().clone();
     assert_eq!(spawned.len(), 2, "a second run");
     assert_eq!(
@@ -547,7 +556,11 @@ fn a_session_of_a_removed_worktree_takes_no_message_and_spawns_nothing() {
     send_text(&mut v, &c, id, "go on");
     let spawned = h.spawned.lock().unwrap().clone();
     assert_eq!(spawned.len(), 1, "no second run: {spawned:?}");
-    assert_eq!(v.composers[&id].text().trim(), "go on", "nothing was taken");
+    assert_eq!(
+        v.composer_text(id).unwrap().trim(),
+        "go on",
+        "nothing was taken"
+    );
 }
 
 #[test]
@@ -578,7 +591,11 @@ fn a_continue_into_a_vanished_worktree_stops_as_read_only() {
         |r| matches!(r, Row::Line { text, .. } if text.contains(super::agent::WORKTREE_DELETED)),
     );
     assert!(said, "a transcript note, not an error");
-    assert_eq!(v.composers[&id].text().trim(), "go on", "the draft is back");
+    assert_eq!(
+        v.composer_text(id).unwrap().trim(),
+        "go on",
+        "the draft is back"
+    );
 }
 
 fn a_rows(v: &SessionView, id: TabId, current: bool) -> usize {
@@ -1645,7 +1662,7 @@ fn a_prompted_agent_is_titled_and_holds_its_prompt_unsent() {
     let _ = drain(v.start_prompted(&c, "ENG-1 Fix the widget".into(), "Work on this"));
     let id = v.model.active.unwrap();
     assert_eq!(v.model.tab(id).unwrap().title, "ENG-1 Fix the widget");
-    assert_eq!(v.composers[&id].text().trim_end(), "Work on this");
+    assert_eq!(v.composer_text(id).unwrap().trim_end(), "Work on this");
     assert_eq!(v.model.tabs.len(), 1);
 }
 
@@ -2226,7 +2243,10 @@ fn each_tab_keeps_its_place_and_a_new_one_opens_at_its_end() {
     assert!(v.follow, "b was left at its end");
     assert_eq!(v.list.offset(), end_of(&v, b));
     settle(&mut v, &c, vec![Msg::Close(a)]);
-    assert!(!v.pins.contains_key(&a), "a closed tab's place is dropped");
+    assert!(
+        !v.states.contains_key(&a),
+        "a closed tab's place is dropped"
+    );
 }
 
 #[test]
@@ -2472,7 +2492,11 @@ fn a_secret_in_the_composer_asks_first_and_sends_masked() {
         v.guards.get(id),
         Some(guard::Guard::Asking { .. })
     ));
-    assert_eq!(v.composers[&id].text().trim(), secret, "nothing sent yet");
+    assert_eq!(
+        v.composer_text(id).unwrap().trim(),
+        secret,
+        "nothing sent yet"
+    );
     {
         let mut ui = crate::testing::simulator(v.view(crate::theme::Look::DEFAULT));
         for label in [
@@ -2497,7 +2521,7 @@ fn a_secret_in_the_composer_asks_first_and_sends_masked() {
     }
     settle(&mut v, &c, vec![Msg::GuardMasked(id)]);
     assert!(v.guards.get(id).is_none());
-    assert_eq!(v.composers[&id].text().trim(), "", "sent, so cleared");
+    assert_eq!(v.composer_text(id).unwrap().trim(), "", "sent, so cleared");
     let sent = h.sent.lock().unwrap().clone();
     let last = sent.last().cloned().unwrap_or_default();
     assert!(last.contains("TOKEN=*") && !last.contains("Kxtw"), "{last}");
@@ -2512,7 +2536,7 @@ fn a_secret_in_the_composer_asks_first_and_sends_masked() {
         ],
     );
     assert!(v.guards.get(id).is_none());
-    assert_eq!(v.composers[&id].text().trim(), secret);
+    assert_eq!(v.composer_text(id).unwrap().trim(), secret);
     assert_eq!(h.sent.lock().unwrap().len(), sent.len());
 }
 
@@ -2786,6 +2810,54 @@ fn a_command_the_page_does_not_own_goes_to_the_harness() {
 fn shot() -> crate::clipboard::Pasted {
     let rgba: Vec<u8> = (0..8 * 8).flat_map(|_| [220, 20, 20, 255]).collect();
     crate::clipboard::take(8, 8, &rgba).unwrap()
+}
+
+#[test]
+fn closing_a_tab_leaves_no_view_state_of_it_behind() {
+    let rt = runtime();
+    let pool = Pool::new(rt.handle().clone());
+    let c = ctx(&pool, Path::new("/"));
+    let mut v = page(None);
+    let id = tab_with_commands(&mut v, &[]);
+    let other = tab_with_commands(&mut v, &[]);
+    settle(
+        &mut v,
+        &c,
+        vec![
+            Msg::Pasted(id, Ok(Some(Box::new(shot())))),
+            Msg::ShotSend(id),
+            Msg::Select(id),
+        ],
+    );
+    let state = v.state(id);
+    state.unsent = Some(("sent".into(), vec![shot()]));
+    state.lead = Some("lead".into());
+    state.checking = true;
+    state.checked = true;
+    state.crowded = Some("Other".into());
+    state.queued = Some("queued".into());
+    state.cache_ok = Some(time::OffsetDateTime::UNIX_EPOCH);
+    state.submitted = Some((None, Vec::new()));
+    v.asking = Some(id);
+    v.cache_asking = Some(id);
+    v.set_composer(other, text_editor::Content::new());
+    settle(&mut v, &c, vec![Msg::Close(id)]);
+    assert!(!v.states.contains_key(&id), "nothing of the tab is kept");
+    assert!(v.states.contains_key(&other), "the other tab keeps its own");
+    assert_eq!((v.asking, v.cache_asking), (None, None));
+    settle(
+        &mut v,
+        &c,
+        vec![
+            Msg::AgentStarted(id, 0, Err("late".into()), Instant::now()),
+            Msg::Pasted(id, Ok(Some(Box::new(shot())))),
+            Msg::BranchChecked(id, "late".into(), Err("late".into())),
+        ],
+    );
+    assert!(
+        !v.states.contains_key(&id),
+        "a late result does not bring a closed tab's state back"
+    );
 }
 
 #[test]
@@ -3979,7 +4051,11 @@ fn a_continue_that_cannot_start_gives_the_draft_back() {
     send_text(&mut v, &c, id, "go on");
     let a = v.model.agent(id).unwrap();
     assert!(matches!(a.state, RunState::Failed(_)), "{:?}", a.state);
-    assert_eq!(v.composers[&id].text().trim(), "go on", "the draft is back");
+    assert_eq!(
+        v.composer_text(id).unwrap().trim(),
+        "go on",
+        "the draft is back"
+    );
 }
 
 #[test]
@@ -3998,7 +4074,7 @@ fn a_message_the_harness_refused_goes_back_to_the_box() {
         dirty_buffers: false,
     };
     let (mut v, _h, id) = ended_session(&c);
-    v.unsent.insert(id, ("lost words".to_owned(), Vec::new()));
+    v.state(id).unsent = Some(("lost words".to_owned(), Vec::new()));
     let run = v.model.agent(id).unwrap().run_no();
     let out = super::agent::Out::Sent(Err("BrokenPipe".into()));
     settle(
@@ -4006,8 +4082,11 @@ fn a_message_the_harness_refused_goes_back_to_the_box() {
         &c,
         vec![Msg::Agent(id, run, 1_000, Instant::now(), out)],
     );
-    assert_eq!(v.composers[&id].text().trim(), "lost words");
-    assert!(!v.unsent.contains_key(&id), "given back once");
+    assert_eq!(v.composer_text(id).unwrap().trim(), "lost words");
+    assert!(
+        v.states.get(&id).is_none_or(|s| s.unsent.is_none()),
+        "given back once"
+    );
 }
 
 #[test]
@@ -4073,8 +4152,15 @@ fn the_composer_never_answers_a_shown_question() {
         !a.sendable(),
         "a question closes the composer like a permission"
     );
-    assert_eq!(v.composers[&id].text().trim(), "Blue", "the text stays");
-    assert!(!v.unsent.contains_key(&id), "nothing was sent or archived");
+    assert_eq!(
+        v.composer_text(id).unwrap().trim(),
+        "Blue",
+        "the text stays"
+    );
+    assert!(
+        v.states.get(&id).is_none_or(|s| s.unsent.is_none()),
+        "nothing was sent or archived"
+    );
 }
 
 #[test]
@@ -4181,13 +4267,13 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let run = |argv: &[&str]| {
         let o = git
-            .run(&repo.root, argv, std::time::Duration::from_secs(30))
+            .raw(&repo.root, argv, std::time::Duration::from_secs(30))
             .unwrap_or_else(|e| panic!("{e}"));
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     };
     let bare = dir.path().join("origin.git");
     std::fs::create_dir_all(&bare).unwrap();
-    git.run(
+    git.raw(
         &bare,
         &["init", "-q", "--bare", "-b", "main"],
         std::time::Duration::from_secs(30),
@@ -4270,12 +4356,12 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
     };
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let run = |argv: &[&str]| {
-        git.run(&repo.root, argv, std::time::Duration::from_secs(30))
+        git.raw(&repo.root, argv, std::time::Duration::from_secs(30))
             .unwrap();
     };
     let bare = dir.path().join("origin.git");
     std::fs::create_dir_all(&bare).unwrap();
-    git.run(
+    git.raw(
         &bare,
         &["init", "-q", "--bare", "-b", "main"],
         std::time::Duration::from_secs(30),
@@ -4296,14 +4382,14 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
             .last()
             .is_some_and(|l| !l.contains("now on branch"))
     );
-    v.leads.insert(id, "now on branch x".into());
+    v.state(id).lead = Some("now on branch x".into());
     agent_tab(&mut v, id).state = RunState::Starting;
     let _ = v.dispatch(id, "refused", &c);
-    assert_eq!(
-        v.leads.get(&id).map(String::as_str),
-        Some("now on branch x")
+    assert_eq!(v.states[&id].lead.as_deref(), Some("now on branch x"));
+    assert!(
+        v.states.values().all(|s| !s.checked),
+        "nothing is left checked"
     );
-    assert!(v.checked.is_empty(), "nothing is left checked");
 }
 
 #[test]
@@ -4379,15 +4465,13 @@ fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
     let rgba: Vec<u8> = (0..8 * 8).flat_map(|_| [20, 20, 220, 255]).collect();
     let second = crate::clipboard::take(8, 8, &rgba).unwrap();
     assert_ne!(first, second);
-    v.composers
-        .insert(id, text_editor::Content::with_text("hello"));
-    v.shots.insert(id, vec![first.clone()]);
-    v.checking.insert(id);
-    v.submitted.insert(id, (Some("hello".into()), vec![first]));
+    v.set_composer(id, text_editor::Content::with_text("hello"));
+    v.state(id).shots = vec![first.clone()];
+    v.state(id).checking = true;
+    v.state(id).submitted = Some((Some("hello".into()), vec![first]));
     // typed and pasted while the check runs
-    v.composers
-        .insert(id, text_editor::Content::with_text("hello and more"));
-    v.shots.entry(id).or_default().push(second.clone());
+    v.set_composer(id, text_editor::Content::with_text("hello and more"));
+    v.state(id).shots.push(second.clone());
     let ok = Ok(mono_agents::session_branch::Outcome::Keep);
     settle(&mut v, &c, vec![Msg::BranchChecked(id, "hello".into(), ok)]);
     assert_eq!(v.composer_text(id).as_deref(), Some("hello and more"));
@@ -4645,11 +4729,11 @@ fn scene_the_composer_grows_with_its_text_up_to_half_the_pane() {
     let id = v.model.active.unwrap();
     let size = Size::new(900.0, 700.0);
     let empty = composer_height(&v, size);
-    v.composers.insert(id, at_end(&numbered(6)));
+    v.set_composer(id, at_end(&numbered(6)));
     let grown = composer_height(&v, size);
     let three = 3.0 * Look::DEFAULT.ui;
     assert!(grown >= empty + three, "{empty} then {grown}");
-    v.composers.insert(id, at_end(&numbered(300)));
+    v.set_composer(id, at_end(&numbered(300)));
     let capped = composer_height(&v, size);
     assert!(capped > grown, "{grown} then {capped}");
     assert!(
@@ -4668,7 +4752,7 @@ fn a_handed_off_prompt_leaves_the_cursor_at_its_end() {
         (None, None),
     );
     let id = v.model.active.unwrap();
-    let at = v.composers[&id].cursor().position;
+    let at = v.states[&id].composer.as_ref().unwrap().cursor().position;
     assert_eq!((at.line, at.column), (1, 9));
 }
 

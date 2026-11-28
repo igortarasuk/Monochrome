@@ -2,7 +2,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::time::Duration;
 
-use mono_git::run::{Git, GitError, redact};
+use mono_core::process::{Error as ProcessError, Program};
+use mono_git::run::{git_environment, redact};
 
 use super::{Diagnostic, Tool, has_parser, parse};
 use crate::forge::{describe, find_in};
@@ -26,7 +27,7 @@ pub trait ToolRun: Send + Sync {
         argv: &[&str],
         path: &OsStr,
         timeout: Duration,
-    ) -> Result<Raw, GitError>;
+    ) -> Result<Raw, ProcessError>;
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -40,25 +41,25 @@ impl ToolRun for GitRunner {
         argv: &[&str],
         path: &OsStr,
         timeout: Duration,
-    ) -> Result<Raw, GitError> {
+    ) -> Result<Raw, ProcessError> {
         run_with(&launcher(binary, path), cwd, argv, timeout)
     }
 }
 
-pub(crate) fn launcher(binary: &Path, path: &OsStr) -> Git {
-    Git::new(binary.to_owned())
+pub(crate) fn launcher(binary: &Path, path: &OsStr) -> Program {
+    git_environment(Program::new(binary))
         .with_env("NO_COLOR", "1")
         .with_env("PATH", path)
         .with_env("LC_ALL", LOCALE)
 }
 
 pub(crate) fn run_with(
-    git: &Git,
+    program: &Program,
     cwd: &Path,
     argv: &[&str],
     timeout: Duration,
-) -> Result<Raw, GitError> {
-    let out = git.run_any(cwd, argv, timeout, Some(OUTPUT_CAP))?;
+) -> Result<Raw, ProcessError> {
+    let out = program.run_any(cwd, argv, timeout, Some(OUTPUT_CAP))?;
     Ok(Raw {
         code: out.status.code(),
         stdout: out.stdout,
@@ -235,13 +236,13 @@ mod tests {
     use super::*;
 
     struct Fake {
-        reply: Mutex<Option<Result<Raw, GitError>>>,
+        reply: Mutex<Option<Result<Raw, ProcessError>>>,
         seen: Mutex<Vec<(String, Vec<String>)>>,
         path: Mutex<Option<std::ffi::OsString>>,
     }
 
     impl Fake {
-        fn said(raw: Result<Raw, GitError>) -> Self {
+        fn said(raw: Result<Raw, ProcessError>) -> Self {
             Self {
                 reply: Mutex::new(Some(raw)),
                 seen: Mutex::new(Vec::new()),
@@ -258,7 +259,7 @@ mod tests {
             argv: &[&str],
             path: &OsStr,
             _: Duration,
-        ) -> Result<Raw, GitError> {
+        ) -> Result<Raw, ProcessError> {
             *self.path.lock().unwrap() = Some(path.to_owned());
             let name = binary.file_name().unwrap().to_string_lossy().into_owned();
             let argv = argv.iter().map(|a| (*a).to_owned()).collect();
@@ -345,7 +346,8 @@ mod tests {
     #[test]
     fn a_timeout_or_spawn_error_is_failed_with_a_one_line_reason() {
         let dir = bin_dir(&["tflint"]);
-        let timeout = GitError::Timeout {
+        let timeout = ProcessError::Timeout {
+            program: "tflint".into(),
             argv: vec![],
             after: Duration::from_secs(30),
         };
@@ -430,7 +432,7 @@ mod tests {
     #[test]
     fn the_real_runner_returns_output_of_a_failing_child() {
         let dir = tempfile::tempdir().unwrap();
-        let git = Git::locate().unwrap().binary;
+        let git = mono_git::run::Git::locate().unwrap().binary;
         let out = GitRunner
             .run(
                 &git,

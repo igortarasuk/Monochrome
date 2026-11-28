@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use mono_git::run::GitError;
+use mono_core::process::Error as ProcessError;
 
 use super::{Raw, ToolRun};
 
@@ -30,7 +30,7 @@ where
         _: &[&str],
         _: &OsStr,
         _: Duration,
-    ) -> Result<Raw, GitError> {
+    ) -> Result<Raw, ProcessError> {
         Ok((self.0)(
             &binary.file_name().unwrap().to_string_lossy(),
             cwd,

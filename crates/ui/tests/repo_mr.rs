@@ -65,7 +65,7 @@ struct World {
 }
 
 fn g(w: &World, argv: &[&str]) -> String {
-    let out = w.git.run(&w.work, argv, Duration::from_secs(60)).unwrap();
+    let out = w.git.raw(&w.work, argv, Duration::from_secs(60)).unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
@@ -86,7 +86,7 @@ fn world() -> World {
         bare,
     };
     let run = |dir: &Path, argv: &[&str]| {
-        w.git.run(dir, argv, Duration::from_secs(60)).unwrap();
+        w.git.raw(dir, argv, Duration::from_secs(60)).unwrap();
     };
     run(&w.bare, &["init", "-q", "--bare", "-b", "main"]);
     run(&w.work, &["init", "-q", "-b", "main"]);
@@ -256,7 +256,7 @@ fn committed_work_is_pushed_opened_and_recorded() {
         "{log}"
     );
     assert!(log.contains("\n\nRefs: ENG-1"), "{log}");
-    let pushed = r.w.git.run(
+    let pushed = r.w.git.raw(
         &r.w.bare,
         &[
             "rev-parse",

@@ -19,7 +19,7 @@ fn git() -> Git {
 }
 
 fn run(g: &Git, dir: &Path, argv: &[&str]) {
-    g.run(dir, argv, Duration::from_secs(20)).unwrap();
+    g.raw(dir, argv, Duration::from_secs(20)).unwrap();
 }
 
 pub(super) fn commit_all(g: &Git, dir: &Path) {
@@ -79,7 +79,7 @@ impl Fixture {
         let spec = format!("HEAD:{path}");
         let out = self
             .git
-            .run(
+            .raw(
                 self.dir.path(),
                 &["rev-parse", &spec],
                 Duration::from_secs(20),
@@ -240,7 +240,7 @@ fn materialise_writes_once_then_nothing_and_removes_deleted_skills() {
     assert_eq!(exclude.lines().filter(|l| *l == ".monochrome").count(), 1);
     let status = f
         .git
-        .run(root, &["status", "--porcelain"], Duration::from_secs(20))
+        .raw(root, &["status", "--porcelain"], Duration::from_secs(20))
         .unwrap();
     assert!(status.stdout.is_empty());
 

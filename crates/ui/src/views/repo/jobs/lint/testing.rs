@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mono_agents::lint::{Raw, ToolRun};
-use mono_git::run::GitError;
+use mono_core::process::Error as ProcessError;
 
 pub(crate) const TFLINT: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/lint/tflint_findings.json");
@@ -48,7 +48,7 @@ impl ToolRun for Replay {
         argv: &[&str],
         _: &OsStr,
         _: Duration,
-    ) -> Result<Raw, GitError> {
+    ) -> Result<Raw, ProcessError> {
         let name = binary.file_name().unwrap().to_string_lossy().into_owned();
         self.calls.lock().unwrap().push(name.clone());
         let argv = argv.iter().map(|a| (*a).to_owned()).collect();

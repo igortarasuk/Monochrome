@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(a(), "one\n2\nthree\nfour\n");
         assert_eq!(stashes(&s).unwrap().rows.len(), 2, "apply keeps it");
         let git = isolated_git(&dir.path().join("home"));
-        git.run(&repo, &["checkout", "--", "a.txt"], Duration::from_secs(10))
+        git.raw(&repo, &["checkout", "--", "a.txt"], Duration::from_secs(10))
             .unwrap();
         assert!(done(&run(
             &s,
@@ -235,7 +235,7 @@ mod tests {
         let repo = dir.path().join("repo");
         put(repo.join("a.txt"), "one\ntheirs\nthree\n");
         let git = isolated_git(&dir.path().join("home"));
-        let g = |argv: &[&str]| git.run(&repo, argv, Duration::from_secs(10)).unwrap();
+        let g = |argv: &[&str]| git.raw(&repo, argv, Duration::from_secs(10)).unwrap();
         g(&["commit", "-q", "-am", "other"]);
         let row = stashes(&s).unwrap().rows.remove(0);
         let pop = StashJob::Pop {

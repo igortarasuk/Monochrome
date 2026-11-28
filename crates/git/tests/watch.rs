@@ -98,7 +98,7 @@ fn rebase_conflict_is_reported() {
     );
 
     assert!(
-        git.run(p, &["rebase", "main"], Duration::from_secs(60))
+        git.raw(p, &["rebase", "main"], Duration::from_secs(60))
             .is_err()
     );
     let s = wait_for(&h, "rebasing", |s| {

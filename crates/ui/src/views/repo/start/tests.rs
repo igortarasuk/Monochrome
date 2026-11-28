@@ -1477,7 +1477,7 @@ fn a_task_branch_in_the_main_checkout_refuses_and_offers_the_current_checkout() 
     let (dir, mut v, fake) = opened(&rt);
     let root = v.session.as_ref().unwrap().root.clone();
     let git = crate::testing::isolated_git(&dir.path().join("home"));
-    git.run(
+    git.raw(
         &root,
         &["switch", "-q", "feat"],
         std::time::Duration::from_secs(30),

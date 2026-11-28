@@ -89,7 +89,8 @@ fn find_in_returns_only_executable_files_by_absolute_path() {
 
 #[test]
 fn describe_prefers_the_json_error_message_of_the_whole_captured_stderr() {
-    let failed = GitError::Failed {
+    let failed = ProcessError::Failed {
+        program: "glab".into(),
         argv: vec!["mr".into()],
         code: Some(1),
         stderr: fixture("glab_mr_view_missing.txt"),
@@ -103,7 +104,8 @@ fn describe_prefers_the_json_error_message_of_the_whole_captured_stderr() {
 #[test]
 fn describe_keeps_every_line_of_plain_stderr() {
     let plain = fixture("gh_pr_view_missing.txt");
-    let failed = GitError::Failed {
+    let failed = ProcessError::Failed {
+        program: "glab".into(),
         argv: vec![],
         code: Some(1),
         stderr: format!("first line\n\n{plain}"),
@@ -117,28 +119,31 @@ fn describe_keeps_every_line_of_plain_stderr() {
 
 #[test]
 fn describe_covers_the_other_failures() {
-    let signal = GitError::Failed {
+    let signal = ProcessError::Failed {
+        program: "glab".into(),
         argv: vec![],
         code: None,
         stderr: String::new(),
     };
     assert_eq!(describe(&signal), "exited with a signal: ");
-    let timeout = GitError::Timeout {
+    let timeout = ProcessError::Timeout {
+        program: "glab".into(),
         argv: vec![],
         after: Duration::from_secs(3),
     };
     assert_eq!(describe(&timeout), "timed out after 3s");
-    let io = GitError::Io {
+    let io = ProcessError::Io {
+        program: "glab".into(),
         argv: vec![],
         source: std::io::Error::other("boom"),
     };
     assert_eq!(describe(&io), "cannot run: boom");
-    assert_eq!(describe(&GitError::NotFound), "git not found on PATH");
 }
 
 #[test]
 fn describe_masks_credentials_in_urls() {
-    let failed = GitError::Failed {
+    let failed = ProcessError::Failed {
+        program: "glab".into(),
         argv: vec![],
         code: Some(128),
         stderr: "fatal: https://ada:hunter2@example.com/acme/w.git denied".into(),
@@ -227,7 +232,7 @@ fn path_runners_find_tools_over_the_process_path() {
 fn mr_for_branch_in_a_repository_without_origin_is_a_git_error() {
     let dir = tempfile::tempdir().unwrap();
     let git = Git::locate().unwrap();
-    git.run(dir.path(), &["init", "-q"], QUERY).unwrap();
+    git.raw(dir.path(), &["init", "-q"], QUERY).unwrap();
     let err = mr_for_branch(&git, &path_runners(), dir.path(), "x").unwrap_err();
     assert!(matches!(err, Error::Git(_)), "{err}");
 }
@@ -240,15 +245,15 @@ fn a_forge_is_reachable_with_a_known_origin_and_its_tool() {
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let dir = tempfile::tempdir().unwrap();
     let wait = Duration::from_secs(10);
-    git.run(dir.path(), &["init", "-q"], wait).unwrap();
+    git.raw(dir.path(), &["init", "-q"], wait).unwrap();
     let found: RunnerFor = Arc::new(|forge| {
         Ok(Box::new(ToolRunner::new(forge.tool(), "/bin/true".into())) as Box<dyn Runner>)
     });
     let missing: RunnerFor = Arc::new(|forge| Err(Error::MissingTool(forge.tool())));
     assert!(!reachable(&git, dir.path(), &found), "no origin");
     let set = |url: &str| {
-        let _ = git.run(dir.path(), &["remote", "remove", "origin"], wait);
-        git.run(dir.path(), &["remote", "add", "origin", url], wait)
+        let _ = git.raw(dir.path(), &["remote", "remove", "origin"], wait);
+        git.raw(dir.path(), &["remote", "add", "origin", url], wait)
             .unwrap();
     };
     set("/srv/acme/widget");
@@ -281,7 +286,7 @@ fn the_forge_remote_follows_the_branch_then_the_default_then_origin() {
     let dir = tempfile::tempdir().unwrap();
     let wait = Duration::from_secs(10);
     let run = |argv: &[&str]| {
-        git.run(dir.path(), argv, wait).unwrap();
+        git.raw(dir.path(), argv, wait).unwrap();
     };
     run(&["init", "-q", "-b", "main"]);
     assert_eq!(

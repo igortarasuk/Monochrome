@@ -53,7 +53,7 @@ pub fn merge_base(git: &Git, repo: &Path, a: &str, b: &str) -> Result<Option<Str
     match out.status.code() {
         Some(0) => Ok(Some(text(out.stdout.trim_ascii()))),
         Some(1) => Ok(None),
-        _ => Err(out.failure(&argv).into()),
+        _ => Err(crate::run::failure(&out, &argv).into()),
     }
 }
 
@@ -172,7 +172,7 @@ pub fn patch_ids(
     let pid = ["patch-id", "--stable"];
     let out = git.run_stdin(repo, &pid, &log.stdout, LOCAL, None)?;
     if !out.status.success() {
-        return Err(out.failure(&pid).into());
+        return Err(crate::run::failure(&out, &pid).into());
     }
     Ok(parse_patch_ids(&out.stdout)?)
 }
@@ -224,7 +224,7 @@ pub fn is_empty(git: &Git, repo: &Path, oid: &str) -> Result<bool> {
     match out.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        _ => Err(out.failure(&argv).into()),
+        _ => Err(crate::run::failure(&out, &argv).into()),
     }
 }
 
@@ -236,7 +236,7 @@ pub fn is_ancestor(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool
     match out.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        _ => Err(out.failure(&argv).into()),
+        _ => Err(crate::run::failure(&out, &argv).into()),
     }
 }
 

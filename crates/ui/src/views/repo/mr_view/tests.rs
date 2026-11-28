@@ -600,7 +600,7 @@ fn a_create_mr_that_cannot_push_ends_as_a_card_and_frees_the_panel() {
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let work = dir.path().join("repo");
     let run = |argv: &[&str]| {
-        git.run(&work, argv, std::time::Duration::from_secs(30))
+        git.raw(&work, argv, std::time::Duration::from_secs(30))
             .unwrap();
     };
     run(&["switch", "-q", "feat"]);

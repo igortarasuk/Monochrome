@@ -345,7 +345,7 @@ fn audit_frames() {
             ..pass()
         }],
     };
-    let _ = app.memory.apply(MemMsg::Loaded {
+    let _ = app.pages.memory.apply(MemMsg::Loaded {
         generation: 1,
         repo: ids[0],
         result: Ok(Arc::new(doc)),
@@ -554,7 +554,7 @@ fn memory_page() -> App {
             ..pass()
         }],
     };
-    let _ = app.memory.apply(MemMsg::Loaded {
+    let _ = app.pages.memory.apply(MemMsg::Loaded {
         generation: 1,
         repo: ids[0],
         result: Ok(Arc::new(doc)),
@@ -753,13 +753,13 @@ fn mem_share() -> App {
         rows,
         passes: Vec::new(),
     };
-    let _ = app.memory.apply(MemMsg::Loaded {
+    let _ = app.pages.memory.apply(MemMsg::Loaded {
         generation: 1,
         repo: ids[0],
         result: Ok(Arc::new(doc)),
     });
-    let _ = app.memory.apply(MemMsg::Select(first.id.clone()));
-    let _ = app.memory.apply(MemMsg::Act {
+    let _ = app.pages.memory.apply(MemMsg::Select(first.id.clone()));
+    let _ = app.pages.memory.apply(MemMsg::Act {
         generation: 1,
         id: first.id.clone(),
         op: Op::ShareTo,
@@ -777,6 +777,7 @@ fn mem_share() -> App {
         ),
     );
     let _ = app
+        .pages
         .memory
         .apply(MemMsg::SyncPreviewed(first.id, Ok(loaded)));
     app
@@ -806,13 +807,13 @@ fn mem_share_note() -> App {
         rows: vec![note],
         kinds: vec!["data".into()],
     };
-    let _ = app.notes.apply(N::Loaded {
+    let _ = app.pages.notes.apply(N::Loaded {
         generation: 1,
         repo: ids[0],
         result: Ok(Arc::new(doc)),
     });
-    let _ = app.notes.apply(N::Select(1));
-    let _ = app.notes.apply(N::Act {
+    let _ = app.pages.notes.apply(N::Select(1));
+    let _ = app.pages.notes.apply(N::Act {
         generation: 1,
         id: 1,
         op: Op::Share,
@@ -829,7 +830,7 @@ fn mem_share_note() -> App {
             "a note goes to your own devices only",
         ),
     );
-    let _ = app.notes.apply(N::Previewed(1, Ok(loaded)));
+    let _ = app.pages.notes.apply(N::Previewed(1, Ok(loaded)));
     app
 }
 
@@ -890,7 +891,7 @@ fn mem_pass_share() -> App {
         rows: Vec::new(),
         passes: vec![p],
     };
-    let _ = app.memory.apply(MemMsg::Loaded {
+    let _ = app.pages.memory.apply(MemMsg::Loaded {
         generation: 1,
         repo: ids[0],
         result: Ok(Arc::new(doc)),
@@ -1271,7 +1272,7 @@ fn a_stale_lease_makes_the_tab_read_only_with_the_az1_line_first() {
 fn a_lost_lease_reaches_the_tab_and_the_status_bar_and_a_locked_log_reaches_memory() {
     let mut app = mem_lease();
     let _ = app.spread_leases();
-    assert!(app.memory.log_locked, "AK1");
+    assert!(app.pages.memory.log_locked, "AK1");
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), SIZE, app.view());
     assert!(ui.find("lease lost: Fix limits window").is_ok(), "AY1");
     assert!(
@@ -1296,7 +1297,7 @@ fn a_lost_lease_reaches_the_tab_and_the_status_bar_and_a_locked_log_reaches_memo
     let mut healthy = memory_page();
     sync_snap(&mut healthy, sync_status(false, true));
     let _ = healthy.spread_leases();
-    assert!(!healthy.memory.log_locked);
+    assert!(!healthy.pages.memory.log_locked);
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), SIZE, healthy.view());
     assert!(
         ui.find("sync service not running").is_err(),

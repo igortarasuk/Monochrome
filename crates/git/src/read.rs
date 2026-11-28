@@ -670,7 +670,7 @@ fn hash_files_within(
     let argv = ["hash-object", "--stdin-paths"];
     let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
     if !out.status.success() {
-        return Err(out.failure(&argv));
+        return Err(crate::run::failure(&out, &argv));
     }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -710,7 +710,7 @@ fn blobs_at_head_within(
     let argv = ["cat-file", "--batch-check"];
     let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
     if !out.status.success() {
-        return Err(out.failure(&argv));
+        return Err(crate::run::failure(&out, &argv));
     }
     let mut parsed = parse_batch_check(&String::from_utf8_lossy(&out.stdout)).into_iter();
     Ok(paths

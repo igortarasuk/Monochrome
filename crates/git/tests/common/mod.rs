@@ -28,7 +28,7 @@ pub(crate) fn isolated_git(home: &Path) -> Git {
 }
 
 pub(crate) fn g(git: &Git, dir: &Path, argv: &[&str]) {
-    git.run(dir, argv, Duration::from_secs(60))
+    git.raw(dir, argv, Duration::from_secs(60))
         .unwrap_or_else(|e| panic!("{e}"));
 }
 

@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use mono_git::run::GitError;
+use mono_core::process::Error as ProcessError;
 
 use super::*;
 use crate::lint::Raw;
@@ -20,7 +20,7 @@ impl ToolRun for Canned {
         argv: &[&str],
         _path: &OsStr,
         _timeout: Duration,
-    ) -> Result<Raw, GitError> {
+    ) -> Result<Raw, ProcessError> {
         assert_eq!(argv, ["--help"]);
         match &self.0 {
             Ok(r) => Ok(Raw {
@@ -28,7 +28,11 @@ impl ToolRun for Canned {
                 stdout: r.stdout.clone(),
                 stderr: r.stderr.clone(),
             }),
-            Err(_) => Err(GitError::NotFound),
+            Err(why) => Err(ProcessError::Io {
+                program: "claude".into(),
+                argv: vec!["--help".into()],
+                source: std::io::Error::other(why.clone()),
+            }),
         }
     }
 }

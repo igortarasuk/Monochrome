@@ -520,7 +520,7 @@ fn scratch() -> Scratch {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
-    let g = |argv: &[&str]| git.run(&root, argv, Duration::from_secs(30)).unwrap();
+    let g = |argv: &[&str]| git.raw(&root, argv, Duration::from_secs(30)).unwrap();
     g(&["init", "-q", "-b", "main"]);
     put(root.join("ci.yml"), "stages: [build]\n");
     g(&["add", "-A"]);
@@ -724,7 +724,7 @@ fn a_draft_from_the_board_is_reviewed_goes_stale_and_comes_back_regenerated() {
     let home = s.dir.path().join("home");
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&s.repo.path, argv, Duration::from_secs(30))
+        git.raw(&s.repo.path, argv, Duration::from_secs(30))
             .unwrap()
     };
     g(&["switch", "-q", "-c", "ENG-1-deploy"]);

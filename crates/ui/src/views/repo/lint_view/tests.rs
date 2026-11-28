@@ -432,7 +432,7 @@ const ROLE_TEXT: &str =
 
 fn git(dir: &std::path::Path, argv: &[&str]) {
     let git = crate::testing::isolated_git(&dir.join("home"));
-    let run = git.run(&dir.join("repo"), argv, std::time::Duration::from_secs(30));
+    let run = git.raw(&dir.join("repo"), argv, std::time::Duration::from_secs(30));
     if let Err(e) = run {
         panic!("{argv:?}: {e}");
     }

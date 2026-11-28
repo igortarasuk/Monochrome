@@ -183,7 +183,7 @@ pub fn backfill(opts: &Options) {
     let done = mono_core::store::Store::open(db)
         .map_err(|e| e.to_string())
         .and_then(|s| {
-            mono_agents::harness::delta::backfill(&s, &home, now).map_err(|e| e.to_string())
+            mono_core::store::events::lines::backfill(&s, &home, now).map_err(|e| e.to_string())
         });
     match done {
         Ok(d) => tracing::info!(events = d.events, "sync client back-filled events"),

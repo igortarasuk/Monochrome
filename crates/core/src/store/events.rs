@@ -5,6 +5,8 @@ use super::codec::{Result, ts_col, ts_text, uuid_col, uuid_text};
 use crate::domain::SessionId;
 use crate::memory::{Hlc, RecordId};
 
+pub mod lines;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewEvent {
     pub session: SessionId,

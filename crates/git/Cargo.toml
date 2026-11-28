@@ -17,11 +17,15 @@ mono-core.workspace = true
 tempfile.workspace = true
 regex.workspace = true
 
+[features]
+test-support = []
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+mono-git = { workspace = true, features = ["test-support"] }
 
 [[bench]]
 name = "snapshot"

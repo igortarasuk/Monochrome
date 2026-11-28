@@ -9,7 +9,8 @@ use super::codec::{
 use super::profiles::Profiled;
 use crate::domain::{RepoId, SessionId, TaskId};
 use crate::memory::{
-    Audience, Clock, CoChange, Draft, Evidence, Link, Record, RecordId, Signals, fts_query, fuse,
+    Audience, Clock, CoChange, Draft, Evidence, Kind, Link, Record, RecordId, Signals, Source,
+    fts_query, fuse,
 };
 
 pub fn clock(conn: &Connection) -> Result<Clock> {
@@ -402,6 +403,25 @@ pub struct Pass {
     pub at: OffsetDateTime,
     pub added: Vec<RecordId>,
     pub removed: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
+pub struct Gone {
+    #[serde(default)]
+    pub id: String,
+    pub kind: Kind,
+    pub text: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    pub source: Source,
+}
+
+impl Pass {
+    pub fn gone(&self) -> Vec<Gone> {
+        serde_json::from_str(&self.removed).unwrap_or_default()
+    }
 }
 
 pub fn passes(conn: &Connection, repo: RepoId, limit: usize) -> Result<Vec<Pass>> {

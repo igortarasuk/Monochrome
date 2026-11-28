@@ -1,12 +1,15 @@
+pub mod audit;
 pub mod diagnostics;
 pub mod domain;
 pub mod editor;
 pub mod embed;
 pub mod err;
 pub mod events;
+pub mod identity;
 pub mod layout;
 pub mod line_diff;
 pub mod memory;
+pub mod process;
 pub mod redact;
 pub mod rules;
 pub mod settings;

@@ -9,9 +9,11 @@ use std::path::PathBuf;
 use iced::widget::text_editor;
 use iced::{Element, Task};
 use mono_core::domain::{RepoId, SessionId};
+use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
 use self::model::{Effect, NotesModel, Project};
+use crate::pages::{Ask, Env, Host, Roster, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
@@ -223,5 +225,41 @@ impl NotesView {
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
         view::page(self, l)
+    }
+}
+
+impl Host for NotesView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        let (task, acts) = self.update(msg);
+        let asks = acts
+            .into_iter()
+            .map(|act| match act {
+                Act::Session { repo, id } => Ask::Session { repo, id },
+            })
+            .collect();
+        Step::with(task, asks)
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.set_projects(at.list(), at.selected());
+        self.open().into()
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.set_profile(who.clone()).into()
     }
 }

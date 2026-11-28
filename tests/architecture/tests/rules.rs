@@ -25,19 +25,24 @@ const EDGES: &[(&str, &[&str])] = &[
     ("mono-architecture", &[]),
 ];
 
-const FROZEN_EDGES: &[(&str, &str)] = &[("mono-ui", "mono-sync"), ("mono-sync", "mono-agents")];
+const FROZEN_EDGES: &[(&str, &str)] = &[("mono-ui", "mono-sync")];
 
 const LINTS_MISSING: &[&str] = &[];
 
 const GIT_HOME: &str = "crates/git/";
 
-const RAW_GIT_CALLS: &[&str] = &["git.run(", "git().run(", ".run_any(", ".run_stdin("];
+const PROCESS_HOME: &str = "crates/core/src/process.rs";
 
-const FROZEN_RAW_GIT_CALLS: &[(&str, usize)] = &[
-    ("crates/agents/src/harness/watch.rs", 1),
-    ("crates/agents/src/linear/classify.rs", 1),
-    ("crates/agents/src/lint/runner.rs", 1),
-    ("crates/ui/src/views/repo/diff_view/slow.rs", 1),
+/// Each needs what the runner does not do: replace the current process (`exec`), a pty, a
+/// cleared environment with `arg0`, an interactive login shell on the terminal, a daemon that
+/// outlives the parent.
+const FROZEN_PROCESS_SPAWNS: &[(&str, usize)] = &[
+    ("apps/mono-sync/src/daemon.rs", 1),
+    ("apps/monochrome/src/login_path.rs", 1),
+    ("apps/monochrome/src/main.rs", 1),
+    ("crates/agents/src/broker/child.rs", 1),
+    ("crates/agents/src/harness/clean.rs", 1),
+    ("crates/agents/src/harness/pty.rs", 1),
 ];
 
 const SQL_HOMES: &[&str] = &[
@@ -73,14 +78,6 @@ const LINE_BUDGET: usize = 1500;
 
 const FROZEN_SIZES: &[(&str, usize)] = &[
     ("crates/core/src/editor/model.rs", 1622),
-    ("crates/ui/src/app.rs", 3171),
-    ("crates/ui/src/views/repo/mod.rs", 2679),
-    ("crates/ui/src/views/repo/model/mod.rs", 1698),
-    ("crates/ui/src/views/session/mod.rs", 2424),
-    ("crates/ui/src/views/session/model.rs", 2357),
-    ("crates/ui/src/views/session/transcript.rs", 1961),
-    ("crates/ui/src/views/session/view.rs", 1959),
-    ("crates/ui/src/views/settings/mod.rs", 1672),
     ("crates/ui/src/widgets/editor.rs", 1865),
 ];
 
@@ -441,20 +438,17 @@ fn git_runs_only_through_mono_git() {
 }
 
 #[test]
-fn raw_git_argv_stays_inside_mono_git() {
+fn processes_start_through_the_process_module() {
     let rule = Rule {
-        statement: "outside crates/git, production code does not call the raw runner methods \
-                    (Git::run, run_any, run_stdin) with its own argv; it calls a mono_git function",
-        name: "no raw git argv outside mono-git",
-        why: "argv, parsing of the output and the error mapping for one git question must live \
-              in one place; the runner stays pub only for the callers frozen in \
-              FROZEN_RAW_GIT_CALLS (a textual match: a call split over lines is not seen)",
+        name: "processes start through mono_core::process",
+        statement: "outside crates/core/src/process.rs, production code does not call \
+                    `Command::new`; it runs a `Program` or calls `spawn_detached`",
+        why: "the process module owns the process group, the timeout with TERM then KILL, the \
+              output cap and the reaping of detached children; a second spawn site gets none of \
+              them. The spawns frozen in FROZEN_PROCESS_SPAWNS need what the runner does not do",
     };
-    let found = count_matches(
-        |path| path.starts_with(GIT_HOME),
-        |l| contains_any(l, RAW_GIT_CALLS),
-    );
-    rule.ratchet(&found, FROZEN_RAW_GIT_CALLS, true, "FROZEN_RAW_GIT_CALLS");
+    let found = count_matches(|path| path == PROCESS_HOME, |l| l.contains("Command::new("));
+    rule.ratchet(&found, FROZEN_PROCESS_SPAWNS, true, "FROZEN_PROCESS_SPAWNS");
 }
 
 #[test]

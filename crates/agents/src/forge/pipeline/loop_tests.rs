@@ -31,7 +31,7 @@ struct Rig {
 }
 
 fn g(r: &Rig, argv: &[&str]) {
-    r.git.run(r.dir.path(), argv, WAIT).unwrap();
+    r.git.raw(r.dir.path(), argv, WAIT).unwrap();
 }
 
 fn rig() -> Rig {

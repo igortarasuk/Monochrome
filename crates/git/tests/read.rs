@@ -45,7 +45,7 @@ impl Env {
     }
     fn out(&self, d: &Path, argv: &[&str]) -> Vec<u8> {
         self.git
-            .run(d, argv, Duration::from_secs(60))
+            .raw(d, argv, Duration::from_secs(60))
             .unwrap_or_else(|e| panic!("{e}"))
             .stdout
     }
@@ -486,7 +486,7 @@ fn delete_refuses_a_branch_that_moved_and_drops_its_config() {
     assert!(matches!(del(base), Err(Error::Git(_))));
     assert!(matches!(del("abc".into()), Err(Error::Invalid { .. })));
     assert_eq!(del(tip(&e, &d, "old")).unwrap(), OpOutcome::Done);
-    let cfg = e.git.run(
+    let cfg = e.git.raw(
         &d,
         &["config", "--get-regexp", "^branch\\.old\\."],
         Duration::from_secs(5),

@@ -262,7 +262,7 @@ fn apply_and_pop_are_refused_while_merging_but_drop_is_not() {
     g(&e.git, &e.repo, &["switch", "-q", "main"]);
     e.write("a", "main\n");
     commit_all(&e.git, &e.repo, "main");
-    let _ = e.git.run(&e.repo, &["merge", "feat"], T);
+    let _ = e.git.raw(&e.repo, &["merge", "feat"], T);
     for r in [e.apply(0), e.pop(0)] {
         assert!(
             matches!(r, Err(Error::Invalid { what: "stash", .. })),

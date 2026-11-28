@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mono_core::domain::{MergeRequest, MergeRequestState};
+use mono_core::process::{Error as ProcessError, Program};
 use mono_git::read;
-use mono_git::run::{Git, GitError, redact};
+use mono_git::run::{Git, GitError, git_environment, redact};
 
 pub mod create_mr;
 mod github;
@@ -80,16 +81,16 @@ pub type RunnerFor = Arc<dyn Fn(Forge) -> Result<Box<dyn Runner>, Error> + Send 
 #[derive(Clone, Debug)]
 pub struct ToolRunner {
     tool: &'static str,
-    runner: Git,
+    program: Program,
 }
 
 impl ToolRunner {
     pub fn new(tool: &'static str, binary: PathBuf) -> Self {
-        let runner = Git::new(binary)
+        let program = git_environment(Program::new(binary))
             .with_env("GH_PROMPT_DISABLED", "1")
             .with_env("NO_PROMPT", "1")
             .with_env("NO_COLOR", "1");
-        Self { tool, runner }
+        Self { tool, program }
     }
 
     pub fn locate(forge: Forge, path: &OsStr) -> Result<Self, Error> {
@@ -103,7 +104,7 @@ impl Runner for ToolRunner {
     fn run(&self, cwd: &Path, argv: &[String], timeout: Duration) -> Result<Vec<u8>, Error> {
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
         let out = self
-            .runner
+            .program
             .run(cwd, &argv, timeout)
             .map_err(|e| Error::Tool {
                 tool: self.tool,
@@ -158,10 +159,10 @@ pub fn detect(url: &str) -> Option<Forge> {
     }
 }
 
-pub(crate) fn describe(e: &GitError) -> String {
+pub(crate) fn describe(e: &ProcessError) -> String {
     let text = match e {
-        GitError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        GitError::Failed { code, stderr, .. } => {
+        ProcessError::Timeout { after, .. } => format!("timed out after {after:?}"),
+        ProcessError::Failed { code, stderr, .. } => {
             let said = json_error(stderr).unwrap_or_else(|| {
                 let lines: Vec<&str> = stderr
                     .lines()
@@ -174,9 +175,8 @@ pub(crate) fn describe(e: &GitError) -> String {
             let code = code.map_or_else(|| "a signal".to_owned(), |c| c.to_string());
             format!("exited with {code}: {said}")
         }
-        GitError::Io { source, .. } => format!("cannot run: {source}"),
-        GitError::OutputLimit { limit, .. } => format!("printed more than {limit} bytes"),
-        other => other.to_string(),
+        ProcessError::Io { source, .. } => format!("cannot run: {source}"),
+        ProcessError::OutputLimit { limit, .. } => format!("printed more than {limit} bytes"),
     };
     redact(&text)
 }

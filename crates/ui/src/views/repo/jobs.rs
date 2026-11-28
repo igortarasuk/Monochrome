@@ -1032,7 +1032,7 @@ mod tests {
         let work = tmp.path().join(std::ffi::OsStr::from_bytes(b"acme-\xff"));
         std::fs::create_dir(&work).unwrap();
         let git = Git::locate().unwrap();
-        git.run(
+        git.raw(
             &work,
             &["init", "-q", "-b", "main"],
             Duration::from_secs(10),
@@ -1184,7 +1184,7 @@ mod tests {
     fn the_log_job_reads_foreign_refs_only_in_the_all_refs_scope() {
         let dir = crate::testing::temp_repo();
         let s = open_repo(&dir);
-        let g = |argv: &[&str]| s.git.run(&s.root, argv, Duration::from_secs(30)).unwrap();
+        let g = |argv: &[&str]| s.git.raw(&s.root, argv, Duration::from_secs(30)).unwrap();
         g(&["commit", "-q", "-a", "-m", "tool checkpoint"]);
         g(&["update-ref", "refs/tool/checkpoints/u1/after", "HEAD"]);
         g(&["reset", "-q", "--hard", "HEAD~1"]);
@@ -1447,11 +1447,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let git = Git::locate().unwrap();
         let wait = Duration::from_secs(10);
-        git.run(dir.path(), &["init", "-q", "-b", "main"], wait)
+        git.raw(dir.path(), &["init", "-q", "-b", "main"], wait)
             .unwrap();
         let root = dir.path();
         assert_eq!(policy_in(&git, root, None, None).remote, None, "no remote");
-        git.run(root, &["remote", "add", "up", "/srv/acme/widget"], wait)
+        git.raw(root, &["remote", "add", "up", "/srv/acme/widget"], wait)
             .unwrap();
         assert_eq!(
             policy_in(&git, root, None, None).remote.as_deref(),
@@ -1524,7 +1524,7 @@ mod tests {
         let big = vec![b'x'; usize::try_from(read::UNTRACKED_CAP).unwrap() + 1];
         crate::testing::put(dir.path().join("repo/big.bin"), &big);
         s.git
-            .run(&s.root, &["add", "big.bin"], Duration::from_secs(30))
+            .raw(&s.root, &["add", "big.bin"], Duration::from_secs(30))
             .unwrap();
         assert_eq!(blob(&s, ":big.bin"), None, "over the work-tree read's cap");
     }

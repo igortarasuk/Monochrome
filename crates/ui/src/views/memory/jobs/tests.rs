@@ -204,7 +204,7 @@ fn a_preview_masks_what_the_rules_mask() {
 fn restructure_reads_the_projects_sessions() {
     let f = fx();
     let git = crate::testing::isolated_git(f.dir.path());
-    git.run(
+    git.raw(
         &f.repo.path,
         &["init", "-q"],
         std::time::Duration::from_secs(20),

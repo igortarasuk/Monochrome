@@ -31,7 +31,7 @@ impl Pair {
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
         let git = isolated_git(&home);
-        let sh = |argv: &[&str]| git.run(&root, argv, Duration::from_secs(30)).unwrap();
+        let sh = |argv: &[&str]| git.raw(&root, argv, Duration::from_secs(30)).unwrap();
         sh(&["init", "-q", "-b", "main"]);
         put(root.join("a.txt"), "one\ntwo\nthree\n");
         sh(&["add", "-A"]);
@@ -83,7 +83,7 @@ impl Pair {
     }
 
     fn sh(&self, at: &Path, argv: &[&str]) -> String {
-        let out = self.git.run(at, argv, Duration::from_secs(30)).unwrap();
+        let out = self.git.raw(at, argv, Duration::from_secs(30)).unwrap();
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 

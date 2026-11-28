@@ -750,7 +750,7 @@ pub fn blame(git: &Git, repo: &Path, rel_path: &str, timeout: Duration) -> Resul
     ];
     let out = git.run_any(repo, &argv, timeout, Some(BLAME_LIMIT))?;
     if !out.status.success() {
-        return Err(out.failure(&argv).into());
+        return Err(crate::run::failure(&out, &argv).into());
     }
     Ok(parse_blame(&out.stdout)?)
 }

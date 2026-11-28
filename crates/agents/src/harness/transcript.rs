@@ -5,10 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use mono_core::domain::{Session, SessionId, WorkstreamId};
 use mono_core::redact::{Ctx, Named, Rules, builtin_rules};
-use mono_core::store::{Store, sessions};
+use mono_core::store::Store;
+use mono_core::store::sessions::{self, TRANSCRIPTS, transcript_path};
 use time::OffsetDateTime;
-
-const DIR: &str = "sessions";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
@@ -48,7 +47,7 @@ fn open_recorded(path: &Path) -> std::io::Result<Handle> {
 }
 
 pub fn transcripts(store_dir: &Path) -> std::io::Result<Vec<(Option<i64>, PathBuf)>> {
-    let entries = match std::fs::read_dir(store_dir.join(DIR)) {
+    let entries = match std::fs::read_dir(store_dir.join(TRANSCRIPTS)) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -73,10 +72,6 @@ pub fn transcripts(store_dir: &Path) -> std::io::Result<Vec<(Option<i64>, PathBu
         }
     }
     Ok(files)
-}
-
-pub fn transcript_path(store_dir: &Path, id: SessionId) -> PathBuf {
-    store_dir.join(DIR).join(format!("{}.jsonl", id.0))
 }
 
 fn open_private(path: &Path) -> std::io::Result<File> {
@@ -169,7 +164,7 @@ pub fn remask_transcripts(
         });
     let rules = own.as_ref().unwrap_or_else(|| Rules::builtin());
     let mut out = RemaskedFiles::default();
-    let dir = store_dir.join(DIR);
+    let dir = store_dir.join(TRANSCRIPTS);
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -437,7 +432,7 @@ pub const SKIPPED_HEAD: &str = "The start of this long transcript is not shown";
 
 pub fn replay(store_dir: &Path, path: &Path, cap: u64) -> std::io::Result<Vec<Replayed>> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -551,7 +546,7 @@ fn context_text(line: &str) -> Option<String> {
 
 pub fn launch_context(store_dir: &Path, path: &Path, cap: u64) -> std::io::Result<Option<String>> {
     use std::io::{BufRead, Read};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -573,7 +568,7 @@ pub fn first_sent(
     n: usize,
 ) -> std::io::Result<Vec<String>> {
     use std::io::{BufRead, Read};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -647,7 +642,7 @@ mod tests {
     #[test]
     fn one_unreadable_transcript_does_not_stop_the_others_from_being_masked() {
         let dir = tempfile::tempdir().unwrap();
-        let sessions = dir.path().join(DIR);
+        let sessions = dir.path().join(TRANSCRIPTS);
         std::fs::create_dir_all(&sessions).unwrap();
         std::fs::write(sessions.join("a-bad.jsonl"), [0xff, 0xfe, b'\n']).unwrap();
         let leaked = "{\"type\":\"raw\",\"text\":\"- `TOKEN=qmzr&*Kxtwplo4ve;u31%*`\"}\n";
@@ -900,16 +895,6 @@ mod tests {
 
     fn read(rec: &Recorder) -> String {
         std::fs::read_to_string(rec.path()).unwrap()
-    }
-
-    #[test]
-    fn path_is_under_sessions_by_id() {
-        let id = SessionId::new();
-        let p = transcript_path(Path::new("/data"), id);
-        assert_eq!(
-            p,
-            Path::new("/data/sessions").join(format!("{}.jsonl", id.0))
-        );
     }
 
     #[test]

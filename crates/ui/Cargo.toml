@@ -40,6 +40,7 @@ tempfile.workspace = true
 rusqlite.workspace = true
 iced_test = "=0.14.0"
 mono-agents = { workspace = true, features = ["test-support"] }
+mono-git = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

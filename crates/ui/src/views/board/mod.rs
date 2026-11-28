@@ -14,6 +14,7 @@ use iced::widget::{column, container, mouse_area, responsive, row, space};
 use iced::{Element, Length, Point, Task};
 use mono_core::domain::{RepoId, SkillId, TaskSource};
 use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
 
 use self::model::{BoardAction, BoardModel, Effect, TaskDoc, stage_word};
 use self::widgets::{
@@ -28,6 +29,7 @@ use crate::kit::notice::notice;
 use crate::kit::row::{PAD, RowState, SCROLLBAR, list_button, list_row};
 use crate::kit::section::section_label;
 use crate::layout::elide_to;
+use crate::pages::{Ask, Env, Host, Keys, Roster, Stage, Step, menu_key};
 use crate::pool::Pool;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
@@ -667,6 +669,60 @@ fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     .padding(PAD)
     .center(Length::Fill)
     .into()
+}
+
+impl Host for BoardView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone())
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::Jump { repo, branch } => Ask::Jump { repo, branch }.into(),
+            Msg::SkillMade { repo, skill } => Ask::SkillMade { repo, skill }.into(),
+            m => self.update(m).into(),
+        }
+    }
+
+    fn opened(&mut self, _at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.open().into()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        self.on_bus(event).into()
+    }
+
+    fn stage(&mut self, stage: Stage) -> Step<Msg> {
+        if stage.was && !stage.now {
+            return self.apply(model::Msg::Blur).into();
+        }
+        Step::none()
+    }
+
+    fn chord(&self, keys: &Keys<'_>) -> Option<Msg> {
+        let key = menu_key(keys.chord)?;
+        self.takes_keys()
+            .then_some(Msg::Model(model::Msg::MenuKey(key)))
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Escape))
+    }
+
+    fn layer(&self, look: Look) -> Option<Element<'_, Msg>> {
+        self.menu_view(look)
+    }
 }
 
 #[cfg(test)]

@@ -205,7 +205,7 @@ fn audit_with(
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(AuditStore::open(&dir.path().join("audit.db"), None).unwrap());
     fill(&store);
-    app.audit = crate::views::audit::AuditView::new(
+    app.pages.audit = crate::views::audit::AuditView::new(
         Pool::new(rt.handle().clone()),
         Some(store.clone()),
         Some(dir.path().join("settings.db")),
@@ -216,9 +216,9 @@ fn audit_with(
         a.update(Message::Run(Action::OpenPage(Page::Audit)))
     });
     pump(&mut app, |a| {
-        a.update(Message::Audit(
+        a.update(Message::Page(pages::Msg::Audit(
             A::Upstream(Some("api.example.com".into())).into(),
-        ))
+        )))
     });
     (app, rt, store, dir)
 }
@@ -236,7 +236,9 @@ fn audit_app(
 }
 
 fn audit(app: &mut App, m: A) {
-    pump(app, |a| a.update(Message::Audit(m.into())));
+    pump(app, |a| {
+        a.update(Message::Page(pages::Msg::Audit(m.into())))
+    });
 }
 
 fn areas(app: &App, f: &Frame, l: Look) -> (Rectangle, Rectangle) {
@@ -567,7 +569,7 @@ fn a_request_detail_wraps_every_line_inside_its_block_and_shows_json_as_keys() {
         lines += usize::from(s.text.starts_with("Codebase and user"));
     }
     assert_eq!(lines, 1, "the reminder's second line is a row");
-    assert!(app.audit.full_wraps() > 0, "some row wraps");
+    assert!(app.pages.audit.full_wraps() > 0, "some row wraps");
 }
 
 #[test]
@@ -647,7 +649,15 @@ fn make_a_rule_opens_a_card_with_whole_choices_and_one_primary() {
             first_overlap(&boxes).is_none(),
             "{what}: card texts overlap"
         );
-        let draft = app.audit.model.selected().unwrap().draft.clone().unwrap();
+        let draft = app
+            .pages
+            .audit
+            .model
+            .selected()
+            .unwrap()
+            .draft
+            .clone()
+            .unwrap();
         assert_eq!(draft.text, "key=********");
     }
 }
@@ -724,17 +734,17 @@ fn the_why_path_tag_is_cut_beside_its_square_inside_the_filter_block() {
 fn follow_keeps_the_newest_row_in_view_after_a_new_event() {
     for cfg in [CFGS[0], CFGS[1]] {
         let (mut app, _rt, store, _dir) = audit_app(cfg, 80);
-        let n = app.audit.model.rows().len();
+        let n = app.pages.audit.model.rows().len();
         assert_eq!(n, 80);
         assert!(
-            app.audit.stream_visible().contains(&0),
+            app.pages.audit.stream_visible().contains(&0),
             "{cfg:?}: the newest at open"
         );
         events(&store, 81, 1);
         pump(&mut app, |a| a.update(Message::Bus(Event::Audit(81))));
-        assert_eq!(app.audit.model.rows()[0].subject, "event 81");
+        assert_eq!(app.pages.audit.model.rows()[0].subject, "event 81");
         assert!(
-            app.audit.stream_visible().contains(&0),
+            app.pages.audit.stream_visible().contains(&0),
             "{cfg:?}: the new one on top"
         );
         for offset in [0.0, 3000.0] {
@@ -745,14 +755,19 @@ fn follow_keeps_the_newest_row_in_view_after_a_new_event() {
                 content: 4000.0,
             };
             pump(&mut app, |a| {
-                a.update(Message::Audit(crate::views::audit::Msg::Scrolled(port)))
+                a.update(Message::Page(pages::Msg::Audit(
+                    crate::views::audit::Msg::Scrolled(port),
+                )))
             });
         }
-        assert!(!app.audit.model.following());
+        assert!(!app.pages.audit.model.following());
         events(&store, 82, 1);
         pump(&mut app, |a| a.update(Message::Bus(Event::Audit(82))));
-        assert_eq!(app.audit.model.rows()[0].subject, "event 82");
-        assert!(!app.audit.stream_visible().contains(&0), "{cfg:?}: stopped");
+        assert_eq!(app.pages.audit.model.rows()[0].subject, "event 82");
+        assert!(
+            !app.pages.audit.stream_visible().contains(&0),
+            "{cfg:?}: stopped"
+        );
     }
 }
 
@@ -762,14 +777,14 @@ fn the_chord_and_the_rail_row_open_the_audit_page() {
     chord(&mut app, Chord::ctrl_shift(Key::Char('a')));
     assert_eq!(app.active_tab(), Some(&Tab::Page(Page::Audit)));
     let _ = app.update(Message::ClosePage(Page::Audit));
-    assert!(!app.pages.contains(&Page::Audit));
+    assert!(!app.open.contains(&Page::Audit));
     let msgs = clicked(&app, "Audit");
     assert!(
         matches!(msgs.as_slice(), [Message::Rail(projects::Msg::OpenAudit)]),
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(app.audit_shown());
+    assert_eq!(app.front_page(), Some(Page::Audit));
 }
 
 fn why_through(
@@ -809,14 +824,17 @@ fn why_on_an_explorer_file_opens_audit_on_its_path() {
         },
         repo_model::Msg::ExplorerPick(repo_model::explorer_menu::Act::Why),
     );
-    assert!(app.audit_shown());
+    assert_eq!(app.front_page(), Some(Page::Audit));
     let want = root
         .canonicalize()
         .unwrap()
         .join("a.txt")
         .display()
         .to_string();
-    assert_eq!(app.audit.model.query().path.as_deref(), Some(want.as_str()));
+    assert_eq!(
+        app.pages.audit.model.query().path.as_deref(),
+        Some(want.as_str())
+    );
 }
 
 #[test]
@@ -832,14 +850,17 @@ fn why_on_a_changes_file_opens_audit_on_its_path() {
         },
         repo_model::Msg::ChangesPick(repo_model::ChangesAct::Why),
     );
-    assert!(app.audit_shown());
+    assert_eq!(app.front_page(), Some(Page::Audit));
     let want = root
         .canonicalize()
         .unwrap()
         .join("a.txt")
         .display()
         .to_string();
-    assert_eq!(app.audit.model.query().path.as_deref(), Some(want.as_str()));
+    assert_eq!(
+        app.pages.audit.model.query().path.as_deref(),
+        Some(want.as_str())
+    );
 }
 
 #[test]
@@ -912,7 +933,7 @@ fn the_session_link_opens_the_project_and_its_row_survives_the_load() {
     assert!(!app.projects.contains_key(&repo), "not open yet");
     let sid = mono_core::domain::SessionId::new();
     let seen = pump(&mut app, |a| {
-        a.audit_act(crate::views::audit::Act::Session { repo, id: sid })
+        a.ask(crate::pages::Ask::Session { repo, id: sid })
     });
     assert!(app.projects.contains_key(&repo));
     assert!(

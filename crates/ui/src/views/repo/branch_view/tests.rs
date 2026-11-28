@@ -640,7 +640,7 @@ fn the_cursor_row_is_the_focused_one_and_the_rest_are_at_rest() {
 fn git(dir: &std::path::Path, argv: &[&str]) -> String {
     let g = crate::testing::isolated_git(&dir.join("home"));
     let out = g
-        .run(&dir.join("repo"), argv, std::time::Duration::from_secs(30))
+        .raw(&dir.join("repo"), argv, std::time::Duration::from_secs(30))
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }

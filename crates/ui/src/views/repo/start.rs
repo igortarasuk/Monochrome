@@ -59,7 +59,6 @@ pub(crate) fn sandbox(w: &AgentWiring, exe: Option<&Path>) -> Result<Sandbox, St
     Ok(Sandbox {
         monochrome: monochrome.to_owned(),
         socket: w.socket.clone(),
-        git: None,
         gate: Some(gate),
         home: w.home.clone(),
         scan: true,

@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use mono_git::run::GitError;
+use mono_core::process::Error as ProcessError;
 
 use super::*;
 use crate::forge::describe;
@@ -45,7 +45,8 @@ fn answering(answers: Vec<Result<&'static str, Error>>) -> (Calls, RunnerFor) {
 }
 
 fn missing_error() -> Error {
-    let failed = GitError::Failed {
+    let failed = ProcessError::Failed {
+        program: "glab".into(),
         argv: Vec::new(),
         code: Some(1),
         stderr: GL_MISSING.into(),

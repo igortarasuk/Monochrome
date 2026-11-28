@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mono_core::domain::SessionId;
-use mono_core::memory::{Audience, Draft, Evidence, Kind, Link, Record, RecordId, Source};
+use mono_core::memory::{Audience, Draft, Evidence, Link, Record, RecordId, Source};
 use mono_core::redact::Rules;
 use mono_core::store::events::{self as log, Event};
 use mono_core::store::{Store, memory, sessions};
@@ -111,7 +111,7 @@ pub fn window(store: &Store, session: SessionId) -> Result<(bool, Vec<Event>), T
 fn causes(fresh: &[Event]) -> Vec<Evidence> {
     let said: Vec<&Event> = fresh
         .iter()
-        .filter(|e| e.kind == crate::harness::delta::MESSAGE)
+        .filter(|e| e.kind == mono_core::store::events::lines::MESSAGE)
         .collect();
     let picked = if said.is_empty() {
         fresh.last().into_iter().collect()
@@ -219,30 +219,13 @@ pub fn apply(
     Ok(pass)
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Gone {
-    #[serde(default)]
-    pub id: String,
-    pub kind: Kind,
-    pub text: String,
-    #[serde(default)]
-    pub paths: Vec<String>,
-    #[serde(default)]
-    pub pinned: bool,
-    pub source: Source,
-}
-
-pub fn gone(pass: &memory::Pass) -> Vec<Gone> {
-    serde_json::from_str(&pass.removed).unwrap_or_default()
-}
-
 pub fn undo(
     store: &Store,
     repo: mono_core::domain::RepoId,
     pass: &memory::Pass,
     now: OffsetDateTime,
 ) -> Result<bool, ToolError> {
-    let back = gone(pass);
+    let back = pass.gone();
     let drafts: Vec<Draft> = back
         .iter()
         .map(|g| Draft {

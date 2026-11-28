@@ -247,7 +247,7 @@ pub(crate) fn set_dock_badge(count: usize) {
 }
 
 pub(crate) fn open_settings() -> Result<(), String> {
-    mono_git::run::spawn_detached(Path::new(SETTINGS_APP), &[SETTINGS_PAGE.to_owned()])
+    mono_core::process::spawn_detached(Path::new(SETTINGS_APP), &[SETTINGS_PAGE.to_owned()])
         .map(drop)
         .map_err(|e| e.to_string())
 }

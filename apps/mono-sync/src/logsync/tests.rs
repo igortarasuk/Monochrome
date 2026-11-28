@@ -77,7 +77,7 @@ async fn dev(r: &Running, data: &Path) -> Dev {
         ],
     ] {
         git()
-            .run(&work, argv, std::time::Duration::from_secs(10))
+            .raw(&work, argv, std::time::Duration::from_secs(10))
             .unwrap();
     }
     let config = root.path().join("claude-config");
@@ -666,7 +666,7 @@ async fn continue_here_through_the_client_restores_the_log_and_makes_a_local_ses
         let row = sessions::get(b.store.conn(), sid).unwrap().unwrap();
         assert_eq!(
             row.transcript_path,
-            mono_agents::harness::transcript::transcript_path(b.root.path(), sid)
+            mono_core::store::sessions::transcript_path(b.root.path(), sid)
         );
         assert_eq!(row.harness, "claude");
         assert_eq!(

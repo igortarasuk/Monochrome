@@ -186,7 +186,7 @@ impl RepoView {
             f.act.notice = None;
             f.act.said = None;
         }
-        self.with_session(
+        self.jobs().with_session(
             move |s| {
                 let title = format!("{:?} failed", req.op());
                 s.apply_audited(&path, &snap, &policy, &req)
@@ -244,7 +244,7 @@ impl RepoView {
             return Task::none();
         };
         match e {
-            Effect::PanelOp(snap, policy, req) => self.with_session(
+            Effect::PanelOp(snap, policy, req) => self.jobs().with_session(
                 move |s| jobs::panel_op_in(s, &at, &snap, &policy, req),
                 move |r| {
                     back(M::PanelEnd(r.unwrap_or_else(|| {
@@ -254,7 +254,7 @@ impl RepoView {
             ),
             Effect::PushMr(work) => {
                 let runners = self.runners.clone();
-                self.with_session(
+                self.jobs().with_session(
                     move |s| jobs::push_mr_in(s, &at, &runners, &work),
                     move |r| back(M::MrEnd(Box::new(r.unwrap_or_else(mr_died)))),
                 )

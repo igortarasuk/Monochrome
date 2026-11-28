@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use mono_agents::audit::AuditStore;
+use mono_core::audit::Trail;
 use mono_core::domain::RepoId;
 use mono_core::redact::Rules;
 use mono_core::store::Store;
@@ -17,7 +17,7 @@ pub struct Team<'a> {
     pub store: &'a Store,
     pub git: &'a Git,
     pub data: &'a Path,
-    pub audit: Option<&'a AuditStore>,
+    pub audit: Option<&'a dyn Trail>,
 }
 
 /// Publishes every team item that waits, one run at a time in the process. `rules_for` compiles the

@@ -211,7 +211,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let git = crate::testing::isolated_git(&home);
         let run = |cwd: &Path, argv: &[&str]| {
-            git.run(cwd, argv, std::time::Duration::from_secs(20))
+            git.raw(cwd, argv, std::time::Duration::from_secs(20))
                 .unwrap();
         };
         let (tracked, plain, other) = (

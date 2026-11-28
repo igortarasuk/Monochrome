@@ -356,7 +356,7 @@ fn a_watched_worktree_feeds_its_review_and_closing_drops_it() {
     let root = dir.path().join("repo");
     let wt = root.join(".monochrome-worktrees/0a0b0c0d");
     let at = wt.to_str().unwrap().to_owned();
-    git.run(
+    git.raw(
         &root,
         &["worktree", "add", "-q", "-b", "task", &at],
         Duration::from_secs(30),
@@ -480,7 +480,7 @@ fn live_view(lost: bool) -> Live {
     let wt = root.join(".monochrome-worktrees/0a0b0c0d");
     let at = wt.to_str().unwrap().to_owned();
     let argv = ["worktree", "add", "-q", "-b", "task", &at];
-    git.run(&root, &argv, Duration::from_secs(30)).unwrap();
+    git.raw(&root, &argv, Duration::from_secs(30)).unwrap();
     let s = jobs::start(&root, Bus::new(), None, None, git, None)
         .unwrap()
         .0;

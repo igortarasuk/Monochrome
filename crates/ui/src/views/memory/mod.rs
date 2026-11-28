@@ -9,9 +9,11 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 use mono_core::domain::RepoId;
+use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
 use self::model::{Effect, MemoryModel, Project};
+use crate::pages::{Ask, Env, Host, Keys, Roster, Step, menu_key};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::menu;
@@ -185,5 +187,47 @@ impl MemoryView {
         let at = menu::Placement::At(iced::Point::new(open.at.0, open.at.1));
         let view = menu::view_plain(l, self.model.menu_items(), open.nav.clone(), at);
         Some(view.map(|m| Msg::Model(model::Msg::Menu(m))))
+    }
+}
+
+impl Host for MemoryView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::OpenSync => Ask::Settings("Sync").into(),
+            m => self.update(m).into(),
+        }
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.set_projects(at.list(), at.selected());
+        self.open().into()
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.set_profile(who.clone()).into()
+    }
+
+    fn chord(&self, keys: &Keys<'_>) -> Option<Msg> {
+        let key = menu_key(keys.chord)?;
+        self.takes_keys()
+            .then_some(Msg::Model(model::Msg::MenuKey(key)))
+    }
+
+    fn layer(&self, look: Look) -> Option<Element<'_, Msg>> {
+        self.menu_view(look)
     }
 }

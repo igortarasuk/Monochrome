@@ -7,6 +7,7 @@ fn stored(f: &Flow) -> Vec<mono_core::redact::Rule> {
     let settings = mono_core::settings::Settings::open_at(&f.fx.db()).unwrap();
     let scope = f
         .app
+        .pages
         .audit
         .model
         .rules()
@@ -18,17 +19,17 @@ fn stored(f: &Flow) -> Vec<mono_core::redact::Rule> {
 }
 
 fn rules_msg(m: RulesMsg) -> Message {
-    Message::Audit(AuditMsg::Rules(m).into())
+    Message::Page(pages::Msg::Audit(AuditMsg::Rules(m).into()))
 }
 
 #[test]
 fn flow_two_rules_toggled_faster_than_a_write_are_both_on_disk() {
     let mut f = Flow::start(|_| {});
     f.press(Message::Run(Action::OpenPage(Page::Audit)));
-    f.press(Message::Audit(
+    f.press(Message::Page(pages::Msg::Audit(
         AuditMsg::Section(AuditSection::Rules).into(),
-    ));
-    let page = f.app.audit.model.rules();
+    )));
+    let page = f.app.pages.audit.model.rules();
     assert_eq!(page.loaded(), Some(&Ok(())), "the list is read");
     let before: Vec<bool> = page.rules().iter().map(|r| r.enabled).collect();
     assert!(before.len() >= 2, "{before:?}");
@@ -36,7 +37,7 @@ fn flow_two_rules_toggled_faster_than_a_write_are_both_on_disk() {
     f.send(rules_msg(RulesMsg::Toggle(0)));
     f.send(rules_msg(RulesMsg::Toggle(1)));
     f.settle();
-    let page = f.app.audit.model.rules();
+    let page = f.app.pages.audit.model.rules();
     let shown: Vec<bool> = page.rules().iter().map(|r| r.enabled).collect();
     assert_eq!(shown[..2], [!before[0], !before[1]], "the page shows both");
     assert_eq!(page.status(), Some(&Ok("Saved".into())));
@@ -83,17 +84,17 @@ fn flow_a_stored_request_shows_key_rows_full_screen_and_esc_returns() {
     req.payload = Some(payload.to_string());
     let id = store.append(req).unwrap();
     store.flush().unwrap();
-    f.app.audit = crate::views::audit::AuditView::new(
+    f.app.pages.audit = crate::views::audit::AuditView::new(
         f.app.pool.clone(),
         Some(store),
         Some(f.fx.db()),
         time::UtcOffset::UTC,
     );
     f.press(Message::Run(Action::OpenPage(Page::Audit)));
-    f.press(Message::Audit(
+    f.press(Message::Page(pages::Msg::Audit(
         AuditMsg::Section(AuditSection::Gateway).into(),
-    ));
-    f.press(Message::Audit(AuditMsg::Press(id).into()));
+    )));
+    f.press(Message::Page(pages::Msg::Audit(AuditMsg::Press(id).into())));
     redraw(&mut f);
     for text in ["model", "metadata", "user_id", "device_id"] {
         assert!(f.sees(text), "{text} is drawn");
@@ -101,13 +102,13 @@ fn flow_a_stored_request_shows_key_rows_full_screen_and_esc_returns() {
     let changed = iced::widget::Id::new(crate::views::audit::BLOCK_IDS[2]);
     assert!(f.sees(changed.clone()));
     f.click(iced::widget::Id::new(crate::views::audit::EXPAND_IDS[1]));
-    let full = f.app.audit.model.selected().and_then(|s| s.full);
+    let full = f.app.pages.audit.model.selected().and_then(|s| s.full);
     assert_eq!(full, Some(Pane::Sent));
     assert!(f.sees(iced::widget::Id::new(crate::views::audit::FULL_ID)));
     assert!(!f.sees(changed.clone()), "the blocks are under it");
     redraw(&mut f);
     assert!(
-        f.app.audit.full_wraps() > 0,
+        f.app.pages.audit.full_wraps() > 0,
         "the long line wraps at the page's width"
     );
     assert!(f.sees("device_id"), "the same rows");
@@ -116,7 +117,10 @@ fn flow_a_stored_request_shows_key_rows_full_screen_and_esc_returns() {
         "marked as embedded"
     );
     f.press(Message::Run(Action::CloseOverlay));
-    assert_eq!(f.app.audit.model.selected().and_then(|s| s.full), None);
+    assert_eq!(
+        f.app.pages.audit.model.selected().and_then(|s| s.full),
+        None
+    );
     assert!(!f.sees(iced::widget::Id::new(crate::views::audit::FULL_ID)));
     assert!(f.sees(changed));
 }

@@ -1,3 +1,4 @@
+mod actions;
 mod ask;
 mod bars;
 mod blame;
@@ -61,6 +62,7 @@ use crate::widgets::menu::{Key as MenuKey, Nav};
 
 pub use crate::pages::Page;
 pub use crate::tabs::{SplitAct, Tab, Tabs};
+pub use actions::RepoAction;
 pub use ask::{Answer, Ask, Closing};
 pub use bars::{Bar, BarAct, BarKind, Focus, parse_goto};
 pub use blame::{
@@ -140,87 +142,6 @@ pub use ci::{
     CiRow, chip_text, rows as ci_rows, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
 };
 use panels::Pending;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RepoAction {
-    Stage,
-    Unstage,
-    StageHunk,
-    UnstageHunk,
-    OpenHere,
-    CopyPath,
-    ToggleDiffMode,
-    ToggleCiJobs,
-    FoldAtCursor,
-    UnfoldAtCursor,
-    FoldAll,
-    UnfoldAll,
-    ToggleSoftWrap,
-    PreviewMarkdown,
-    SavePreview,
-    OpenDiffFile,
-    LintNow,
-    ToggleTerminal,
-    SendToTerminal,
-}
-
-impl RepoAction {
-    pub const ALL: [RepoAction; 19] = [
-        RepoAction::Stage,
-        RepoAction::Unstage,
-        RepoAction::StageHunk,
-        RepoAction::UnstageHunk,
-        RepoAction::OpenHere,
-        RepoAction::CopyPath,
-        RepoAction::ToggleDiffMode,
-        RepoAction::ToggleCiJobs,
-        RepoAction::FoldAtCursor,
-        RepoAction::UnfoldAtCursor,
-        RepoAction::FoldAll,
-        RepoAction::UnfoldAll,
-        RepoAction::ToggleSoftWrap,
-        RepoAction::PreviewMarkdown,
-        RepoAction::SavePreview,
-        RepoAction::OpenDiffFile,
-        RepoAction::LintNow,
-        RepoAction::ToggleTerminal,
-        RepoAction::SendToTerminal,
-    ];
-
-    pub fn fold_act(self) -> Option<FoldAct> {
-        Some(match self {
-            RepoAction::FoldAtCursor => FoldAct::Fold,
-            RepoAction::UnfoldAtCursor => FoldAct::Unfold,
-            RepoAction::FoldAll => FoldAct::FoldAll,
-            RepoAction::UnfoldAll => FoldAct::UnfoldAll,
-            _ => return None,
-        })
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            RepoAction::Stage => "Stage file",
-            RepoAction::Unstage => "Unstage file",
-            RepoAction::StageHunk => "Stage hunk",
-            RepoAction::UnstageHunk => "Unstage hunk",
-            RepoAction::OpenHere => "Open file at this line",
-            RepoAction::CopyPath => "Copy path",
-            RepoAction::ToggleDiffMode => "Toggle diff: mirror / stacked",
-            RepoAction::ToggleCiJobs => "Toggle CI jobs",
-            RepoAction::FoldAtCursor => "Fold at the cursor",
-            RepoAction::UnfoldAtCursor => "Unfold at the cursor",
-            RepoAction::FoldAll => "Fold all",
-            RepoAction::UnfoldAll => "Unfold all",
-            RepoAction::ToggleSoftWrap => "Toggle soft wrap",
-            RepoAction::PreviewMarkdown => "Toggle Markdown preview / source",
-            RepoAction::SavePreview => "Save the previewed file",
-            RepoAction::OpenDiffFile => "Open File",
-            RepoAction::LintNow => "Lint now",
-            RepoAction::ToggleTerminal => "Toggle terminal",
-            RepoAction::SendToTerminal => "Send to Terminal",
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WorkspaceTab {
@@ -883,84 +804,6 @@ impl RepoModel {
         self.dirty.get().map(|d| **d)
     }
 
-    fn file_target(&self, top: usize) -> Option<(String, u32)> {
-        match self.tabs.active() {
-            Some(Tab::File(rel)) => Some((rel.clone(), u32::try_from(top + 1).ok()?)),
-            _ => None,
-        }
-    }
-
-    fn edit_target(&self, top: usize) -> Option<(String, u32)> {
-        self.file_target(top).or_else(|| self.target(top))
-    }
-
-    pub fn available(&self, a: RepoAction, top: usize) -> bool {
-        if a == RepoAction::ToggleCiJobs {
-            return self.pipeline().is_some();
-        }
-        if a == RepoAction::PreviewMarkdown {
-            return self.focused_markdown().is_some();
-        }
-        if a == RepoAction::SavePreview {
-            return self.dirty_preview().is_some();
-        }
-        if a == RepoAction::LintNow {
-            return self.snapshot.is_some();
-        }
-        if a == RepoAction::ToggleTerminal {
-            return true;
-        }
-        let on_file = [RepoAction::ToggleSoftWrap, RepoAction::SendToTerminal];
-        if a.fold_act().is_some() || on_file.contains(&a) {
-            return self.focused_file().is_some();
-        }
-        if self.file_target(top).is_some() {
-            return a == RepoAction::CopyPath;
-        }
-        if !self.diff_shown() {
-            return false;
-        }
-        let allowed = self.allowed();
-        let idle = self.pending.is_none();
-        match a {
-            RepoAction::Stage => {
-                idle && matches!(self.selected_path(), Some((s, _)) if s != Section::Staged)
-                    && allowed.contains(&Op::Stage)
-            }
-            RepoAction::Unstage => {
-                idle && matches!(self.selected_path(), Some((Section::Staged, _)))
-                    && allowed.contains(&Op::Unstage)
-            }
-            RepoAction::StageHunk => self
-                .diff
-                .get()
-                .is_some_and(|d| self.hunk_allowed(d, HunkOp::Stage)),
-            RepoAction::UnstageHunk => self
-                .diff
-                .get()
-                .is_some_and(|d| self.hunk_allowed(d, HunkOp::Unstage)),
-            RepoAction::CopyPath => self.edit_target(top).is_some(),
-            RepoAction::OpenHere => {
-                matches!(self.selection, Some(DiffKey::Path { .. })) && self.target(top).is_some()
-            }
-            RepoAction::ToggleDiffMode => self.diff.get().is_some(),
-            RepoAction::OpenDiffFile => self
-                .selected_file(top)
-                .is_some_and(|f| self.open_file_refusal(f).is_none()),
-            RepoAction::ToggleCiJobs
-            | RepoAction::FoldAtCursor
-            | RepoAction::UnfoldAtCursor
-            | RepoAction::FoldAll
-            | RepoAction::UnfoldAll
-            | RepoAction::ToggleSoftWrap
-            | RepoAction::PreviewMarkdown
-            | RepoAction::SavePreview
-            | RepoAction::LintNow
-            | RepoAction::ToggleTerminal
-            | RepoAction::SendToTerminal => false,
-        }
-    }
-
     fn op(&self, req: OpRequest) -> Vec<Effect> {
         if self.pending.is_some() {
             return Vec::new();
@@ -968,86 +811,6 @@ impl RepoModel {
         match &self.snapshot {
             Some(s) => vec![Effect::Op(s.clone(), self.policy(), req)],
             None => Vec::new(),
-        }
-    }
-
-    fn action(&mut self, a: RepoAction, top: usize) -> Vec<Effect> {
-        if !self.available(a, top) {
-            return Vec::new();
-        }
-        match a {
-            RepoAction::Stage | RepoAction::Unstage => {
-                let Some((_, path)) = self.selected_path() else {
-                    return Vec::new();
-                };
-                let paths = vec![path.to_owned()];
-                self.file_op(if a == RepoAction::Stage {
-                    OpRequest::Stage { paths }
-                } else {
-                    OpRequest::Unstage { paths }
-                })
-            }
-            RepoAction::StageHunk | RepoAction::UnstageHunk => self
-                .current_hunk(top)
-                .map(|(f, h)| self.hunk(f, h))
-                .unwrap_or_default(),
-            RepoAction::CopyPath => self
-                .edit_target(top)
-                .map(|(p, _)| vec![Effect::Copy(p)])
-                .unwrap_or_default(),
-            RepoAction::OpenHere => match self.target(top) {
-                Some((rel, line)) if self.diff_live() => self.open_at(&rel, line),
-                Some(_) => {
-                    self.set_notice("the diff changed underneath: look again");
-                    Vec::new()
-                }
-                None => Vec::new(),
-            },
-            RepoAction::ToggleCiJobs => {
-                self.toggle_ci();
-                Vec::new()
-            }
-            RepoAction::PreviewMarkdown => match self.focused_markdown() {
-                Some((group, rel, false)) => self.preview_msg(PreviewMsg::Open {
-                    rel,
-                    group,
-                    split: false,
-                }),
-                Some((group, rel, true)) => self.preview_msg(PreviewMsg::Source {
-                    rel,
-                    group,
-                    split: false,
-                }),
-                None => Vec::new(),
-            },
-            RepoAction::SavePreview => self.save_preview(),
-            RepoAction::LintNow => self.lint_trigger(Trigger::Palette),
-            RepoAction::ToggleTerminal | RepoAction::SendToTerminal => Vec::new(),
-            RepoAction::FoldAtCursor
-            | RepoAction::UnfoldAtCursor
-            | RepoAction::FoldAll
-            | RepoAction::UnfoldAll
-            | RepoAction::ToggleSoftWrap => {
-                let Some((group, rel)) = self.focused_file() else {
-                    return Vec::new();
-                };
-                let input = match a.fold_act() {
-                    Some(act) => Input::Fold(act),
-                    None => Input::ToggleWrap,
-                };
-                let view = self.editors.view(group, &rel);
-                let input = EditorInput {
-                    input,
-                    rows: view.rows,
-                    cols: view.cols,
-                };
-                self.edit(group, &rel, input)
-            }
-            RepoAction::ToggleDiffMode => self.set_layout(self.mode().other(), top),
-            RepoAction::OpenDiffFile => match self.selected_file(top) {
-                Some(f) => self.open_card(f, top),
-                None => Vec::new(),
-            },
         }
     }
 
@@ -1952,78 +1715,6 @@ mod tests {
         assert_eq!(m.errors.len(), 1);
     }
 
-    fn act(m: &mut RepoModel, action: RepoAction) -> Vec<Effect> {
-        m.update(Msg::Action { action, top: 0 })
-    }
-
-    #[test]
-    fn msg_action_stage_and_unstage_follow_the_section() {
-        let mut m = loaded();
-        match act(&mut m, RepoAction::Stage).as_slice() {
-            [Effect::PanelOp(_, _, OpRequest::Stage { paths })] => {
-                assert_eq!(paths, &["letters.txt"]);
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(act(&mut m, RepoAction::Unstage).is_empty());
-        m.pending = None;
-        m.update(Msg::Select(staged_key()));
-        match act(&mut m, RepoAction::Unstage).as_slice() {
-            [Effect::PanelOp(_, _, OpRequest::Unstage { paths })] => {
-                assert_eq!(paths, &["src/a.rs"]);
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(act(&mut m, RepoAction::Stage).is_empty());
-    }
-
-    #[test]
-    fn msg_action_hunks() {
-        let mut m = loaded();
-        assert_eq!(m.hunk_label(), Some("Stage hunk"));
-        assert_eq!(kinds(&act(&mut m, RepoAction::StageHunk)), ["hunk"]);
-        assert!(act(&mut m, RepoAction::UnstageHunk).is_empty());
-        m.update(Msg::Select(staged_key()));
-        m.update(Msg::Diff(
-            1,
-            staged_key(),
-            Ok(doc(staged_key(), CACHED, HunkOp::Unstage)),
-        ));
-        assert_eq!(m.hunk_label(), Some("Unstage hunk"));
-        assert_eq!(kinds(&act(&mut m, RepoAction::UnstageHunk)), ["hunk"]);
-        assert!(act(&mut m, RepoAction::StageHunk).is_empty());
-    }
-
-    #[test]
-    fn msg_action_copy_uses_the_top_row() {
-        let mut m = loaded();
-        match act(&mut m, RepoAction::CopyPath).as_slice() {
-            [Effect::Copy(p)] => assert_eq!(p, "letters.txt"),
-            other => panic!("{other:?}"),
-        }
-        let mut empty = RepoModel::default();
-        assert!(act(&mut empty, RepoAction::CopyPath).is_empty());
-    }
-
-    #[test]
-    fn msg_action_toggles() {
-        use super::super::diff::Mode;
-        let mut m = loaded();
-        assert_eq!(m.mode(), Mode::Mirror, "mirror by default");
-        assert_eq!(kinds(&act(&mut m, RepoAction::ToggleDiffMode)), ["scroll"]);
-        assert_eq!(m.mode(), Mode::Stacked);
-        act(&mut m, RepoAction::ToggleDiffMode);
-        assert_eq!(m.mode(), Mode::Mirror);
-        let mut empty = RepoModel::default();
-        assert!(act(&mut empty, RepoAction::ToggleDiffMode).is_empty());
-    }
-
-    #[test]
-    fn every_action_has_a_distinct_title() {
-        let titles: HashSet<&str> = RepoAction::ALL.iter().map(|a| a.title()).collect();
-        assert_eq!(titles.len(), RepoAction::ALL.len());
-    }
-
     #[test]
     fn allowed_follows_the_policy_and_the_snapshot() {
         assert!(RepoModel::default().allowed().is_empty());
@@ -2279,36 +1970,6 @@ mod tests {
         assert_eq!(m.tabs.active(), Some(&Tab::Diff(staged_key())));
         assert_eq!(m.selection, Some(staged_key()), "the shown tab is selected");
         assert!(kinds(&fx).contains(&"diff"), "and its diff is read");
-    }
-
-    #[test]
-    fn file_actions_need_the_selection_on_screen() {
-        let mut m = loaded();
-        assert!(m.available(RepoAction::Stage, 0));
-        m.tabs.open(Tab::File("README.md".into()));
-        for a in [
-            RepoAction::Stage,
-            RepoAction::StageHunk,
-            RepoAction::ToggleDiffMode,
-        ] {
-            assert!(!m.available(a, 0), "{a:?}");
-            assert!(
-                m.update(Msg::Action { action: a, top: 0 }).is_empty(),
-                "{a:?}"
-            );
-        }
-        assert!(m.available(RepoAction::CopyPath, 4));
-        let fx = m.update(Msg::Action {
-            action: RepoAction::CopyPath,
-            top: 0,
-        });
-        assert!(matches!(&fx[..], [Effect::Copy(p)] if p == "README.md"));
-        assert!(m.update(Msg::Hunk(0, 0, 0)).is_empty());
-        m.update(Msg::FocusTab(Tab::Diff(unstaged_key())));
-        assert!(m.available(RepoAction::Stage, 0));
-        m.update(Msg::CloseTab(Tab::Diff(unstaged_key())));
-        assert_eq!(m.selection, None);
-        assert!(!m.available(RepoAction::Stage, 0));
     }
 
     #[test]

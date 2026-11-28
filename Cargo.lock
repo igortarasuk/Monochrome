@@ -3377,6 +3377,7 @@ dependencies = [
  "time",
  "tokio",
  "toml",
+ "tracing",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-dockerfile-updated",
@@ -3402,6 +3403,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "mono-core",
+ "mono-git",
  "nix 0.31.3",
  "notify",
  "regex",
@@ -3424,7 +3426,6 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "mono-agents",
  "mono-core",
  "mono-git",
  "nix 0.31.3",

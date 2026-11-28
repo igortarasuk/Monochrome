@@ -214,7 +214,7 @@ pub fn open_url(
     use crate::views::repo::editor::{OPENER, find_program, is_executable};
     let binary = find_program(OPENER, path_var, &is_executable)
         .ok_or(format!("`{OPENER}` not found on PATH"))?;
-    mono_git::run::spawn_detached(&binary, &[url.to_owned()])
+    mono_core::process::spawn_detached(&binary, &[url.to_owned()])
         .map_err(|e| format!("{}: {e}", binary.display()))
 }
 
@@ -308,7 +308,7 @@ mod tests {
         let git = Git::locate().unwrap();
         let dir = crate::testing::temp_repo();
         let root = dir.path().join("repo");
-        let run = |argv: &[&str]| git.run(&root, argv, Duration::from_secs(30)).unwrap();
+        let run = |argv: &[&str]| git.raw(&root, argv, Duration::from_secs(30)).unwrap();
         run(&["branch", "old"]);
         run(&["branch", "bound"]);
         attach_in(&store, repo, "bound", task).unwrap();

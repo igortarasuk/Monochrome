@@ -28,6 +28,8 @@ a minor release can contain breaking changes.
 - Cut and paste in the explorer takes open tabs and unsaved edits to the new path.
 - Shortcuts with modifiers no longer both type into the editor and run an app action.
 - A merge request or pipeline refresher that failed to start is retried.
+- Closing an agent tab drops everything the session view kept for it: a late start error no longer
+  brings back its composer, and a pasted image or branch check that arrives after the close is ignored.
 - A copied secret is wiped from the clipboard on quit.
 - App-internal secrets cannot be run or revealed by agents, and a run without a card executes the
   binary that was checked.

@@ -1,7 +1,10 @@
 use std::time::Duration;
 
 use super::super::agent::{AgentLink, Cmd, Out};
+use super::approval::ARM;
 use super::*;
+use mono_agents::harness::Permission;
+use std::time::Instant;
 
 const CAPTURE: &str =
     include_str!("../../../../../../tests/fixtures/claude/ask-user-question.jsonl");
