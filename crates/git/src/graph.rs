@@ -80,7 +80,7 @@ pub fn layout(commits: &[Commit]) -> Graph {
             })
             .collect();
 
-        let mut free_after: Vec<usize> = waiting.clone();
+        let mut free_after: Vec<usize> = waiting;
         let mut edges = Vec::with_capacity(c.parents.len());
         let mut claimed = false;
         for p in &c.parents {

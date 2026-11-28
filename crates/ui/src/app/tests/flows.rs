@@ -23,6 +23,7 @@ use super::*;
 
 const WINDOW: Size = Size::new(1920.0, 1080.0);
 
+const ASKS: usize = 20;
 const MAX_STEPS: usize = 4000;
 
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -239,6 +240,21 @@ impl Flow {
 
     pub(super) fn act(&mut self, m: impl Into<repo::Msg>) {
         self.press(Message::Project(self.id, m.into()));
+    }
+
+    pub(super) fn act_until_seen<M: Into<repo::Msg>>(
+        &mut self,
+        make: impl Fn(&Self) -> M,
+        shown: &'static str,
+    ) {
+        for _ in 0..ASKS {
+            let m = make(self);
+            self.act(m);
+            if self.sees(shown) {
+                return;
+            }
+        }
+        panic!("{shown}: a newer snapshot closed it every time");
     }
 
     fn poll_jobs(&mut self) -> bool {
