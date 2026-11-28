@@ -25,7 +25,6 @@ Product or protocol decisions. Nothing here is started without an answer.
 
 | Topic | Question |
 | --- | --- |
-| `RunOnly` secrets | A cardless run under a network-capable binary can send the value off the machine. Card for such binaries, per-secret binary allowlist, or document `RunOnly` as hidden from output only? |
 | Team import | A team row for a project the receiver never bound is accepted today (three tests assert it). Require a local binding? |
 | Sync pull | Pull by server sequence removes the remaining ordering gaps and the tenant stall, but changes the wire protocol. |
 | Exact `=` version pins | 22 pins block patch updates; keep only the ones with a known break? |
