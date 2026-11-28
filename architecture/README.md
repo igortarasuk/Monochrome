@@ -1,0 +1,111 @@
+# Architecture
+
+What the code base is today, what it should be, and the rules that keep it there. The companion
+files are [PROGRESS.md](PROGRESS.md) (what has been done), [TASKS.md](TASKS.md) (what is left) and
+[decisions/](decisions) (why).
+
+## Product
+
+Monochrome is a desktop app for driving AI coding agents over git repositories: a repository view
+(graph, diffs, explorer, editor, search), agent sessions with a secret broker and an audit proxy,
+project memory and skills served to agents over MCP, planning (board, calendar, Linear), and an
+optional self-hosted sync server.
+
+## Crates
+
+```
+mono-core    domain types, the SQLite store, settings, redaction, the editor engine
+   ^
+mono-git     the only place that runs git; parsing of its output; repository watching
+   ^
+mono-agents  agent harness (pty, stream parsing), rpc and MCP servers, broker, vault, policy,
+   ^         audit store, proxy, memory, forge and Linear clients
+mono-ui      the iced application: shell, pages, views, widgets
+   ^
+monochrome   the binary: boot, wiring, and the helper subcommands agents call back into
+
+mono-sync    sync client, daemon and server (library + binary)
+```
+
+Allowed dependency edges, lowest first: `core <- git <- agents <- ui <- monochrome`.
+
+Known debt, tracked in TASKS.md and frozen by the architecture tests so it cannot grow:
+
+- `mono-ui -> mono-sync`: the settings page calls the daemon, tenant and control modules directly,
+  so the GUI links the server's TLS and PKI stack.
+- `mono-sync -> mono-agents`: the daemon uses the audit store, shadow identity, memory clean-up,
+  delta backfill and the transcript path.
+
+## Processes
+
+| Process | Role |
+| --- | --- |
+| `monochrome` (GUI) | owns the rpc socket, the proxy, the broker and the audit writer |
+| `monochrome mcp` / `tool-exec` / `task` ... | helpers started by agents; talk to the GUI over the socket |
+| agent child (Claude Code) | runs in a pty; reaches the app only through the helpers and the proxy |
+| `mono-sync` daemon | one per profile; pushes and pulls rows, renews leases |
+| `mono-sync serve` | the self-hosted server |
+
+## Threads and messaging
+
+- iced main thread: `App::update` and `App::view`. Nothing blocking runs here.
+- UI pool (tokio, 2 workers): blocking jobs through `Pool::run`; results come back as messages.
+- rpc runtime (1 worker) and proxy runtime (2 workers), owned by the binary.
+- Dedicated threads: audit writer, vector indexer, retention, git pipe readers.
+- `mono_core::events::Bus`: bounded broadcast, capacity 1024; the UI resyncs on `Lagged`.
+- Generation numbers on repository snapshots; late results are dropped by generation.
+
+## State ownership
+
+| State | Owner | Notes |
+| --- | --- | --- |
+| `monochrome.db` | `mono_core::store::Store` | WAL; GUI, helpers and the sync daemon open it |
+| settings | `mono_core::settings::Settings` | rows in the core store |
+| secret values | `mono_agents::vault` | encrypted file; key in the OS keyring |
+| `audit.db` | `mono_agents::audit::AuditStore` | one writer thread, bounded queue |
+| sync server db, tenant logs | `mono_sync::store` | server side only |
+| sync queue | `mono_sync::queue::Queue` | one per profile |
+| session transcripts | written by the agent CLI, recorded by `harness::transcript` | JSONL per session |
+| repository snapshot | `mono_git::repo` | published on watcher events |
+| view state | each view's model in `mono-ui` | updated only through messages |
+
+## Standards
+
+These are enforced by the workspace lints, `clippy.toml`, `deny.toml` and the architecture tests in
+`tests/architecture` (crate `mono-architecture`, `tests/rules.rs`; rule tables and frozen debt are at
+the top of the file; run with `cargo nextest run -p mono-architecture`). A rule that is not checked
+by a machine is listed under "By review".
+
+Checked:
+
+- No `unsafe`, `unwrap`, `todo`, `dbg`, `println` outside tests: workspace lints (clippy). The
+  architecture tests add that every member inherits them (`[lints] workspace = true`; `mono-git` and
+  `monochrome` are frozen debt) and that production code does not `allow` them (one frozen
+  `allow(unsafe_code)`, the boot-time `set_var` in `login_path.rs`).
+- The environment is read once at boot and injected (`std::env::var` is disallowed): clippy
+  `disallowed_methods`.
+- Nothing blocks on the tokio runtime outside `main`: clippy `disallowed_methods` for
+  `Handle::block_on` and `Runtime::block_on`.
+- Crate dependency edges are limited to the list above plus the frozen debt: test
+  `crate_edges_are_the_allowed_ones`.
+- git runs only through `mono_git`: `deny.toml` bans `git2`; test `git_runs_only_through_mono_git`
+  (no `Command::new` of a git binary outside `crates/git`); test `raw_git_argv_stays_inside_mono_git`
+  (no `Git::run`, `run_any` or `run_stdin` with the caller's own argv outside `crates/git`, a textual
+  match with the existing callers frozen per file).
+- SQL lives only in the store modules that own a database: tests
+  `sql_calls_stay_in_the_stores_that_own_a_database` and
+  `the_sql_driver_stays_in_the_stores_that_own_a_database` (homes: `core/store`, `agents/audit`,
+  `mono-sync` store and queue; everything else frozen per file and count).
+- No production source file over 1500 lines (inline test modules not counted); larger files are
+  frozen at their size and may only shrink: test `source_files_stay_under_the_line_budget`.
+- The declared `rust-version` is built in CI (`msrv` job, version read from `Cargo.toml`; test
+  `the_msrv_job_reads_the_declared_rust_version`), and advisories are checked weekly (`advisories`
+  job on a schedule).
+
+By review:
+
+- One implementation per meaning. Before adding a helper, search for the existing one.
+- A module hides its complexity; pass-through layers are removed, not added.
+- When a standard replaces an older way, every caller moves and the old way is deleted in the same
+  batch.
+- Errors keep their type inside a crate and become text only where they are shown.
