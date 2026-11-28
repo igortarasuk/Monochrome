@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mono_core::domain::{RepoId, RepoMeta};
 use mono_core::memory::Kind;
@@ -9,6 +10,7 @@ use time::macros::datetime;
 use super::*;
 use crate::harness::Recorder;
 
+const LOCAL: Duration = Duration::from_secs(30);
 const T0: OffsetDateTime = datetime!(2026-11-01 09:00:00 UTC);
 const X_BLOB: &str = "587be6b4c3f93f93c489c0111bba5596147a26cb";
 
@@ -21,7 +23,7 @@ fn git() -> Git {
 
 fn repo_at(dir: &Path) -> Repo {
     git()
-        .run(dir, &["init", "-q", "-b", "main"], TIMEOUT)
+        .run(dir, &["init", "-q", "-b", "main"], LOCAL)
         .unwrap();
     Repo {
         id: RepoId::new(),

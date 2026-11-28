@@ -45,6 +45,20 @@ impl SessionRules {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum AddRuleError {
+    #[error("rule {0}: the id is used already")]
+    IdUsed(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<AddRuleError> for String {
+    fn from(e: AddRuleError) -> Self {
+        e.to_string()
+    }
+}
+
 pub struct Gatekeeper {
     archive: Option<Arc<AuditStore>>,
     proxy: Option<Arc<Hub>>,
@@ -135,28 +149,28 @@ impl Gatekeeper {
         Ok(live)
     }
 
-    pub fn add_session_rule(&self, session: &str, rule: Rule) -> Result<(), String> {
+    pub fn add_session_rule(&self, session: &str, rule: Rule) -> Result<(), AddRuleError> {
         if rule.scope != Scope::Session {
-            return Err(format!(
+            return Err(AddRuleError::Other(format!(
                 "rule {}: only session rules are added here",
                 rule.id
-            ));
+            )));
         }
-        mono_core::redact::check_one(&rule).map_err(mono_core::err::text)?;
+        mono_core::redact::check_one(&rule).map_err(|e| AddRuleError::Other(e.to_string()))?;
         let mut all = self
             .redaction
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let one = all
             .get_mut(session)
-            .ok_or_else(|| "the session has no registered rules".to_owned())?;
+            .ok_or_else(|| AddRuleError::Other("the session has no registered rules".to_owned()))?;
         if one.own.iter().chain(&one.settings).any(|r| r.id == rule.id) {
-            return Err(format!("rule {}: the id is used already", rule.id));
+            return Err(AddRuleError::IdUsed(rule.id));
         }
         let mut own = one.own.clone();
         own.insert(0, rule);
         let list: Vec<Rule> = own.iter().chain(&one.settings).cloned().collect();
-        one.recompile(&list)?;
+        one.recompile(&list).map_err(AddRuleError::Other)?;
         one.own = own;
         Ok(())
     }

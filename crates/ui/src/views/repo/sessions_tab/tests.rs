@@ -4,8 +4,8 @@ use mono_core::events::Bus;
 use mono_core::store::shares::RemoteSession;
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::drain;
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::fixtures::loaded;
 use crate::views::repo::remote::{self, Act};
 
@@ -46,7 +46,7 @@ fn view() -> (tempfile::TempDir, RepoView, tokio::runtime::Runtime) {
         "r".into(),
         root,
         Some(dir.path().join("monochrome.db")),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = loaded();

@@ -1,4 +1,7 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
+
+use std::path::Path;
 
 use common::*;
 use mono_git::read::{DirEntry, ReadError, ignore_rules, list_dir, repo_above};
@@ -174,7 +177,12 @@ fn a_huge_directory_is_checked_in_batches() {
     }
     let got = list_dir(&git, root, "many").unwrap();
     assert_eq!(got.len(), 1500);
-    assert!(got.iter().all(|e| e.ignored == e.name.ends_with(".log")));
+    assert!(got.iter().all(|e| {
+        e.ignored
+            == Path::new(&e.name)
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("log"))
+    }));
 }
 
 #[test]

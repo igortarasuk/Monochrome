@@ -89,7 +89,7 @@ impl Rig {
 
     fn page(&self, shut: bool) -> SecretsView {
         let mut v = SecretsView::new(
-            Pool(self.rt.handle().clone()),
+            Pool::new(self.rt.handle().clone()),
             Some(self.db.clone()),
             UtcOffset::UTC,
         );
@@ -249,7 +249,7 @@ fn an_empty_catalog_and_a_failed_read_say_so() {
     let mut v = r.page(false);
     open(&mut v);
     assert!(has(&v, "No secrets yet: add one with New secret"));
-    let mut broken = SecretsView::new(Pool(r.rt.handle().clone()), None, UtcOffset::UTC);
+    let mut broken = SecretsView::new(Pool::new(r.rt.handle().clone()), None, UtcOffset::UTC);
     open(&mut broken);
     assert!(has(&broken, "the settings are not open"));
 }

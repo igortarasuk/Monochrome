@@ -14,7 +14,7 @@ fn pool() -> (Pool, tokio::runtime::Runtime) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    (Pool(rt.handle().clone()), rt)
+    (Pool::new(rt.handle().clone()), rt)
 }
 
 fn row(id: i64, title: &str, body: &str) -> NoteRow {

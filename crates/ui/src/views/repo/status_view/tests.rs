@@ -5,8 +5,8 @@ use mono_core::events::Bus;
 use mono_git::state::{HeadState, Snapshot};
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{ph, simulator};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::fixtures::{at, loaded};
 use crate::views::repo::model::{self, RepoModel};
 
@@ -21,7 +21,7 @@ fn view_with(m: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = m;

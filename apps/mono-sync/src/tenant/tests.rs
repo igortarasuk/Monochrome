@@ -68,7 +68,7 @@ async fn enroll(r: &Running, code: &str, actor: &str) -> Result<Dev, ClientError
 
 fn status(e: TenantError) -> (u16, String) {
     match e {
-        TenantError::Client(ClientError::Refused { status, why }) => (status, why),
+        TenantError::Client(ClientError::Refused { status, why, .. }) => (status, why),
         other => panic!("not a refusal: {other}"),
     }
 }
@@ -106,7 +106,7 @@ async fn a_team_admin_invites_an_existing_user_who_joins_and_can_be_revoked() {
     assert_eq!((inv.user.as_str(), inv.tenant.as_str()), ("bob/work", TEAM));
     let stolen = enroll(&r, &inv.code, "actor-x").await;
     assert!(
-        matches!(&stolen, Err(ClientError::Refused { status: 403, why }) if why.contains("from that user's device")),
+        matches!(&stolen, Err(ClientError::Refused { status: 403, why, .. }) if why.contains("from that user's device")),
         "a team code never enrolls a new device as an existing user: {:?}",
         stolen.as_ref().err()
     );

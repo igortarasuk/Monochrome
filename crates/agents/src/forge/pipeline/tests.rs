@@ -236,21 +236,6 @@ fn scrub_leaves_other_errors_alone() {
     assert!(matches!(e, Error::MissingTool("gh")));
 }
 
-#[test]
-fn branch_tip_reads_the_local_branch_only() {
-    let dir = tempfile::tempdir().unwrap();
-    let git = super::loop_tests::test_git();
-    let run = |argv: &[&str]| git.run(dir.path(), argv, Duration::from_secs(20)).unwrap();
-    run(&["init", "-q", "-b", "main"]);
-    run(&["commit", "-q", "--allow-empty", "-m", "base"]);
-    let oid = String::from_utf8(run(&["rev-parse", "main"]).stdout).unwrap();
-    assert_eq!(
-        branch_tip(&git, dir.path(), "main").as_deref(),
-        Some(oid.trim())
-    );
-    assert_eq!(branch_tip(&git, dir.path(), "no-such-branch"), None);
-}
-
 const PUSH_LIST: &str = r#"[
     {"databaseId": 38873861244, "number": 8322, "workflowName": "Triage Scheduled Tasks", "event": "push"},
     {"databaseId": 41, "number": 70, "workflowName": "Nightly", "event": "schedule"},

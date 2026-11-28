@@ -6,12 +6,12 @@ use mono_core::diagnostics::{Diagnostic, DiagnosticsCache, Severity, Tool};
 use mono_core::domain::RepoId;
 use mono_core::events::Bus;
 
-use super::super::jobs::Pool;
 use super::super::jobs::lint_testing::{Replay, bin_dir, fixtures};
 use super::super::model::fixtures::loaded;
 use super::super::model::{LintEnd, ToolStatus, Trigger};
 use super::super::tests::pump;
 use super::*;
+use crate::pool::Pool;
 
 const L: Look = Look::DEFAULT;
 
@@ -24,7 +24,7 @@ fn view_with(m: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = m;
@@ -279,7 +279,7 @@ fn wired(
         "repo".into(),
         dir.join("repo"),
         Some(dir.join("m.db")),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     )
     .with_lint(cache.clone(), Arc::new(AtomicBool::new(false)))

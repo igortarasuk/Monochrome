@@ -469,11 +469,11 @@ mod tests {
     use mono_core::events::Bus;
     use mono_git::read::DirEntry;
 
-    use super::super::jobs::Pool;
     use super::super::model::fixtures::loaded;
     use super::super::model::{Counts, Effect, RepoModel};
     use super::*;
     use crate::icons::ui::Ui;
+    use crate::pool::Pool;
 
     fn id(dir: bool, mark: Option<Mark>, ignored: bool) -> ExplorerId {
         ExplorerId {
@@ -642,7 +642,7 @@ mod tests {
             "r".into(),
             "/r".into(),
             None,
-            Pool(rt.handle().clone()),
+            Pool::new(rt.handle().clone()),
             Bus::new(),
         );
         v.model = m;

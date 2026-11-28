@@ -147,17 +147,17 @@ fn app() -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: None,
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
+        pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
     let none = || std::ffi::OsString::from("/nonexistent/bin");
     app.rail = std::mem::replace(
         &mut app.rail,
-        ProjectsView::new(Pool(rt.handle().clone()), None),
+        ProjectsView::new(Pool::new(rt.handle().clone()), None),
     )
     .with_search_path(none());
     app.calendar = CalendarView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
         time::UtcOffset::UTC,
     )
@@ -200,7 +200,7 @@ fn with_projects(names: &[&str]) -> (App, tokio::runtime::Runtime, Vec<RepoId>) 
                 String::new(),
                 "/".into(),
                 None,
-                Pool(rt.handle().clone()),
+                Pool::new(rt.handle().clone()),
                 Bus::new(),
             ),
         );
@@ -881,7 +881,7 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
         paths: vec![],
         db: Some(dir.join("m.db")),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
+        pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
     let id = RepoId::new();
@@ -911,7 +911,7 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
 }
 
 #[test]
-fn bus_events_off_ui_jobs_and_the_subscription() {
+fn bus_events_pool_jobs_and_the_subscription() {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let bus = Bus::new();
     let handle = BusHandle(bus.clone());
@@ -930,9 +930,9 @@ fn bus_events_off_ui_jobs_and_the_subscription() {
         got,
         Some(Message::Bus(Event::RepoChanged { generation: 3, .. }))
     ));
-    let done = crate::testing::drain(Task::perform(off_ui(|| 40 + 2), |n| n));
-    assert_eq!(done, [Some(42)]);
     let (mut app, _rt) = app();
+    let done = crate::testing::drain(app.pool.task(|| 40 + 2, |n| n));
+    assert_eq!(done, [Some(42)]);
     let _ = app.subscription();
     app.hud.toggle();
     let _ = app.subscription();
@@ -1247,7 +1247,7 @@ fn app_on(db: &std::path::Path) -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: Some(db.to_owned()),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
+        pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
     let _ = app.update(Message::WidthLoaded(layout::read_width(db)));
@@ -2970,7 +2970,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
+            pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
         let (runners, rx) = counting();
@@ -3022,7 +3022,7 @@ mod forge {
             paths: vec![],
             db: Some(db.to_owned()),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
+            pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
         let (runners, rx) = counting();
@@ -3106,7 +3106,7 @@ mod forge {
             paths: vec![],
             db: Some(dir.path().to_owned()),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
+            pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
         let project = Project {
@@ -3150,7 +3150,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
+            pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
         let (runners, counts) = counting_with(b"[]");
@@ -3388,7 +3388,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
+            pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
         let fixture = include_bytes!("../../../../tests/fixtures/ci/glab_ci_get_branch.json");
@@ -3465,14 +3465,18 @@ fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
     use mono_core::store::{Store, settings};
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
-    let none = crate::testing::drain(refresh_period(db.clone()));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let pool = Pool::new(rt.handle().clone());
+    let none = crate::testing::drain(refresh_period(&pool, db.clone()));
     assert!(matches!(
         none[..],
         [Message::RefreshSecs(refresher::DEFAULT_SECS)]
     ));
     let store = Store::open(&db).unwrap();
     settings::set_text(store.conn(), "global", "forge.refresh_secs", "15").unwrap();
-    let got = crate::testing::drain(refresh_period(db));
+    let got = crate::testing::drain(refresh_period(&pool, db));
     assert!(matches!(got[..], [Message::RefreshSecs(15)]), "{got:?}");
 }
 
@@ -5007,7 +5011,7 @@ fn booting_over_a_database_reads_the_saved_layout_off_the_ui_thread() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
+        pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
     let wanted = [

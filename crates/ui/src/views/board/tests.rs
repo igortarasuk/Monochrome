@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use iced::keyboard::{self, key::Code, key::Physical};
+use mono_agents::linear::connect::NO_KEY;
 use mono_core::domain::{MergeRequest, MergeRequestState, Repo, Stage, Task, TaskId, Workstream};
 
 use super::model::{BoardDoc, build, layout, stage_word};
@@ -16,7 +17,7 @@ fn pool() -> (Pool, tokio::runtime::Runtime) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    (Pool(rt.handle().clone()), rt)
+    (Pool::new(rt.handle().clone()), rt)
 }
 
 fn task(title: &str, parent: Option<TaskId>) -> Task {
@@ -428,7 +429,7 @@ fn jobs_run_in_the_pool_and_come_back_as_messages() {
     let t = v.model.selected_doc().unwrap().task.clone();
     assert_eq!((t.purpose.as_str(), t.stage), ("why", Stage::Doing));
     let pulled = drain(v.apply(M::Action(BoardAction::Pull)));
-    assert!(matches!(&pulled[..], [Msg::Model(M::Pulled(Err(e)))] if e == jobs::NO_KEY));
+    assert!(matches!(&pulled[..], [Msg::Model(M::Pulled(Err(e)))] if e == NO_KEY));
     let mut linear = t;
     linear.source = TaskSource::Linear {
         identifier: "ENG-9".into(),
@@ -441,7 +442,7 @@ fn jobs_run_in_the_pool_and_come_back_as_messages() {
     }));
     assert!(pushed.iter().any(|m| matches!(
         m,
-        Msg::Model(M::StagePushed { identifier, result: Err(e), .. }) if identifier == "ENG-9" && e == jobs::NO_KEY
+        Msg::Model(M::StagePushed { identifier, result: Err(e), .. }) if identifier == "ENG-9" && e == NO_KEY
     )));
     let ws = drain(v.apply(M::Toggle(id)));
     assert!(matches!(&ws[..], [Msg::Model(M::Folded { .. })]));

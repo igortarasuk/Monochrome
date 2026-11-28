@@ -527,13 +527,6 @@ fn wanted(
     moving || due
 }
 
-fn branch_tip(git: &Git, path: &Path, branch: &str) -> Option<String> {
-    let reference = format!("refs/heads/{branch}");
-    let argv = ["rev-parse", "--verify", "--quiet", reference.as_str()];
-    let out = git.run(path, &argv, Duration::from_secs(10)).ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
-
 pub(crate) fn tip_key(branch: &str, oid: &str) -> String {
     format!("{branch} {oid}")
 }
@@ -559,7 +552,7 @@ fn run_repo(state: &mut State, ctx: &Ctx, id: RepoId, forced: bool) {
         ctx.cache.set(id, None, &ctx.cancel);
         return;
     };
-    let oid = branch_tip(&ctx.git, &target.path, &target.branch);
+    let oid = mono_git::sync::branch_tip(&ctx.git, &target.path, &target.branch);
     let key = oid.as_deref().map(|o| tip_key(&target.branch, o));
     let known = state.tips.get(&id).map(String::as_str);
     if !forced && !should_run(known, key.as_deref()) {

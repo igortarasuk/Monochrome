@@ -10,9 +10,9 @@ use mono_core::events::Bus;
 use mono_git::state::{HeadState, Snapshot};
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{ph, settings, simulator};
 use crate::views::repo::diff::{self as d, DiffKey, HunkOp};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::fixtures::{WORKTREE, loaded, snap};
 use crate::views::repo::model::{RepoModel, Tab};
 
@@ -104,7 +104,7 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = model;

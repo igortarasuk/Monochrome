@@ -20,9 +20,12 @@ use crate::domain::{Repo, RepoId};
 use crate::store::{self, Store, repos as repo_rows};
 
 pub use agents::{AgentSettings, Checkout, Chosen, GitIdentity, ProfileLine, parse_profile};
+#[cfg(test)]
+use audit::write_shrinking;
 pub use audit::{
-    AuditSettings, DEFAULT_UPSTREAM, Fault, SessionAudit, loopback, parse_rules, pin_to_project,
-    project_key, rules_for, stored_rules, stored_rules_marked, write_shrinking,
+    AuditSettings, DEFAULT_UPSTREAM, EditError, Fault, SessionAudit, edit_rules, edit_rules_marked,
+    loopback, parse_rules, pin_to_project, project_key, rules_for, stored_rules,
+    stored_rules_marked,
 };
 pub use env::{
     Branches, EnvKind, EnvLoad, EnvOp, EnvRow, EnvSettings, EnvValue, EnvVar, MASK_MIN, ScopeRows,
@@ -1027,13 +1030,7 @@ fn immediate<T>(
     f: impl FnOnce(&rusqlite::Connection) -> Result<T>,
 ) -> Result<T> {
     let store = settings.store();
-    let tx = rusqlite::Transaction::new_unchecked(
-        store.conn(),
-        rusqlite::TransactionBehavior::Immediate,
-    )?;
-    let out = f(&tx)?;
-    tx.commit()?;
-    Ok(out)
+    store::atomic(store.conn(), || f(store.conn()))
 }
 
 pub struct Settings {

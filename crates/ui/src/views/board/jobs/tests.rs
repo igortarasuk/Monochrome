@@ -1,10 +1,11 @@
 use std::io::Write as _;
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
+use mono_agents::linear::connect::NO_KEY;
 use mono_core::domain::{Repo, RepoMeta, Workstream, WorkstreamId};
-use mono_core::settings::{Scope, Setting};
+use mono_core::settings::{Scope, Setting, Settings};
 
 use super::*;
 use crate::testing::{isolated_git, put, read, temp_repo};
@@ -185,48 +186,13 @@ fn a_workstream_is_a_branch_from_the_default_branch_and_its_row() {
 }
 
 #[test]
-fn the_key_file_is_read_with_care() {
-    let d = tempfile::tempdir().unwrap();
-    assert_eq!(read_key(Path::new("")).unwrap_err(), NO_KEY);
-    assert!(
-        read_key(Path::new("key"))
-            .unwrap_err()
-            .contains("not an absolute path")
-    );
-    let missing = d.path().join("missing");
-    assert!(read_key(&missing).unwrap_err().contains("missing"));
-    let empty = d.path().join("empty");
-    put(&empty, "  \n");
-    assert!(read_key(&empty).unwrap_err().ends_with("empty"));
-    let big = d.path().join("big");
-    put(&big, "k".repeat(5000));
-    assert!(read_key(&big).unwrap_err().contains("larger than"));
-    let good = d.path().join("good");
-    put(&good, "lin_api_secret\n");
-    let key = read_key(&good).unwrap();
-    assert!(!format!("{key:?}").contains("lin_api_secret"));
-}
-
-#[test]
-fn the_endpoint_defaults_to_linear_and_the_key_file_to_none() {
+fn a_key_file_that_cannot_be_read_stops_the_pull() {
     let (_d, db) = db();
-    let cfg = linear_config(&Settings::open_at(&db).unwrap()).unwrap();
-    assert_eq!(cfg.endpoint, DEFAULT_ENDPOINT);
-    assert!(cfg.key_file.as_os_str().is_empty());
     set(&db, Setting::LinearEndpoint, "https://example.com/graphql");
     set(&db, Setting::LinearKeyFile, "/keys/linear");
-    let cfg = linear_config(&Settings::open_at(&db).unwrap()).unwrap();
-    assert_eq!(cfg.endpoint, "https://example.com/graphql");
-    assert_eq!(cfg.key_file, PathBuf::from("/keys/linear"));
     assert_eq!(
         pull(Some(&db)).unwrap_err(),
         "Linear key file /keys/linear: No such file or directory (os error 2)"
-    );
-    let store = Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "linear.endpoint", "5").unwrap();
-    assert!(
-        linear_config(&Settings::open_at(&db).unwrap()).is_err(),
-        "a corrupt row"
     );
 }
 

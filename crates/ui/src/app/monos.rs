@@ -1,7 +1,7 @@
 use iced::Task;
 use mono_core::domain::MonoId;
 
-use super::{App, Message, keyed, off_ui};
+use super::{App, Message, keyed};
 use crate::keymap::Action;
 use crate::pages::Page;
 use crate::views::monos::jobs;
@@ -38,14 +38,14 @@ impl App {
     pub(super) fn open_planner(&mut self) -> Task<Message> {
         let db = self.db.clone();
         let repo = self.rail.model.selected();
-        Task::perform(
-            off_ui(move || {
+        self.pool.task(
+            move || {
                 let s = db
                     .as_deref()
                     .and_then(|p| mono_core::settings::Settings::open_at(p).ok())
                     .ok_or("the settings are not open")?;
                 jobs::prepare_planner(&s, repo, time::OffsetDateTime::now_utc())
-            }),
+            },
             |r| Message::PlannerReady(r.unwrap_or_else(|| Err("the planner did not start".into()))),
         )
     }

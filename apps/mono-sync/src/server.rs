@@ -21,7 +21,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::pki::{self, Ca};
 use crate::proto::{
     self, Enroll, Enrolled, InviteAsk, JoinAsk, LeaseAsk, Leased, Pull, Pulled, Push, Pushed,
-    Refusal, RevokeAsk, TenantAsk, Whoami,
+    Reason, Refusal, RevokeAsk, TenantAsk, Whoami,
 };
 use crate::store::{Device, Directory, Lease, LeaseError, SqliteLogs, StoreError, TenantLog};
 
@@ -172,11 +172,18 @@ type Reply = Response<Full<Bytes>>;
 struct Refuse {
     status: StatusCode,
     why: String,
+    reason: Option<Reason>,
 }
 
 impl Refuse {
     fn reply(self) -> Reply {
-        json(self.status, &Refusal { error: self.why })
+        json(
+            self.status,
+            &Refusal {
+                error: self.why,
+                reason: self.reason,
+            },
+        )
     }
 }
 
@@ -195,12 +202,17 @@ fn refuse(status: StatusCode, why: &str) -> Refuse {
     Refuse {
         status,
         why: why.to_owned(),
+        reason: None,
     }
 }
 
 fn from_store(e: &StoreError) -> Refuse {
     match e {
         StoreError::Refused(why) => refuse(StatusCode::FORBIDDEN, why),
+        StoreError::Declined(reason) => Refuse {
+            reason: Some(*reason),
+            ..refuse(StatusCode::FORBIDDEN, reason.text())
+        },
         other => {
             tracing::warn!("sync store failed: {other}");
             refuse(StatusCode::INTERNAL_SERVER_ERROR, "the server store failed")

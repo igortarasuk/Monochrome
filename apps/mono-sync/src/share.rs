@@ -28,7 +28,6 @@ pub const VECTOR_MODEL: &str = "vector-model";
 pub const VECTOR: &str = "vector";
 pub const NO_TEAM: &str = "this project has no team";
 pub const NOTE_MINE: &str = "a note goes to your own devices only";
-const GIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
@@ -133,7 +132,7 @@ pub enum ShareError {
     #[error("store: {0}")]
     Store(#[from] mono_core::store::Error),
     #[error("queue: {0}")]
-    Queue(#[from] rusqlite::Error),
+    Queue(#[from] crate::queue::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }
@@ -269,28 +268,7 @@ fn committed(s: &Scope<'_>, repo: &Repo, session: SessionId) -> Vec<(String, Vec
         .unwrap_or_else(OffsetDateTime::now_utc)
         .format(fmt)
         .unwrap_or_default();
-    let argv = [
-        "log",
-        "--branches",
-        "--format=@%H",
-        "--name-only",
-        &format!("--since={since}"),
-        &format!("--until={until}"),
-    ];
-    let Ok(out) = s.git.run(&repo.path, &argv, GIT_WAIT) else {
-        return Vec::new();
-    };
-    let mut commits: Vec<(String, Vec<String>)> = Vec::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        if let Some(sha) = line.strip_prefix('@') {
-            commits.push((sha.to_owned(), Vec::new()));
-        } else if let Some(last) = commits.last_mut()
-            && !line.trim().is_empty()
-        {
-            last.1.push(line.trim().to_owned());
-        }
-    }
-    commits
+    mono_git::committed::between(s.git, &repo.path, &since, &until).unwrap_or_default()
 }
 
 fn team_of(s: &Scope<'_>, p: &Parts) -> Result<Result<String, &'static str>, ShareError> {
@@ -501,12 +479,7 @@ pub fn share(
 }
 
 pub fn team_profiles(store: &Store) -> Result<Vec<Option<String>>, ShareError> {
-    let mut stmt = store.conn().prepare(
-        "SELECT DISTINCT profile FROM memory WHERE audience = 'team' AND origin IS NULL \
-         UNION SELECT DISTINCT profile FROM skill WHERE audience = 'team' AND origin IS NULL",
-    )?;
-    let rows = stmt.query_map([], |r| r.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(teams::team_profiles(store.conn())?)
 }
 
 pub fn awaiting_team(
@@ -685,7 +658,7 @@ fn parse(body: &str) -> Option<Parsed<'_>> {
 }
 
 fn take_vector(
-    conn: &rusqlite::Connection,
+    store: &Store,
     p: &Parsed<'_>,
     (kind, item): (vectors::Kind, i64),
 ) -> Result<bool, ShareError> {
@@ -699,7 +672,7 @@ fn take_vector(
     else {
         return Ok(false);
     };
-    Ok(vectors::take(conn, kind, item, (tag, &v))?)
+    Ok(vectors::take(store.conn(), kind, item, (tag, &v))?)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -725,7 +698,7 @@ fn personal_tenant(tenant: &str) -> bool {
 }
 
 fn admitted(
-    conn: &rusqlite::Connection,
+    store: &Store,
     tenant: &str,
     (kind, project): (&str, &str),
     profile: Option<&str>,
@@ -736,7 +709,7 @@ fn admitted(
     if kind == "note" || project.is_empty() {
         return Ok(false);
     }
-    Ok(teams::team(conn, project, profile)?.is_none_or(|t| t == tenant))
+    Ok(teams::team(store.conn(), project, profile)?.is_none_or(|t| t == tenant))
 }
 
 pub fn import(
@@ -784,7 +757,7 @@ pub fn import(
             };
             let repo = repos.get(field("project")).copied();
             let conn = store.conn();
-            if !admitted(conn, &tenant, (field("kind"), field("project")), profile)? {
+            if !admitted(store, &tenant, (field("kind"), field("project")), profile)? {
                 done.skipped += 1;
                 continue;
             }
@@ -861,7 +834,7 @@ pub fn import(
                     let new = shares::import_record(conn, &inc, repo, &r)?;
                     if new && let Some(item) = vectors::record_item(conn, &r.id.actor, r.id.clock)?
                     {
-                        take_vector(conn, &p, (vectors::Kind::Record, item))?;
+                        take_vector(store, &p, (vectors::Kind::Record, item))?;
                     }
                     done.records += usize::from(new);
                     true
@@ -900,7 +873,7 @@ pub fn import(
                         && let Some(item) =
                             vectors::note_item(conn, &format!("share:{}", inc.share))?
                     {
-                        take_vector(conn, &p, (vectors::Kind::Note, item))?;
+                        take_vector(store, &p, (vectors::Kind::Note, item))?;
                     }
                     done.notes += usize::from(new);
                     true
@@ -913,6 +886,9 @@ pub fn import(
     }
     Ok(done)
 }
+
+pub use team::{Team, publish_team};
+mod team;
 
 #[cfg(test)]
 pub(crate) mod tests;

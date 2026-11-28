@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde_json::Value;
 
@@ -182,7 +183,57 @@ pub fn stored_rules_marked(settings: &Settings) -> Result<(Vec<Rule>, Vec<Fault>
     Ok((rules, marked))
 }
 
-pub fn write_shrinking(settings: &Settings, next: &[Rule]) -> Result<()> {
+static EDITING: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error(transparent)]
+    Settings(#[from] Error),
+    #[error("{0}")]
+    Refused(String),
+}
+
+fn write_rules(settings: &Settings, rules: &[Rule]) -> Result<()> {
+    let text = serde_json::to_string(rules)?;
+    let parsed = Setting::AuditRules.parse(&text).map_err(Error::Invalid)?;
+    settings.write(&Scope::Global, Setting::AuditRules, &parsed)
+}
+
+/// The only way to change the stored rule list: the read, the edit and the write happen under one
+/// lock, so two editors in a process cannot overwrite each other. A list with faults is refused.
+pub fn edit_rules<T>(
+    settings: &Settings,
+    edit: impl FnOnce(Vec<Rule>) -> std::result::Result<(Vec<Rule>, T), String>,
+) -> std::result::Result<T, EditError> {
+    let _one = EDITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (next, out) = edit(stored_rules(settings)?).map_err(EditError::Refused)?;
+    write_rules(settings, &next)?;
+    Ok(out)
+}
+
+/// Like [`edit_rules`], for a list that may hold marked faults: it then only accepts a change that
+/// shrinks the faults, see [`write_shrinking`].
+pub fn edit_rules_marked<T>(
+    settings: &Settings,
+    edit: impl FnOnce(&[Rule], &[Fault]) -> std::result::Result<(Vec<Rule>, T), String>,
+) -> std::result::Result<T, EditError> {
+    let _one = EDITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (all, marked) = stored_rules_marked(settings)?;
+    let (next, out) = edit(&all, &marked).map_err(EditError::Refused)?;
+    if marked.is_empty() {
+        validate(&next).map_err(|e| Error::Invalid(e.to_string()))?;
+        write_rules(settings, &next)?;
+    } else {
+        write_shrinking(settings, &next)?;
+    }
+    Ok(out)
+}
+
+pub(super) fn write_shrinking(settings: &Settings, next: &[Rule]) -> Result<()> {
     let global = Scope::Global.text();
     super::immediate(settings, |conn| {
         let rows = store::settings::list_key(conn, RULES.name)?;

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use iced::futures::{Stream, channel::oneshot, stream};
+use iced::futures::{Stream, stream};
 use iced::keyboard::{self, key::Named};
 use iced::widget::scrollable::Viewport;
 use iced::widget::{column, container, opaque, row, stack};
@@ -26,6 +26,7 @@ use crate::kit;
 use crate::layout::{self, Pane, Panes, Splitter};
 use crate::pages::{Page, PageEvents};
 use crate::palette::{self, Palette};
+use crate::pool::Pool;
 use crate::refresher::{self, Refresher};
 use crate::tabs::{SplitAct, Tab, Tabs};
 use crate::theme::{self, Look, color};
@@ -37,7 +38,7 @@ use crate::views::memory::{self, MemoryView};
 use crate::views::notes::{self, NotesView};
 use crate::views::projects::{self, ProjectsView};
 use crate::views::repo::model::{self as repo_model, Trigger, WorkspaceTab};
-use crate::views::repo::{self, RepoView, jobs::Pool};
+use crate::views::repo::{self, RepoView};
 use crate::views::search::{self, SearchView};
 use crate::views::secrets::{self, SecretsView};
 use crate::views::settings::SettingsView;
@@ -420,27 +421,11 @@ fn keyed(id: RepoId, task: Task<repo::Msg>) -> Task<Message> {
     task.map(move |m| Message::Project(id, m))
 }
 
-fn refresh_period(db: PathBuf) -> Task<Message> {
-    Task::perform(off_ui(move || refresher::read_secs(&db)), |secs| {
-        Message::RefreshSecs(secs.unwrap_or(refresher::DEFAULT_SECS))
-    })
-}
-
-fn off_ui<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-) -> impl Future<Output = Option<T>> {
-    let (tx, rx) = oneshot::channel();
-    #[cfg(test)]
-    let busy = crate::testing::busy();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
-    async move {
-        let r = rx.await.ok();
-        #[cfg(test)]
-        drop(busy);
-        r
-    }
+fn refresh_period(pool: &Pool, db: PathBuf) -> Task<Message> {
+    pool.task(
+        move || refresher::read_secs(&db),
+        |secs| Message::RefreshSecs(secs.unwrap_or(refresher::DEFAULT_SECS)),
+    )
 }
 
 fn backend_info() -> Task<Message> {
@@ -499,6 +484,11 @@ fn let_go_event(
     }
 }
 
+/// Blocking jobs that may run at once. Jobs wait on children and on notification replies for
+/// seconds, so the cap is far above any real load; past it, jobs queue and a superseded one is
+/// skipped (`Pool::task_in`) instead of starting.
+const BLOCKING_JOBS: usize = 32;
+
 const NO_PROJECT: &str = "No projects yet. Add a working directory with «+» next to Projects \
                           on the left, or run `monochrome <path>` in a terminal.";
 
@@ -534,21 +524,21 @@ impl App {
             let db2 = db.clone();
             let db3 = db.clone();
             let db4 = db.clone();
-            tasks.push(refresh_period(db.clone()));
-            tasks.push(Task::perform(
-                off_ui(move || layout::read_window_profile(&db4)),
+            tasks.push(refresh_period(&config.pool, db.clone()));
+            tasks.push(config.pool.task(
+                move || layout::read_window_profile(&db4),
                 |p| Message::WindowProfileLoaded(p.flatten()),
             ));
-            tasks.push(Task::perform(
-                off_ui(move || layout::read_rail_width(&db3)),
+            tasks.push(config.pool.task(
+                move || layout::read_rail_width(&db3),
                 |w| Message::RailWidthLoaded(w.flatten()),
             ));
-            tasks.push(Task::perform(
-                off_ui(move || layout::read_width(&db)),
+            tasks.push(config.pool.task(
+                move || layout::read_width(&db),
                 |w| Message::WidthLoaded(w.flatten()),
             ));
-            tasks.push(Task::perform(
-                off_ui(move || layout::read_show_ignored(&db2)),
+            tasks.push(config.pool.task(
+                move || layout::read_show_ignored(&db2),
                 |v| Message::IgnoredLoaded(v.flatten()),
             ));
         }
@@ -715,7 +705,7 @@ impl App {
     fn discard_late(&self, msg: repo::Msg) -> Task<Message> {
         match msg {
             repo::Msg::Started(Ok(repo::jobs::SessionRef(session))) => {
-                Task::perform(self.pool.run(move || drop(session)), |_| ()).discard()
+                self.pool.task(move || drop(session), |_| ()).discard()
             }
             _ => Task::none(),
         }
@@ -723,7 +713,7 @@ impl App {
 
     fn stop_project(&mut self, id: RepoId) -> Task<Message> {
         match self.projects.remove(&id).and_then(RepoView::into_session) {
-            Some(session) => Task::perform(self.pool.run(move || drop(session)), |_| ()).discard(),
+            Some(session) => self.pool.task(move || drop(session), |_| ()).discard(),
             None => Task::none(),
         }
     }
@@ -841,8 +831,8 @@ impl App {
                 let (seq, gate) = (self.width_seq, self.width_gate.clone());
                 Task::batch([
                     relayout,
-                    Task::perform(
-                        off_ui(move || layout::write_width(&db, width, seq, &gate)),
+                    self.pool.task(
+                        move || layout::write_width(&db, width, seq, &gate),
                         |r| Message::WidthSaved(r.unwrap_or(Err("width writer died".into()))),
                     ),
                 ])
@@ -862,8 +852,8 @@ impl App {
                 let (seq, gate) = (self.rail_width_seq, self.rail_width_gate.clone());
                 Task::batch([
                     relayout,
-                    Task::perform(
-                        off_ui(move || layout::write_rail_width(&db, width, seq, &gate)),
+                    self.pool.task(
+                        move || layout::write_rail_width(&db, width, seq, &gate),
                         |r| Message::RailWidthSaved(r.unwrap_or(Err("width writer died".into()))),
                     ),
                 ])
@@ -1019,8 +1009,8 @@ impl App {
         };
         self.window_profile_seq += 1;
         let (seq, gate) = (self.window_profile_seq, self.window_profile_gate.clone());
-        Task::perform(
-            off_ui(move || layout::write_window_profile(&db, &name, seq, &gate)),
+        self.pool.task(
+            move || layout::write_window_profile(&db, &name, seq, &gate),
             |r| Message::WindowProfileSaved(r.unwrap_or(Err("profile writer died".into()))),
         )
     }
@@ -2157,8 +2147,8 @@ impl App {
                         let (seq, gate) = (self.ignored_seq, self.ignored_gate.clone());
                         Task::batch([
                             apply,
-                            Task::perform(
-                                off_ui(move || layout::write_show_ignored(&db, show, seq, &gate)),
+                            self.pool.task(
+                                move || layout::write_show_ignored(&db, show, seq, &gate),
                                 |r| {
                                     Message::IgnoredSaved(
                                         r.unwrap_or(Err("show-ignored writer died".into())),
@@ -2278,7 +2268,7 @@ impl App {
                 }))
             }
             Message::Settings(views::settings::Msg::RefreshChanged) => match self.db.clone() {
-                Some(db) => refresh_period(db),
+                Some(db) => refresh_period(&self.pool, db),
                 None => Task::none(),
             },
             Message::Settings(views::settings::Msg::General(g)) => {
@@ -2318,7 +2308,7 @@ impl App {
                         if t.setting == mono_core::settings::Setting::Banners && v == "true"
                 );
                 let ask = if asks {
-                    alerts::ask_permission(true)
+                    alerts::ask_permission(&self.pool, true)
                 } else {
                     Task::none()
                 };
@@ -2389,7 +2379,7 @@ impl App {
             Message::Focus(on) => {
                 self.focused = on;
                 if on {
-                    alerts::ask_permission(false)
+                    alerts::ask_permission(&self.pool, false)
                 } else {
                     Task::none()
                 }
@@ -3129,16 +3119,17 @@ pub fn run(
     offset: time::UtcOffset,
     agents: crate::wiring::AgentWiring,
 ) -> anyhow::Result<()> {
+    let db = agents.db.clone();
     crate::wiring::install(agents);
     crate::wiring::install_bus(bus.clone());
     let paths: Vec<PathBuf> = paths
         .into_iter()
         .chain(std::env::var_os("MONOCHROME_REPO").map(PathBuf::from))
         .collect();
-    let db = repo::jobs::store_path();
     let glass = boot_glass(db.clone());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
+        .max_blocking_threads(BLOCKING_JOBS)
         .thread_name("mono-ui-pool")
         .enable_all()
         .build()?;
@@ -3146,7 +3137,7 @@ pub fn run(
         paths,
         db,
         bus,
-        pool: Pool(runtime.handle().clone()),
+        pool: Pool::new(runtime.handle().clone()),
         offset,
     }));
     iced::application(

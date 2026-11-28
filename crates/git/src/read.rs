@@ -1,9 +1,11 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::parse::ParseError;
 use crate::parse::branch::{self, Branch};
+use crate::parse::cat_file::{Entry, parse_batch_check};
 use crate::parse::diff::{FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
 use crate::parse::log::{Commit, parse_log};
 use crate::parse::numstat::{FileStat, parse_numstat};
@@ -249,7 +251,7 @@ pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
             old_start: 0,
             old_lines: 0,
             new_start: 1,
-            new_lines: lines.len() as u32,
+            new_lines: u32::try_from(lines.len()).unwrap_or(u32::MAX),
             section: String::new(),
             lines,
         });
@@ -598,6 +600,167 @@ pub fn current_branch(git: &Git, repo: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+pub fn branch_remote(git: &Git, repo: &Path, branch: &str) -> Option<String> {
+    let key = format!("branch.{branch}.remote");
+    let out = git.run(repo, &["config", "--get", &key], LOCAL).ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty() && name != ".").then_some(name)
+}
+
+pub fn remote_url(git: &Git, repo: &Path, remote: &str) -> std::result::Result<String, GitError> {
+    let out = git.run(repo, &["remote", "get-url", remote], LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+pub fn reflog(git: &Git, repo: &Path, rev: &str) -> std::result::Result<Vec<String>, GitError> {
+    let out = git.run(repo, &["reflog", "show", "--format=%H", rev], LOCAL)?;
+    Ok(non_empty_lines(&out.stdout))
+}
+
+pub fn root_commits(git: &Git, repo: &Path) -> std::result::Result<Vec<String>, GitError> {
+    let out = git.run(repo, &["rev-list", "--max-parents=0", "HEAD"], LOCAL)?;
+    Ok(non_empty_lines(&out.stdout))
+}
+
+fn non_empty_lines(bytes: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn head_tips(git: &Git, repo: &Path) -> std::result::Result<Vec<(String, String)>, GitError> {
+    let argv = [
+        "for-each-ref",
+        "--format=%(refname:short) %(objectname)",
+        "refs/heads",
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(name, oid)| (name.to_owned(), oid.to_owned()))
+        .collect())
+}
+
+const HASH_LIMIT: usize = 8 << 20;
+
+pub fn hash_files(
+    git: &Git,
+    repo: &Path,
+    rel: &[&str],
+) -> std::result::Result<Vec<String>, GitError> {
+    hash_files_within(git, repo, rel, LOCAL, HASH_LIMIT)
+}
+
+fn hash_files_within(
+    git: &Git,
+    repo: &Path,
+    rel: &[&str],
+    timeout: Duration,
+    limit: usize,
+) -> std::result::Result<Vec<String>, GitError> {
+    let input = rel.iter().fold(String::new(), |mut s, p| {
+        s.push_str(&repo.join(p).to_string_lossy());
+        s.push('\n');
+        s
+    });
+    let argv = ["hash-object", "--stdin-paths"];
+    let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
+    if !out.status.success() {
+        return Err(out.failure(&argv));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
+pub fn blobs_at_head(
+    git: &Git,
+    repo: &Path,
+    paths: &[&str],
+) -> std::result::Result<Vec<Entry>, GitError> {
+    blobs_at_head_within(git, repo, paths, LOCAL, HASH_LIMIT)
+}
+
+fn blobs_at_head_within(
+    git: &Git,
+    repo: &Path,
+    paths: &[&str],
+    timeout: Duration,
+    limit: usize,
+) -> std::result::Result<Vec<Entry>, GitError> {
+    let sendable: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| !p.contains(['\n', '\r']))
+        .collect();
+    if sendable.is_empty() {
+        return Ok(vec![Entry::Missing; paths.len()]);
+    }
+    let mut input = String::new();
+    for p in &sendable {
+        input.push_str("HEAD:");
+        input.push_str(p);
+        input.push('\n');
+    }
+    let argv = ["cat-file", "--batch-check"];
+    let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
+    if !out.status.success() {
+        return Err(out.failure(&argv));
+    }
+    let mut parsed = parse_batch_check(&String::from_utf8_lossy(&out.stdout)).into_iter();
+    Ok(paths
+        .iter()
+        .map(|p| {
+            if p.contains(['\n', '\r']) {
+                Entry::Missing
+            } else {
+                parsed.next().unwrap_or(Entry::Missing)
+            }
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StagedText {
+    pub stat: String,
+    pub patch: String,
+}
+
+pub fn staged_text(git: &Git, repo: &Path) -> StagedText {
+    StagedText {
+        stat: text_or_empty(git, repo, &["diff", "--cached", "--stat", "--", "."]),
+        patch: text_or_empty(git, repo, &["diff", "--cached", "--no-ext-diff", "--", "."]),
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RangeText {
+    pub subjects: String,
+    pub stat: String,
+    pub patch: String,
+}
+
+pub fn range_text(git: &Git, repo: &Path, base_ref: &str) -> RangeText {
+    let span = format!("{base_ref}...HEAD");
+    let since = format!("{base_ref}..HEAD");
+    RangeText {
+        subjects: text_or_empty(git, repo, &["log", "--format=%s", &since]),
+        stat: text_or_empty(git, repo, &["diff", "--stat", &span]),
+        patch: text_or_empty(git, repo, &["diff", "--no-ext-diff", &span]),
+    }
+}
+
+fn text_or_empty(git: &Git, repo: &Path, argv: &[&str]) -> String {
+    git.run(repo, argv, LOCAL)
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
 pub fn info_exclude(git: &Git, repo: &Path) -> Result<PathBuf> {
     let out = git.run(repo, &["rev-parse", "--git-path", "info/exclude"], LOCAL)?;
     let text = String::from_utf8(out.stdout).map_err(|e| ParseError::Invalid {
@@ -889,6 +1052,47 @@ pub(crate) fn parse_ignored(stdout: &[u8]) -> std::collections::HashSet<String> 
 
 #[cfg(test)]
 mod tests {
+    fn script(dir: &Path, body: &str) -> Git {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-git");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Git::new(path)
+    }
+
+    const CAP: usize = 1 << 20;
+    const WAIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn a_hung_git_times_out_and_a_chatty_one_hits_the_cap() {
+        let d = tempfile::tempdir().unwrap();
+        let hung = script(d.path(), "exec /bin/sleep 30");
+        let e = blobs_at_head_within(&hung, d.path(), &["a"], Duration::from_millis(200), CAP);
+        assert!(matches!(e, Err(GitError::Timeout { .. })));
+        let chatty = script(d.path(), "head -c 100000 /dev/zero");
+        let e = blobs_at_head_within(&chatty, d.path(), &["a"], WAIT, 1000);
+        assert!(matches!(e, Err(GitError::OutputLimit { .. })));
+        let failing = script(d.path(), "echo fatal >&2; exit 3");
+        let e = blobs_at_head_within(&failing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Failed { code: Some(3), .. })));
+        let missing = Git::new("/nonexistent/git".into());
+        let e = blobs_at_head_within(&missing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Io { .. })));
+        let e = hash_files_within(&failing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Failed { code: Some(3), .. })));
+    }
+
+    #[test]
+    fn input_and_output_beyond_the_pipe_buffer_do_not_deadlock() {
+        let d = tempfile::tempdir().unwrap();
+        let echo = script(d.path(), "cat >/dev/null; yes 'abc blob 1' | head -n 4000");
+        let names: Vec<String> = (0..4000)
+            .map(|i| format!("dir/missing-file-{i}.md"))
+            .collect();
+        let paths: Vec<&str> = names.iter().map(String::as_str).collect();
+        let got = blobs_at_head_within(&echo, d.path(), &paths, WAIT, CAP).unwrap();
+        assert_eq!(got.len(), 4000);
+    }
 
     #[test]
     fn remote_names_come_one_per_line() {
@@ -1009,7 +1213,7 @@ mod tests {
         let raw = crate::parse::fixture("show-numstat.txt");
         assert!(parse_commit_detail(&raw[..60]).is_err());
         let at = raw.windows(4).position(|w| w == b" R08").unwrap();
-        let mut bad = raw.clone();
+        let mut bad = raw;
         bad[at + 1] = b'X';
         assert!(matches!(
             parse_commit_detail(&bad),

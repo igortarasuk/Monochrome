@@ -121,14 +121,10 @@ pub(crate) fn next_wait(
         .min()
 }
 
-pub(crate) fn tip_key(for_each_ref: &str, branches: &[String]) -> String {
-    for_each_ref
-        .lines()
-        .filter(|l| {
-            l.split(' ')
-                .next()
-                .is_some_and(|b| branches.iter().any(|x| x == b))
-        })
+pub(crate) fn tip_key(tips: &[(String, String)], branches: &[String]) -> String {
+    tips.iter()
+        .filter(|(name, _)| branches.contains(name))
+        .map(|(name, oid)| format!("{name} {oid}"))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -180,13 +176,8 @@ impl Worker {
 fn branch_tips(git: &Git, row: &Repo, store: &Store) -> Option<String> {
     let rows = workstreams::for_repo(store.conn(), row.id).ok()?;
     let branches: Vec<String> = rows.into_iter().map(|w| w.branch).collect();
-    let argv = [
-        "for-each-ref",
-        "--format=%(refname:short) %(objectname)",
-        "refs/heads",
-    ];
-    let out = git.run(&row.path, &argv, Duration::from_secs(10)).ok()?;
-    Some(tip_key(&String::from_utf8_lossy(&out.stdout), &branches))
+    let tips = mono_git::read::head_tips(git, &row.path).ok()?;
+    Some(tip_key(&tips, &branches))
 }
 
 fn report_health(worker: &mut Worker, row: &Repo, problems: &[String]) {

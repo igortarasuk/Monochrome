@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use super::*;
 use crate::harness::fake::FakeHarness;
@@ -47,7 +48,7 @@ impl Rig {
 
     fn at(&self, dir: &Path, argv: &[&str]) {
         self.git
-            .run(dir, argv, LOCAL)
+            .run(dir, argv, Duration::from_secs(30))
             .unwrap_or_else(|e| panic!("{e}"));
     }
 

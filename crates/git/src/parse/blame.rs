@@ -99,10 +99,10 @@ fn key_line(raw: &[u8], f: &mut Fields) {
         "author" => f.author = Some(value.to_owned()),
         "author-mail" => {
             let v = value.strip_prefix('<').unwrap_or(value);
-            f.mail = v.strip_suffix('>').unwrap_or(v).to_owned();
+            v.strip_suffix('>').unwrap_or(v).clone_into(&mut f.mail);
         }
         "author-time" => f.time = value.parse().ok(),
-        "summary" => f.summary = value.to_owned(),
+        "summary" => value.clone_into(&mut f.summary),
         "previous" => f.previous = value.split(' ').next().map(str::to_owned),
         _ => {}
     }

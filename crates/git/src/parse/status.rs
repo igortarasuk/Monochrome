@@ -204,6 +204,7 @@ mod tests {
 
     #[test]
     fn fixture_round_trips() {
+        use ChangeKind::*;
         let s = parse_status_v2(&fixture("status-v2.txt")).unwrap();
         assert_eq!(
             s.branch,
@@ -216,7 +217,6 @@ mod tests {
                 upstream_gone: false
             }
         );
-        use ChangeKind::*;
         assert_eq!(
             s.staged,
             [

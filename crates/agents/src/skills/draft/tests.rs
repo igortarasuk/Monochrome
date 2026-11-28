@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mono_core::domain::{MergeRequest, MergeRequestState, Task, TaskId, TaskSource};
 use mono_core::store::skill_review;
@@ -7,40 +8,6 @@ use time::macros::datetime;
 use super::*;
 use crate::harness::Recorder;
 use crate::skills::tests::{Fixture, commit_all, fixture};
-
-fn captured(name: &str) -> String {
-    let p = format!(
-        "{}/../../tests/fixtures/git/skills/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    fs::read_to_string(p).unwrap()
-}
-
-#[test]
-fn parses_the_captured_log_of_a_merged_branch() {
-    let got = parse_log(&captured("log-subjects-name-only.txt"));
-    let subjects: Vec<&str> = got.iter().map(|c| c.subject.as_str()).collect();
-    assert_eq!(
-        subjects,
-        [
-            "Add the deploy script",
-            "Wire deploy into CI",
-            "Drop the notes"
-        ]
-    );
-    assert_eq!(got[0].files, ["deploy/run.sh"]);
-    assert_eq!(got[1].files, ["ci.yml", "my notes.md"]);
-    assert!(parse_log("").is_empty());
-}
-
-#[test]
-fn parses_the_captured_merge_parents() {
-    let got = parse_parents(&captured("rev-list-merges-parents.txt"));
-    assert_eq!(got.len(), 1);
-    assert_eq!(got[0].len(), 3, "merge, first parent, branch tip");
-    assert!(got[0].iter().all(|id| id.len() == 40));
-    assert!(parse_parents("\n \n").is_empty());
-}
 
 #[test]
 fn slugs_are_plain_lower_case_names() {
@@ -56,7 +23,7 @@ fn sources(messages: Vec<String>) -> Sources {
         title: "Deploy\nwith token=hunter2hunter2".into(),
         repo: "acme".into(),
         branch: "ENG-1-deploy".into(),
-        commits: vec![Commit {
+        commits: vec![WorkCommit {
             subject: "Add the deploy script".into(),
             files: vec!["deploy/run.sh".into()],
         }],

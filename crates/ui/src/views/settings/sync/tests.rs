@@ -89,7 +89,7 @@ fn view_of(snap: Snap) -> SyncView {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let mut v = SyncView::new(Pool(rt.handle().clone()));
+    let mut v = SyncView::new(Pool::new(rt.handle().clone()));
     std::mem::forget(rt);
     v.profile = Some("Work".into());
     v.snap = Some(Ok(Arc::new(snap)));
@@ -338,7 +338,7 @@ fn an_unlock_with_no_sync_client_running_comes_back_as_its_reason_and_the_field_
         .enable_all()
         .build()
         .unwrap();
-    let mut v = SyncView::new(Pool(rt.handle().clone()));
+    let mut v = SyncView::new(Pool::new(rt.handle().clone()));
     v.db = Some(dir.path().join("monochrome.db"));
     v.snap = Some(Ok(Arc::new(enrolled("locked: x", Ok(Keys::default())))));
     let _ = v.update(Msg::Phrase(Masked::new("pw")));
@@ -403,7 +403,7 @@ fn importer() -> (tempfile::TempDir, SyncView, tokio::runtime::Runtime) {
         .enable_all()
         .build()
         .unwrap();
-    let mut v = SyncView::new(Pool(rt.handle().clone()));
+    let mut v = SyncView::new(Pool::new(rt.handle().clone()));
     v.db = Some(dir.path().join("monochrome.db"));
     v.snap = Some(Ok(Arc::new(Snap::default())));
     (dir, v, rt)
@@ -542,4 +542,28 @@ fn the_server_url_is_typed_in_the_mono_field() {
         matches!(sent.as_slice(), [Msg::Server(t)] if t == "h"),
         "{sent:?}"
     );
+}
+
+#[test]
+fn a_join_code_for_another_profile_names_this_window_by_its_reason_not_its_text() {
+    let refused = |why: &str, reason| {
+        anyhow::Error::from(ClientError::Refused {
+            status: 403,
+            why: why.into(),
+            reason,
+        })
+    };
+    let other = refused("worded differently", Some(Reason::OtherProfile));
+    assert_eq!(
+        join_failure(other, "work"),
+        "the server refused (403): worded differently; this window is work"
+    );
+    let text_only = refused(Reason::OtherProfile.text(), None);
+    assert_eq!(
+        join_failure(text_only, "work"),
+        "the server refused (403): the join code is for another profile",
+        "the typed reason decides; the old text alone is recognised at the client edge"
+    );
+    let spent = refused("the join code was used already", None);
+    assert!(!join_failure(spent, "work").contains("this window"));
 }

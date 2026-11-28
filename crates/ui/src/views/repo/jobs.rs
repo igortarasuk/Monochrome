@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,49 +50,6 @@ use super::model::{self, Binding, BranchDoc, CardCtx, ErrorCard, OpEnd, Section,
 
 pub const LOG_LIMIT: usize = 5_000;
 
-#[derive(Clone)]
-pub struct Pool(pub tokio::runtime::Handle);
-
-impl Pool {
-    pub fn run<T: Send + 'static>(
-        &self,
-        f: impl FnOnce() -> T + Send + 'static,
-    ) -> impl Future<Output = Option<T>> + Send + 'static {
-        #[cfg(test)]
-        let busy = crate::testing::busy();
-        let job = self.0.spawn_blocking(f);
-        async move {
-            let r = job.await.ok();
-            #[cfg(test)]
-            drop(busy);
-            r
-        }
-    }
-}
-
-impl Pool {
-    pub fn sleep(&self, d: std::time::Duration) -> impl Future<Output = ()> + Send + 'static {
-        let timer = self.0.spawn(async move { tokio::time::sleep(d).await });
-        async move {
-            let _ = timer.await;
-        }
-    }
-
-    pub fn task<T: Send + 'static, M: Send + 'static>(
-        &self,
-        f: impl FnOnce() -> T + Send + 'static,
-        done: impl FnOnce(Option<T>) -> M + Send + 'static,
-    ) -> iced::Task<M> {
-        iced::Task::perform(self.run(f), done)
-    }
-}
-
-impl fmt::Debug for Pool {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Pool")
-    }
-}
-
 pub struct Session {
     pub git: Git,
     pub root: PathBuf,
@@ -127,60 +83,14 @@ impl fmt::Debug for SessionRef {
     }
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-pub fn store_path() -> Option<PathBuf> {
-    store_path_in(
-        std::env::var_os("MONOCHROME_DB"),
-        std::env::var_os("XDG_DATA_HOME"),
-        std::env::var_os("HOME"),
-    )
-}
-
-fn store_path_in(
-    db: Option<OsString>,
-    xdg: Option<OsString>,
-    home: Option<OsString>,
-) -> Option<PathBuf> {
-    if let Some(db) = db.filter(|p| !p.is_empty()) {
-        return Some(PathBuf::from(db));
-    }
-    let base = xdg
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("monochrome").join("monochrome.db"))
-}
-
 pub(crate) fn open_store_at(path: &Path) -> Option<Store> {
     match Store::open(path) {
-        Ok(s) => {
-            check_drift(path, &s);
-            Some(s)
-        }
+        Ok(s) => Some(s),
         Err(e) => {
             tracing::info!(path = %path.display(), "no task store: {e:#}");
             None
         }
     }
-}
-
-fn check_drift(path: &Path, s: &Store) -> Option<Vec<String>> {
-    static CHECKED: OnceLock<Mutex<std::collections::HashSet<PathBuf>>> = OnceLock::new();
-    let seen = CHECKED.get_or_init(Mutex::default);
-    let first = seen
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(path.to_owned());
-    if !first {
-        return None;
-    }
-    let said = s
-        .drift()
-        .unwrap_or_else(|e| vec![format!("not compared: {e:#}")]);
-    for line in &said {
-        tracing::warn!(path = %path.display(), "store schema drift: {line}");
-    }
-    Some(said)
 }
 
 pub(crate) fn git_from(settings: Option<&Settings>) -> Result<Git, ErrorCard> {
@@ -317,17 +227,15 @@ impl Session {
         cwd: &Path,
         snapshot: &Snapshot,
         policy: &Policy,
-        req: OpRequest,
+        req: &OpRequest,
     ) -> ops::Result<ops::OpOutcome> {
-        let kept = (self.audit.get().is_some() && sources::runs_git(&req)).then(|| req.clone());
-        let pushing = matches!(req, OpRequest::Push { .. });
         let out = ops::apply(&self.signed_git(), cwd, snapshot, policy, req);
-        if pushing {
+        if matches!(req, OpRequest::Push { .. }) {
             self.learn_from_push(snapshot, policy, &out);
         }
-        if let Some(req) = kept {
+        if self.audit.get().is_some() && sources::runs_git(req) {
             let repo = self.handle.id().0.to_string();
-            self.archive(sources::engineer_op(Some(&repo), cwd, &req, &out));
+            self.archive(sources::engineer_op(Some(&repo), cwd, req, &out));
         }
         out
     }
@@ -743,7 +651,7 @@ pub fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::
 
 pub fn read_layout(db: &Path, repo: RepoId) -> Option<Splits<Tab>> {
     let store = Store::open(db).ok()?;
-    mono_core::layout::splits::load(store.conn(), &Scope::Repo(repo).text())
+    mono_core::layout::splits::load(&store, &Scope::Repo(repo).text())
 }
 
 pub fn write_layout(
@@ -762,7 +670,7 @@ pub fn write_layout(
     *newest = seq;
     let write = || -> anyhow::Result<()> {
         let store = Store::open(db)?;
-        mono_core::layout::splits::save(store.conn(), &Scope::Repo(repo).text(), splits)
+        mono_core::layout::splits::save(&store, &Scope::Repo(repo).text(), splits)
     };
     write().map_err(|e| format!("{e:#}"))
 }
@@ -966,6 +874,7 @@ pub fn branches(s: &Session, snapshot: &Snapshot) -> Result<BranchDoc, ErrorCard
     })
 }
 
+#[allow(clippy::needless_pass_by_value, reason = "a job owns its request")]
 pub fn op(
     s: &Session,
     snapshot: &Snapshot,
@@ -973,7 +882,7 @@ pub fn op(
     req: OpRequest,
 ) -> Result<(), ErrorCard> {
     let title = format!("{:?} failed", req.op());
-    s.apply_audited(&s.root, snapshot, policy, req)
+    s.apply_audited(&s.root, snapshot, policy, &req)
         .map(|_| ())
         .map_err(|e| ErrorCard::op(&title, &e))
 }
@@ -982,6 +891,7 @@ pub fn panel_op(s: &Session, snapshot: &Snapshot, policy: &Policy, req: OpReques
     panel_op_in(s, &s.checkout(), snapshot, policy, req)
 }
 
+#[allow(clippy::needless_pass_by_value, reason = "a job owns its request")]
 pub fn panel_op_in(
     s: &Session,
     at: &Checkout,
@@ -993,7 +903,7 @@ pub fn panel_op_in(
     let end = model::op_end(
         &title,
         &snapshot.head,
-        s.apply_audited(&at.root, snapshot, policy, req),
+        s.apply_audited(&at.root, snapshot, policy, &req),
     );
     refreshed_in(s, &at.handle, &title, end).0
 }
@@ -1058,37 +968,6 @@ mod tests {
 
     use super::*;
     use mono_core::domain::RepoId;
-
-    #[test]
-    fn a_stores_drift_is_checked_once_per_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("mono.db");
-        let s = open_store_at(&path).expect("a fresh store");
-        assert_eq!(check_drift(&path, &s), None, "checked at its open");
-        s.conn().execute_batch("CREATE TABLE stray (x)").unwrap();
-        drop(s);
-        let other = dir.path().join("other.db");
-        std::fs::copy(&path, &other).unwrap();
-        let o = Store::open(&other).unwrap();
-        let said = check_drift(&other, &o).unwrap();
-        assert_eq!(said, ["stray: not in the migrations"]);
-        assert_eq!(check_drift(&other, &o), None, "once");
-    }
-
-    #[test]
-    fn a_pool_sleep_resolves_when_polled_outside_tokio() {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap();
-        let wait = Pool(rt.handle().clone()).sleep(std::time::Duration::from_millis(5));
-        let done = std::thread::spawn(move || iced::futures::executor::block_on(wait));
-        assert!(
-            done.join().is_ok(),
-            "the wait resolved without a reactor here"
-        );
-    }
 
     fn settings() -> Settings {
         Settings::new(Store::open_in_memory().unwrap())
@@ -1534,22 +1413,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
-    fn store_paths_and_opening() {
-        let p = store_path_in(None, Some("/x".into()), Some("/h".into())).unwrap();
-        assert_eq!(p, Path::new("/x/monochrome/monochrome.db"));
-        let p = store_path_in(None, Some("relative".into()), Some("/h".into())).unwrap();
-        assert_eq!(p, Path::new("/h/.local/share/monochrome/monochrome.db"));
-        assert!(store_path_in(None, None, None).is_none());
-        let p = store_path_in(Some("/tmp/own.db".into()), Some("/x".into()), None).unwrap();
-        assert_eq!(p, Path::new("/tmp/own.db"), "MONOCHROME_DB wins");
-        let p = store_path_in(Some("".into()), Some("/x".into()), None).unwrap();
-        assert_eq!(
-            p,
-            Path::new("/x/monochrome/monochrome.db"),
-            "empty is unset"
-        );
-        assert!(store_path().is_some() || std::env::var_os("HOME").is_none());
+    fn a_store_opens_only_where_it_can_be_created() {
         let d = tempfile::tempdir().unwrap();
         assert!(open_store_at(&d.path().join("t.db")).is_some());
         assert!(open_store_at(&d.path().join("missing/dir/t.db")).is_none());
@@ -1596,18 +1460,7 @@ mod tests {
     }
 
     #[test]
-    fn pool_runs_jobs_off_the_caller() {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .build()
-            .unwrap();
-        let pool = Pool(rt.handle().clone());
-        assert_eq!(format!("{pool:?}"), "Pool");
-        let job = pool.run(|| 41 + 1);
-        let (tx, rx) = std::sync::mpsc::channel();
-        rt.spawn(async move { tx.send(job.await).unwrap() });
-        let got = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        assert_eq!(got, Some(42));
+    fn the_clock_reads_unix_seconds() {
         assert!(now_unix() > 1_700_000_000);
     }
 

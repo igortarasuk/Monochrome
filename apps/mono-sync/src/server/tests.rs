@@ -61,7 +61,7 @@ fn rows(actor: &str, clocks: std::ops::RangeInclusive<u64>) -> Vec<Row> {
 
 fn refused(e: Result<impl std::fmt::Debug, ClientError>) -> (u16, String) {
     match e {
-        Err(ClientError::Refused { status, why }) => (status, why),
+        Err(ClientError::Refused { status, why, .. }) => (status, why),
         other => panic!("not a refusal: {other:?}"),
     }
 }
@@ -192,6 +192,7 @@ async fn call_enroll(
     Err(ClientError::Refused {
         status,
         why: why.error,
+        reason: why.reason,
     })
 }
 

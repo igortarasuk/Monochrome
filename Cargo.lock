@@ -3401,8 +3401,8 @@ name = "mono-git"
 version = "0.1.0"
 dependencies = [
  "criterion",
- "libc",
  "mono-core",
+ "nix 0.31.3",
  "notify",
  "regex",
  "serde",

@@ -47,12 +47,10 @@ impl OpRequest {
     pub fn op(&self) -> Op {
         match self {
             Self::Commit { .. } => Op::Commit,
-            Self::Stage { .. } => Op::Stage,
-            Self::Unstage { .. } => Op::Unstage,
+            Self::Stage { .. } | Self::StagePatch { .. } => Op::Stage,
+            Self::Unstage { .. } | Self::UnstagePatch { .. } => Op::Unstage,
             Self::Discard { .. } | Self::DiscardAll { .. } => Op::Discard,
             Self::Amend { .. } => Op::Amend,
-            Self::StagePatch { .. } => Op::Stage,
-            Self::UnstagePatch { .. } => Op::Unstage,
             Self::DeleteMergedBranch { .. } => Op::DeleteBranch,
             Self::Push { .. } => Op::Push,
             Self::Pull { .. } => Op::Pull,
@@ -142,7 +140,7 @@ pub fn apply(
     repo: &Path,
     snapshot: &Snapshot,
     policy: &Policy,
-    req: OpRequest,
+    req: &OpRequest,
 ) -> Result<OpOutcome> {
     let op = req.op();
     let live = head_state(git, repo)?;
@@ -160,7 +158,7 @@ pub fn apply(
         git.run(repo, argv, t)?;
         Ok(OpOutcome::Done)
     };
-    match &req {
+    match req {
         OpRequest::Commit { message } => commit(git, repo, message, false),
         OpRequest::Amend { message } => {
             if !policy.on_default(&snapshot.head)
@@ -316,7 +314,42 @@ fn commit(git: &Git, repo: &Path, message: &str, amend: bool) -> Result<OpOutcom
     Ok(OpOutcome::Done)
 }
 
-pub(crate) fn delete_branch(
+pub fn fetch(
+    git: &Git,
+    repo: &Path,
+    remote: &str,
+    timeout: Duration,
+) -> std::result::Result<(), GitError> {
+    git.run(repo, &["fetch", "--quiet", "--no-tags", remote], timeout)
+        .map(drop)
+}
+
+/// Creates `name` and switches to it: from `from` without tracking it, or from HEAD.
+pub fn switch_new(
+    git: &Git,
+    repo: &Path,
+    name: &str,
+    from: Option<&str>,
+) -> std::result::Result<(), GitError> {
+    let mut argv = vec!["switch"];
+    if from.is_some() {
+        argv.push("--no-track");
+    }
+    argv.extend(["-c", name]);
+    argv.extend(from);
+    git.run(repo, &argv, LOCAL).map(drop)
+}
+
+pub fn force_branch(
+    git: &Git,
+    repo: &Path,
+    name: &str,
+    to: &str,
+) -> std::result::Result<(), GitError> {
+    git.run(repo, &["branch", "-f", name, to], LOCAL).map(drop)
+}
+
+pub fn delete_branch(
     git: &Git,
     repo: &Path,
     name: &str,
@@ -619,7 +652,7 @@ fn apply_patch(git: &Git, repo: &Path, patch: &[u8], reverse: bool) -> Result<Op
         f.write_all(b"\n")?;
     }
     f.flush()?;
-    let path = f.path().to_str().ok_or_else(|| Error::Invalid {
+    let file = f.path().to_str().ok_or_else(|| Error::Invalid {
         what: "patch file",
         reason: "temp path is not UTF-8".into(),
     })?;
@@ -627,7 +660,7 @@ fn apply_patch(git: &Git, repo: &Path, patch: &[u8], reverse: bool) -> Result<Op
     if reverse {
         argv.push("--reverse");
     }
-    argv.extend(["--", path]);
+    argv.extend(["--", file]);
     git.run(repo, &argv, LOCAL)?;
     Ok(OpOutcome::Done)
 }

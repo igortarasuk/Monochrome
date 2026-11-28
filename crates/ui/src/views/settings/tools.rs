@@ -9,8 +9,8 @@ use mono_core::settings::Settings;
 
 use super::sync::note;
 use crate::kit;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
 
 pub(crate) const REFRESH: &str = "Check again";
 pub(crate) const CHECKING: &str = "checking…";

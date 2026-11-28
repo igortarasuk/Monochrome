@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::Path;
@@ -37,8 +38,12 @@ impl Env {
     fn snap(&self, d: &Path) -> Snapshot {
         snapshot(&self.git, d, 1).unwrap()
     }
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "callers build the request inline"
+    )]
     fn do_(&self, d: &Path, policy: &Policy, req: OpRequest) -> Result<OpOutcome, Error> {
-        apply(&self.git, d, &self.snap(d), policy, req)
+        apply(&self.git, d, &self.snap(d), policy, &req)
     }
     fn ok(&self, d: &Path, req: OpRequest) {
         assert_eq!(self.do_(d, &free(), req).unwrap(), OpOutcome::Done);
@@ -70,7 +75,7 @@ fn default_main(direct: bool) -> Policy {
 
 fn stage(p: &[&str]) -> OpRequest {
     OpRequest::Stage {
-        paths: p.iter().map(|s| s.to_string()).collect(),
+        paths: p.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -81,6 +86,10 @@ fn not_allowed(r: Result<OpOutcome, Error>, want: Op) {
     }
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "callers build the request inline"
+)]
 fn invalid(r: Result<OpOutcome, Error>) {
     assert!(matches!(r, Err(Error::Invalid { .. })), "{r:?}");
 }
@@ -496,7 +505,7 @@ fn rebase_conflict_resolve_continue() {
     let s = e.snap(&d);
     assert!(matches!(s.head, HeadState::Rebasing { .. }));
     not_allowed(
-        apply(&e.git, &d, &s, &free(), OpRequest::RebaseContinue),
+        apply(&e.git, &d, &s, &free(), &OpRequest::RebaseContinue),
         Op::RebaseContinue,
     );
     not_allowed(
@@ -505,18 +514,18 @@ fn rebase_conflict_resolve_continue() {
             &d,
             &s,
             &free(),
-            OpRequest::Commit {
+            &OpRequest::Commit {
                 message: "m".into(),
             },
         ),
         Op::Commit,
     );
     not_allowed(
-        apply(&e.git, &d, &s, &free(), OpRequest::MergeAbort),
+        apply(&e.git, &d, &s, &free(), &OpRequest::MergeAbort),
         Op::MergeAbort,
     );
     assert_eq!(
-        apply(&e.git, &d, &s, &free(), OpRequest::ResolveConflicts).unwrap(),
+        apply(&e.git, &d, &s, &free(), &OpRequest::ResolveConflicts).unwrap(),
         OpOutcome::Conflicted(vec![Conflict {
             path: "a".into(),
             kind: ConflictKind::BothModified
@@ -567,11 +576,11 @@ fn merge_continue_needs_resolution_and_opens_no_editor() {
     let s = e.snap(&d);
     assert!(matches!(s.head, HeadState::Merging { .. }));
     not_allowed(
-        apply(&e.git, &d, &s, &free(), OpRequest::MergeContinue),
+        apply(&e.git, &d, &s, &free(), &OpRequest::MergeContinue),
         Op::MergeContinue,
     );
     assert_eq!(
-        apply(&e.git, &d, &s, &free(), OpRequest::ResolveConflicts).unwrap(),
+        apply(&e.git, &d, &s, &free(), &OpRequest::ResolveConflicts).unwrap(),
         OpOutcome::Conflicted(vec![Conflict {
             path: "a".into(),
             kind: ConflictKind::BothModified
@@ -585,7 +594,7 @@ fn merge_continue_needs_resolution_and_opens_no_editor() {
         .with_env("GIT_EDITOR", "false")
         .with_env("EDITOR", "false");
     let s = snapshot(&git, &d, 2).unwrap();
-    apply(&git, &d, &s, &free(), OpRequest::MergeContinue).unwrap();
+    apply(&git, &d, &s, &free(), &OpRequest::MergeContinue).unwrap();
     assert!(matches!(e.snap(&d).head, HeadState::OnBranch { .. }));
     assert_eq!(e.out(&d, &["show", "HEAD:a"]), "both");
 }
@@ -688,7 +697,7 @@ fn stale_snapshot_is_refused() {
         &d,
         &before,
         &free(),
-        OpRequest::SwitchBranch {
+        &OpRequest::SwitchBranch {
             name: "main".into(),
         },
     );
@@ -697,7 +706,7 @@ fn stale_snapshot_is_refused() {
             head: HeadState::OnBranch { name },
             ..
         }) => {
-            assert_eq!(name, "other")
+            assert_eq!(name, "other");
         }
         other => panic!("{other:?}"),
     }
@@ -749,6 +758,10 @@ fn diverged(e: &Env, d: &Path) -> String {
     pick
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "callers build the request inline"
+)]
 fn assert_aborts(e: &Env, d: &Path, state: HeadState, head: &str, req: OpRequest) {
     let before = e.snap(d);
     assert_eq!(before.head, state);
@@ -981,7 +994,7 @@ fn a_merge_started_on_a_detached_head_merges_into_head() {
 
 fn discard(p: &[&str]) -> OpRequest {
     OpRequest::Discard {
-        paths: p.iter().map(|s| s.to_string()).collect(),
+        paths: p.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -1045,7 +1058,7 @@ fn discard_refuses_staged_clean_conflicted_and_changed_paths() {
     assert!(d.join("x").exists());
     let before = e.snap(&d);
     e.ok(&d, stage(&["x"]));
-    let r = apply(&e.git, &d, &before, &free(), discard(&["x"]));
+    let r = apply(&e.git, &d, &before, &free(), &discard(&["x"]));
     assert!(reason(r).contains("changed since it was read"));
     assert!(d.join("x").exists());
     invalid(e.do_(&d, &free(), discard(&[])));
@@ -1167,7 +1180,7 @@ fn discard_refuses_a_file_written_after_it_was_read() {
     std::fs::write(d.join("a"), "changed\n").unwrap();
     let before = e.snap(&d);
     std::fs::write(d.join("a"), "changed, and an agent kept writing\n").unwrap();
-    let r = apply(&e.git, &d, &before, &free(), discard(&["a"]));
+    let r = apply(&e.git, &d, &before, &free(), &discard(&["a"]));
     assert!(reason(r).contains("changed since it was read"));
     assert_eq!(
         std::fs::read_to_string(d.join("a")).unwrap(),
@@ -1248,7 +1261,7 @@ fn discard_all_leaves_a_nested_repository_and_a_submodule_and_names_them() {
     std::fs::write(d.join("loose.txt"), "new\n").unwrap();
     let paths = ["a", "loose.txt", "nested/", "vendor"];
     let all = OpRequest::DiscardAll {
-        paths: paths.iter().map(|s| s.to_string()).collect(),
+        paths: paths.iter().map(ToString::to_string).collect(),
     };
     let done = e.do_(&d, &free(), all).unwrap();
     assert_eq!(

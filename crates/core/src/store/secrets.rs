@@ -280,6 +280,21 @@ pub fn plain_clear(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.execute("DELETE FROM secret_value WHERE name = ?1", params![name])? > 0)
 }
 
+/// Runs `f` in one transaction with freed pages overwritten, so cleared plain values do not stay
+/// in the file.
+pub fn atomic_secure_delete<T, E: From<Error>>(
+    conn: &Connection,
+    f: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    conn.execute_batch("PRAGMA secure_delete = ON")
+        .map_err(|e| E::from(Error::from(e)))?;
+    super::atomic(conn, f)
+}
+
+pub fn truncate_wal(conn: &Connection) -> Result<()> {
+    Ok(conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultActor {

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -71,11 +72,11 @@ fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
-fn warned(text: &str) -> Option<Notice> {
-    Some(Notice {
+fn warned(text: &str) -> Notice {
+    Notice {
         text: text.into(),
         muted: false,
-    })
+    }
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn a_base_checked_out_after_the_list_was_read_is_not_moved() {
     let r = refresh(&b.git, &b.work, "main", &stale, None);
     assert_eq!(r.from, "refs/remotes/origin/main");
     let why = "main is behind origin/main, not moved; branched from origin/main";
-    assert_eq!(r.notice, warned(why));
+    assert_eq!(r.notice, Some(warned(why)));
     assert_eq!(b.tip("main"), "init", "git refused the move");
 }
 
@@ -99,7 +100,7 @@ fn a_main_checkout_that_left_the_base_or_cannot_be_read_is_not_merged() {
     let r = refresh(&b.git, &b.work, "main", &listed, None);
     let why = "main is behind origin/main and the main checkout left main; \
                branched from origin/main";
-    assert_eq!(r.notice, warned(why));
+    assert_eq!(r.notice, Some(warned(why)));
     g(&b.git, &b.work, &["switch", "-q", "main"]);
     let bin = tempfile::tempdir().unwrap();
     let fake = bin.path().join("git");
@@ -125,7 +126,7 @@ fn a_busy_main_checkout_is_not_merged() {
                branched from origin/main";
     assert_eq!(
         (r.from.as_str(), r.notice),
-        ("refs/remotes/origin/main", warned(why))
+        ("refs/remotes/origin/main", Some(warned(why)))
     );
     assert_eq!(b.tip("main"), "init");
 }

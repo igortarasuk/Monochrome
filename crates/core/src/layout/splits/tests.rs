@@ -247,9 +247,9 @@ fn a_layout_round_trips_through_the_settings_and_a_bad_one_is_dropped() {
     s.open("src/main.rs".into());
     s.split(Axis::Row);
     s.open("README.md".into());
-    save(conn, "repo-1", &s).unwrap();
-    assert_eq!(load::<String>(conn, "repo-1"), Some(s.clone()));
-    assert_eq!(load::<String>(conn, "repo-2"), None, "per project");
+    save(&store, "repo-1", &s).unwrap();
+    assert_eq!(load::<String>(&store, "repo-1"), Some(s.clone()));
+    assert_eq!(load::<String>(&store, "repo-2"), None, "per project");
     let bad = [
         "not json",
         r#"{"root":{"Leaf":{"id":0,"tabs":[],"active":0}},"focus":5,"next_id":1}"#,
@@ -264,14 +264,14 @@ fn a_layout_round_trips_through_the_settings_and_a_bad_one_is_dropped() {
         r#"{"root":{"Leaf":{"id":0,"tabs":["a","b"],"active":7}},"focus":0,"next_id":1}"#,
     )
     .unwrap();
-    let clamped = load::<String>(conn, "repo-4").unwrap();
+    let clamped = load::<String>(&store, "repo-4").unwrap();
     assert_eq!(
         clamped.focused().active_tab().map(String::as_str),
         Some("b")
     );
     for text in bad {
         crate::store::settings::set_text(conn, "repo-3", KEY, text).unwrap();
-        assert_eq!(load::<String>(conn, "repo-3"), None, "{text}");
+        assert_eq!(load::<String>(&store, "repo-3"), None, "{text}");
     }
 }
 

@@ -8,8 +8,9 @@ use time::OffsetDateTime;
 
 use crate::ops::check_rev;
 use crate::parse::branch::parse_origin_head;
+use crate::read::branch_remote;
 use crate::run::{Git, GitError, LOCAL};
-use crate::sync::is_ancestor;
+use crate::sync::{exists, is_ancestor};
 use crate::worktree::Worktree;
 
 const FETCH: Duration = Duration::from_secs(20);
@@ -157,10 +158,19 @@ pub fn remote_for(git: &Git, project: &Path, base: &str) -> Option<String> {
     remote_of(&r, base)
 }
 
+/// The ref to compare `base` against: its remote-tracking branch when `remote` has one, else the
+/// local branch.
+pub fn compare_ref(git: &Git, project: &Path, remote: Option<&str>, base: &str) -> String {
+    match remote {
+        Some(r) if exists(git, project, &format!("refs/remotes/{r}/{base}")) => {
+            format!("{r}/{base}")
+        }
+        _ => base.to_owned(),
+    }
+}
+
 fn remote_of(r: &Run<'_>, base: &str) -> Option<String> {
-    let key = format!("branch.{base}.remote");
-    if let Some(name) = r.read(&["config", "--get", &key])
-        && name != "."
+    if let Some(name) = branch_remote(r.git, r.project, base)
         && check_rev(&name).is_ok()
     {
         return Some(name);
@@ -201,12 +211,12 @@ fn first_line(e: &GitError) -> String {
     redact_text(line.trim())
 }
 
-fn muted(text: String) -> Option<Notice> {
-    Some(Notice { text, muted: true })
+fn muted(text: String) -> Notice {
+    Notice { text, muted: true }
 }
 
-fn warn(text: String) -> Option<Notice> {
-    Some(Notice { text, muted: false })
+fn warn(text: String) -> Notice {
+    Notice { text, muted: false }
 }
 
 pub fn refresh_with(
@@ -224,7 +234,7 @@ pub fn refresh_with(
         steps: Vec::new(),
     };
     if check_rev(base).is_err() || base.contains("@{") {
-        return r.done(base, warn(format!("{base:?} is not a branch name")));
+        return r.done(base, Some(warn(format!("{base:?} is not a branch name"))));
     }
     let local = |why: String| format!("{why}; branched from local {base}");
     let Some(remote) = remote_of(&r, base) else {
@@ -233,7 +243,7 @@ pub fn refresh_with(
         }
         return r.done(
             base,
-            muted(local(format!("no remote to refresh {base} from"))),
+            Some(muted(local(format!("no remote to refresh {base} from")))),
         );
     };
     let skip = memo
@@ -270,7 +280,7 @@ fn unfetched(
     base: &str,
     remote: &str,
     why: &str,
-    tone: fn(String) -> Option<Notice>,
+    tone: fn(String) -> Notice,
 ) -> Refresh {
     let has = |name: &str| {
         let rev = format!("{name}^{{commit}}");
@@ -280,9 +290,12 @@ fn unfetched(
     let tracking = format!("refs/remotes/{remote}/{base}");
     if !has(&format!("refs/heads/{base}")) && has(&tracking) {
         let text = format!("{why}; branched from {remote}/{base}");
-        return r.done(&tracking, tone(text));
+        return r.done(&tracking, Some(tone(text)));
     }
-    r.done(base, tone(format!("{why}; branched from local {base}")))
+    r.done(
+        base,
+        Some(tone(format!("{why}; branched from local {base}"))),
+    )
 }
 
 fn from_tracking(
@@ -301,7 +314,7 @@ fn from_tracking(
     let Some(theirs) = theirs else {
         return r.done(
             base,
-            warn(local(format!("{short} is not a remote-tracking ref"))),
+            Some(warn(local(format!("{short} is not a remote-tracking ref")))),
         );
     };
     let head = format!("refs/heads/{base}");
@@ -317,15 +330,15 @@ fn from_tracking(
         (Some(true), _) => {}
         (_, Some(true)) => {
             let why = format!("{base} has commits {short} lacks");
-            return r.done(base, muted(local(why)));
+            return r.done(base, Some(muted(local(why))));
         }
         (Some(false), Some(false)) => {
             let why = format!("{base} has diverged from {short}");
-            return r.done(&tracking, muted(remote_ref(why)));
+            return r.done(&tracking, Some(muted(remote_ref(why))));
         }
         _ => {
             let why = format!("{base} could not be compared with {short}");
-            return r.done(&tracking, warn(remote_ref(why)));
+            return r.done(&tracking, Some(warn(remote_ref(why))));
         }
     }
     let behind = format!("{base} is behind {short}");
@@ -335,22 +348,28 @@ fn from_tracking(
             let argv = ["fetch", "--no-tags", ".", &spec];
             match r.step(&argv, LOCAL, "fast-forwarded") {
                 Ok(_) => r.done(base, None),
-                Err(_) => r.done(&tracking, warn(remote_ref(format!("{behind}, not moved")))),
+                Err(_) => r.done(
+                    &tracking,
+                    Some(warn(remote_ref(format!("{behind}, not moved")))),
+                ),
             }
         }
         Out::Main => match main_refusal(&r, base, main_busy) {
-            Some(why) => r.done(&tracking, warn(remote_ref(format!("{behind} and {why}")))),
+            Some(why) => r.done(
+                &tracking,
+                Some(warn(remote_ref(format!("{behind} and {why}")))),
+            ),
             None => match r.step(&["merge", "--ff-only", &theirs], LOCAL, "fast-forwarded") {
                 Ok(_) => r.done(base, None),
                 Err(_) => r.done(
                     &tracking,
-                    warn(remote_ref(format!("{behind}, merge refused"))),
+                    Some(warn(remote_ref(format!("{behind}, merge refused")))),
                 ),
             },
         },
         Out::Elsewhere(at) => {
             let why = format!("{behind}, checked out in {}", at.display());
-            r.done(&tracking, muted(remote_ref(why)))
+            r.done(&tracking, Some(muted(remote_ref(why))))
         }
     }
 }

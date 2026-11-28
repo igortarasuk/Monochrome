@@ -11,7 +11,6 @@ use mono_git::state::{HeadState, Op, Snapshot};
 use super::{Forge, RunnerFor, detect, github, gitlab, mr_for_branch};
 
 const CREATE: Duration = Duration::from_secs(120);
-const LOCAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CreateMrError {
@@ -96,10 +95,6 @@ pub(crate) fn check_name(what: &'static str, name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn parse_count(out: &[u8]) -> Option<u32> {
-    String::from_utf8_lossy(out).trim().parse().ok()
-}
-
 pub(crate) fn refusal(snapshot: &Snapshot, policy: &Policy) -> Option<Error> {
     if policy.allowed(snapshot).contains(&Op::CreateMr) {
         return None;
@@ -112,23 +107,9 @@ pub(crate) fn refusal(snapshot: &Snapshot, policy: &Policy) -> Option<Error> {
     })
 }
 
-fn commits_ahead(git: &Git, repo: &Path, remote: &str, base: &str) -> Result<u32, Error> {
-    let remote_ref = format!("refs/remotes/{remote}/{base}");
-    let known = git
-        .run(
-            repo,
-            &["rev-parse", "--verify", "--quiet", &remote_ref],
-            LOCAL,
-        )
-        .is_ok();
-    let from = if known {
-        format!("{remote}/{base}")
-    } else {
-        base.to_owned()
-    };
-    let range = format!("{from}..HEAD");
-    let out = git.run(repo, &["rev-list", "--count", &range], LOCAL)?;
-    parse_count(&out.stdout).map_or_else(|| invalid("commit count", "not a number"), Ok)
+fn commits_ahead(git: &Git, repo: &Path, remote: &str, base: &str) -> Result<u64, Error> {
+    let from = mono_git::base::compare_ref(git, repo, Some(remote), base);
+    Ok(mono_git::sync::ahead(git, repo, &from, "HEAD")?)
 }
 
 fn current(git: &Git, repo: &Path) -> Result<Snapshot, Error> {
@@ -198,8 +179,7 @@ pub fn push_and_open(
     if !remotes(git, path)?.contains(&remote) {
         return Err(Error::NoRemote);
     }
-    let url_of = git.run(path, &["remote", "get-url", &remote], LOCAL)?;
-    let url = String::from_utf8_lossy(&url_of.stdout).trim().to_owned();
+    let url = mono_git::read::remote_url(git, path, &remote)?;
     let forge = detect(&url).ok_or_else(|| super::Error::UnknownForge(redact(&url)))?;
     let runner = runner_for(forge)?;
 
@@ -212,7 +192,7 @@ pub fn push_and_open(
         remote,
         confirmed: gate.confirmed,
     };
-    apply(git, path, &fresh, &policy, push).map_err(Error::Push)?;
+    apply(git, path, &fresh, &policy, &push).map_err(Error::Push)?;
 
     if let Some(mr) = mr_for_branch(git, runner_for, path, &branch)?.filter(is_live) {
         return Ok(mr);

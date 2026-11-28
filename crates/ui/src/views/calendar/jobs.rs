@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mono_agents::linear::client::Client;
+use mono_agents::linear::connect::client_with;
 use mono_agents::linear::sprint::{Which, create_plan, fetch_cycle, fetch_detail, fetch_labels};
 use mono_core::rules::plan_draft::Item;
 use mono_core::rules::sprint::format_date;
@@ -14,7 +15,7 @@ use super::model::doc::{SprintDoc, SprintSettings, build_doc};
 use super::model::hours::{Figures, HoursDoc};
 use super::model::{CreateRow, Effect, Msg};
 use super::{CalendarView, died, job};
-use crate::views::board::jobs::{client_with, open, store_path};
+use crate::views::board::jobs::{open, store_path};
 use crate::views::repo::model::parse_markdown;
 use mono_core::rules::planning::summary;
 

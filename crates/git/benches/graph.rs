@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 use criterion::{Criterion, criterion_group, criterion_main};
 use mono_git::graph::layout;
 use mono_git::parse::log::Commit;
@@ -21,7 +22,7 @@ fn synthetic(n: usize) -> Vec<Commit> {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        (seed % m as u64) as usize
+        usize::try_from(seed % u64::try_from(m).unwrap()).unwrap()
     };
     let name = |i: usize| format!("c{i}");
     let mut out = vec![commit(name(0), vec![])];

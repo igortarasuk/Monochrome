@@ -2,6 +2,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
+const LOCAL: Duration = Duration::from_secs(30);
+
 fn git() -> Git {
     Git::locate()
         .unwrap()

@@ -21,6 +21,8 @@ pub enum Error {
     Store(#[from] mono_core::store::Error),
     #[error(transparent)]
     Git(#[from] mono_git::run::GitError),
+    #[error(transparent)]
+    Read(#[from] mono_git::read::ReadError),
     #[error("{path} is a symlink; refusing to use it")]
     Symlink { path: PathBuf },
     #[error("{0}")]

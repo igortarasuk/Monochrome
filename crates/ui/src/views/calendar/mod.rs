@@ -21,8 +21,8 @@ use self::size::{SizeKey, Sizes, measure};
 pub(crate) use self::view::HEADER_ID;
 use self::view::Lists;
 pub(crate) use self::view::Pane;
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use mono_core::domain::RepoId;
 
 #[derive(Clone, Debug)]

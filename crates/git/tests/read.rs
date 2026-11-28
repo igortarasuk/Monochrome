@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -48,7 +49,7 @@ impl Env {
             .unwrap_or_else(|e| panic!("{e}"))
             .stdout
     }
-    fn write(&self, d: &Path, file: &str, body: &str) {
+    fn write(d: &Path, file: &str, body: &str) {
         std::fs::write(d.join(file), body).unwrap();
     }
 }
@@ -64,7 +65,7 @@ fn policy() -> Policy {
 fn letters(upper: &[usize]) -> String {
     (0..20)
         .map(|i| {
-            let c = char::from(b'a' + i as u8);
+            let c = char::from(b'a' + u8::try_from(i).unwrap());
             if upper.contains(&i) {
                 format!("{}\n", c.to_ascii_uppercase())
             } else {
@@ -87,13 +88,13 @@ fn empty_repository_has_an_empty_log() {
 fn log_covers_all_branches_and_lays_out() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     e.g(&d, &["switch", "-q", "-c", "feat"]);
-    e.write(&d, "b", "2\n");
+    Env::write(&d, "b", "2\n");
     commit_all(&e.git, &d, "feat work");
     e.g(&d, &["switch", "-q", "main"]);
-    e.write(&d, "c", "3\n");
+    Env::write(&d, "c", "3\n");
     commit_all(&e.git, &d, "main work");
     e.g(&d, &["tag", "v1"]);
     let log = read::log(&e.git, &d, 5000).unwrap();
@@ -120,13 +121,13 @@ fn the_current_branch_log_follows_head_and_a_switch_changes_it() {
         log.into_iter().map(|c| c.subject).collect()
     };
     assert!(subjects(&d).is_empty(), "an unborn HEAD has no log");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     e.g(&d, &["switch", "-q", "-c", "feat"]);
-    e.write(&d, "b", "2\n");
+    Env::write(&d, "b", "2\n");
     commit_all(&e.git, &d, "feat work");
     e.g(&d, &["switch", "-q", "main"]);
-    e.write(&d, "c", "3\n");
+    Env::write(&d, "c", "3\n");
     commit_all(&e.git, &d, "main work");
     assert_eq!(subjects(&d), ["main work", "base"]);
     e.g(&d, &["switch", "-q", "feat"]);
@@ -144,14 +145,14 @@ fn the_current_branch_log_follows_head_and_a_switch_changes_it() {
 fn the_log_hides_foreign_refs_until_all_refs_is_asked() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
-    e.write(&d, "b", "2\n");
+    Env::write(&d, "b", "2\n");
     commit_all(&e.git, &d, "tool checkpoint");
     let name = "refs/tool/checkpoints/u1/u2/after";
     e.g(&d, &["update-ref", name, "HEAD"]);
     e.g(&d, &["reset", "-q", "--hard", "HEAD~1"]);
-    e.write(&d, "a", "changed\n");
+    Env::write(&d, "a", "changed\n");
     e.g(&d, &["stash", "push", "-q"]);
     let subjects = |scope| -> Vec<String> {
         let log = read::log_in(&e.git, &d, 5000, scope).unwrap();
@@ -173,13 +174,13 @@ fn the_log_hides_foreign_refs_until_all_refs_is_asked() {
 fn diff_path_staged_unstaged_and_show() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "l.txt", &letters(&[]));
-    e.write(&d, "ýŋä ƒáĵľú.txt", "x\n");
+    Env::write(&d, "l.txt", &letters(&[]));
+    Env::write(&d, "ýŋä ƒáĵľú.txt", "x\n");
     commit_all(&e.git, &d, "base");
-    e.write(&d, "l.txt", &letters(&[1]));
+    Env::write(&d, "l.txt", &letters(&[1]));
     e.g(&d, &["add", "l.txt"]);
-    e.write(&d, "l.txt", &letters(&[1, 15]));
-    e.write(&d, "ýŋä ƒáĵľú.txt", "y\n");
+    Env::write(&d, "l.txt", &letters(&[1, 15]));
+    Env::write(&d, "ýŋä ƒáĵľú.txt", "y\n");
 
     let staged = read::diff_path(&e.git, &d, "l.txt", true).unwrap();
     assert_eq!(staged.len(), 1);
@@ -219,7 +220,7 @@ fn branch_list_from_real_for_each_ref() {
     let remote = e.dir("remote.git");
     e.g(&remote, &["init", "-q", "--bare", "-b", "main"]);
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     let remote_s = remote.to_str().unwrap();
     e.g(&d, &["remote", "add", "origin", remote_s]);
@@ -227,15 +228,15 @@ fn branch_list_from_real_for_each_ref() {
 
     e.g(&d, &["branch", "merged"]);
     e.g(&d, &["switch", "-q", "-c", "tracked"]);
-    e.write(&d, "t", "1\n");
+    Env::write(&d, "t", "1\n");
     commit_all(&e.git, &d, "tracked one");
     e.g(&d, &["push", "-q", "-u", "origin", "tracked"]);
-    e.write(&d, "t", "2\n");
+    Env::write(&d, "t", "2\n");
     commit_all(&e.git, &d, "tracked two");
     let other = e.dir("other");
     e.g(&other, &["clone", "-q", remote_s, "."]);
     e.g(&other, &["switch", "-q", "tracked"]);
-    e.write(&other, "u", "1\n");
+    Env::write(&other, "u", "1\n");
     commit_all(&e.git, &other, "remote only");
     e.g(&other, &["push", "-q", "origin", "tracked"]);
     e.g(&d, &["fetch", "-q", "origin"]);
@@ -275,10 +276,10 @@ fn branch_list_from_real_for_each_ref() {
 fn stage_one_hunk_of_two_then_unstage_it() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "l.txt", &letters(&[]));
+    Env::write(&d, "l.txt", &letters(&[]));
     commit_all(&e.git, &d, "base");
     e.g(&d, &["switch", "-q", "-c", "feat"]);
-    e.write(&d, "l.txt", &letters(&[1, 15]));
+    Env::write(&d, "l.txt", &letters(&[1, 15]));
     let files = read::diff_path(&e.git, &d, "l.txt", false).unwrap();
     assert_eq!(files[0].hunks.len(), 2);
     let patch = files[0].hunk_patch(1).unwrap();
@@ -288,7 +289,7 @@ fn stage_one_hunk_of_two_then_unstage_it() {
         &d,
         &snap,
         &policy(),
-        OpRequest::StagePatch { patch },
+        &OpRequest::StagePatch { patch },
     );
     assert_eq!(r.unwrap(), OpOutcome::Done);
     let s = snapshot(&e.git, &d, 2).unwrap();
@@ -299,7 +300,13 @@ fn stage_one_hunk_of_two_then_unstage_it() {
     assert!(staged[0].hunks[0].lines.iter().any(|l| l.text() == "P"));
 
     let patch = staged[0].hunk_patch(0).unwrap();
-    let r = apply(&e.git, &d, &s, &policy(), OpRequest::UnstagePatch { patch });
+    let r = apply(
+        &e.git,
+        &d,
+        &s,
+        &policy(),
+        &OpRequest::UnstagePatch { patch },
+    );
     assert_eq!(r.unwrap(), OpOutcome::Done);
     let s = snapshot(&e.git, &d, 3).unwrap();
     assert!(s.staged.is_empty());
@@ -309,7 +316,7 @@ fn stage_one_hunk_of_two_then_unstage_it() {
         patch: b"rm -rf /".to_vec(),
     };
     assert!(matches!(
-        apply(&e.git, &d, &s, &policy(), bad),
+        apply(&e.git, &d, &s, &policy(), &bad),
         Err(Error::Invalid { .. })
     ));
     assert_eq!(
@@ -322,16 +329,16 @@ fn stage_one_hunk_of_two_then_unstage_it() {
 fn patch_ops_follow_stage_permission() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     let head = String::from_utf8(e.out(&d, &["rev-parse", "HEAD"])).unwrap();
     e.g(&d, &["checkout", "-q", head.trim()]);
-    e.write(&d, "a", "2\n");
+    Env::write(&d, "a", "2\n");
     let files = read::diff_path(&e.git, &d, "a", false).unwrap();
     let patch = files[0].hunk_patch(0).unwrap();
     let s = snapshot(&e.git, &d, 1).unwrap();
     assert!(matches!(s.head, HeadState::Detached { .. }));
-    match apply(&e.git, &d, &s, &policy(), OpRequest::StagePatch { patch }) {
+    match apply(&e.git, &d, &s, &policy(), &OpRequest::StagePatch { patch }) {
         Err(Error::NotAllowed { op, .. }) => assert_eq!(op, Op::Stage),
         other => panic!("{other:?}"),
     }
@@ -341,11 +348,11 @@ fn patch_ops_follow_stage_permission() {
 fn delete_only_merged_branches_never_forced() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     e.g(&d, &["branch", "done"]);
     e.g(&d, &["switch", "-q", "-c", "wip"]);
-    e.write(&d, "w", "1\n");
+    Env::write(&d, "w", "1\n");
     commit_all(&e.git, &d, "wip");
     e.g(&d, &["switch", "-q", "main"]);
     let del = |name: &str| {
@@ -355,7 +362,7 @@ fn delete_only_merged_branches_never_forced() {
             &d,
             &s,
             &policy(),
-            OpRequest::DeleteMergedBranch {
+            &OpRequest::DeleteMergedBranch {
                 name: name.into(),
                 oid: tip(&e, &d, if name.starts_with('-') { "main" } else { name }),
             },
@@ -410,7 +417,7 @@ fn hunk_of_a_non_utf8_file_stages_byte_for_byte() {
         &d,
         &snap,
         &policy(),
-        OpRequest::StagePatch { patch },
+        &OpRequest::StagePatch { patch },
     );
     assert_eq!(r.unwrap(), OpOutcome::Done);
     let staged = e.out(&d, &["show", ":l1.txt"]);
@@ -421,13 +428,13 @@ fn hunk_of_a_non_utf8_file_stages_byte_for_byte() {
 fn delete_merged_into_default_while_head_is_elsewhere() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     e.g(&d, &["switch", "-q", "-c", "feat"]);
-    e.write(&d, "f", "1\n");
+    Env::write(&d, "f", "1\n");
     commit_all(&e.git, &d, "feat work");
     e.g(&d, &["switch", "-q", "-c", "done", "main"]);
-    e.write(&d, "x", "1\n");
+    Env::write(&d, "x", "1\n");
     commit_all(&e.git, &d, "done work");
     e.g(&d, &["switch", "-q", "main"]);
     e.g(&d, &["merge", "-q", "--ff-only", "done"]);
@@ -438,7 +445,7 @@ fn delete_merged_into_default_while_head_is_elsewhere() {
         &d,
         &s,
         &policy(),
-        OpRequest::DeleteMergedBranch {
+        &OpRequest::DeleteMergedBranch {
             name: "done".into(),
             oid: tip(&e, &d, "done"),
         },
@@ -460,12 +467,12 @@ fn tip(e: &Env, d: &Path, name: &str) -> String {
 fn delete_refuses_a_branch_that_moved_and_drops_its_config() {
     let e = Env::new();
     let d = e.repo("r");
-    e.write(&d, "a", "1\n");
+    Env::write(&d, "a", "1\n");
     commit_all(&e.git, &d, "base");
     let base = tip(&e, &d, "main");
     e.g(&d, &["branch", "old"]);
     e.g(&d, &["config", "branch.old.remote", "origin"]);
-    e.write(&d, "b", "1\n");
+    Env::write(&d, "b", "1\n");
     commit_all(&e.git, &d, "second");
     e.g(&d, &["branch", "-f", "old", "main"]);
     let del = |oid: String| {
@@ -474,7 +481,7 @@ fn delete_refuses_a_branch_that_moved_and_drops_its_config() {
             name: "old".into(),
             oid,
         };
-        apply(&e.git, &d, &s, &policy(), req)
+        apply(&e.git, &d, &s, &policy(), &req)
     };
     assert!(matches!(del(base), Err(Error::Git(_))));
     assert!(matches!(del("abc".into()), Err(Error::Invalid { .. })));

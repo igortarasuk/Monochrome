@@ -7,6 +7,7 @@ mod codec;
 pub mod events;
 pub mod infra;
 pub mod instance;
+pub mod location;
 pub mod logkeys;
 pub mod logs;
 pub mod memory;
@@ -32,7 +33,7 @@ pub mod tools;
 pub mod vectors;
 pub mod workstreams;
 
-pub use codec::{Error, Result};
+pub use codec::{Error, Result, atomic};
 
 pub struct Store {
     conn: Connection,

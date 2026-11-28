@@ -57,7 +57,7 @@ fn said(v: &SessionView, id: model::TabId) -> Vec<String> {
 #[test]
 fn save_files_the_last_answer_with_its_session_and_says_so() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (_dir, db, session) = store_with_session();
     let root = PathBuf::from("/");
     let mut c = ctx(&pool, &root);
@@ -86,7 +86,7 @@ fn save_files_the_last_answer_with_its_session_and_says_so() {
 #[test]
 fn a_copied_selection_is_saved_instead_once() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (_dir, db, session) = store_with_session();
     let root = PathBuf::from("/");
     let mut c = ctx(&pool, &root);
@@ -108,7 +108,7 @@ fn a_copied_selection_is_saved_instead_once() {
 #[test]
 fn a_save_without_a_store_or_text_says_why_in_the_transcript() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let root = PathBuf::from("/");
     let c = ctx(&pool, &root);
     let (mut v, id) = seated(vec![]);
@@ -123,7 +123,7 @@ fn a_save_without_a_store_or_text_says_why_in_the_transcript() {
 #[test]
 fn a_copy_made_before_newer_output_is_stale_and_the_answer_goes() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (_dir, db, session) = store_with_session();
     let root = PathBuf::from("/");
     let mut c = ctx(&pool, &root);

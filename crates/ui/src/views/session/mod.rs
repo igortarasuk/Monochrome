@@ -46,8 +46,9 @@ use self::model::{Effect, Focus, Header, SessionModel, TabId};
 use self::term::ShellSpec;
 use self::transcript::Laid;
 use crate::clipboard;
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::{self, Pool};
+use crate::views::repo::jobs;
 use crate::widgets::virtual_list::VirtualList;
 
 pub(crate) const TRANSCRIPT_LIST: &str = "session-transcript";
@@ -1748,12 +1749,12 @@ impl SessionView {
                 return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
             }
             Ok(None) => return Task::none(),
-            Err(e) if e.text == agent::WORKTREE_DELETED => {
+            Err(e) if e.cause == agent::Cause::WorktreeDeleted => {
                 let fx = self.model.read_only(id);
                 self.give_back(id);
                 return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
             }
-            Err(e) if e.refused => {
+            Err(e) if e.cause == agent::Cause::Refused => {
                 self.model.agent_refused(id, e.text);
                 self.give_back(id);
                 return Task::none();

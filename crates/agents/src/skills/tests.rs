@@ -5,13 +5,11 @@ use std::time::Duration;
 use mono_core::domain::{Repo, RepoId, RepoMeta, Skill, SkillId, SkillSource};
 use mono_core::events::{Bus, Event};
 use mono_core::store::{Store, repos, skills};
+use mono_git::parse::cat_file::Entry;
+use mono_git::read::blobs_at_head;
 use mono_git::run::Git;
 
-use super::stale::{Entry, batch_check};
 use super::{Error, check, materialise};
-
-const T: Duration = Duration::from_secs(20);
-const CAP: usize = 1 << 20;
 
 fn git() -> Git {
     Git::locate()
@@ -126,14 +124,12 @@ impl Fixture {
 }
 
 #[test]
-fn batch_check_reports_blobs_missing_paths_and_odd_names() {
+fn blobs_at_head_reports_blobs_missing_paths_and_odd_names() {
     let f = fixture();
-    let got = batch_check(
+    let got = blobs_at_head(
         &f.git,
         f.dir.path(),
         &["ci.yml", "my file.md", "gone", "a\nb"],
-        T,
-        CAP,
     )
     .unwrap();
     assert_eq!(got.len(), 4);
@@ -143,13 +139,9 @@ fn batch_check_reports_blobs_missing_paths_and_odd_names() {
     assert!(matches!(&got[1], Entry::Found { .. }));
     assert_eq!(got[2], Entry::Missing);
     assert_eq!(got[3], Entry::Missing);
-    assert!(
-        batch_check(&f.git, f.dir.path(), &[], T, CAP)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(blobs_at_head(&f.git, f.dir.path(), &[]).unwrap().is_empty());
     assert_eq!(
-        batch_check(&f.git, f.dir.path(), &["a\nb"], T, CAP).unwrap(),
+        blobs_at_head(&f.git, f.dir.path(), &["a\nb"]).unwrap(),
         vec![Entry::Missing]
     );
 }
@@ -313,46 +305,6 @@ fn materialise_with_no_skills_leaves_the_repository_alone() {
     assert!(!f.dir.path().join(".monochrome").exists());
 }
 
-fn script(dir: &Path, body: &str) -> Git {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join("fake-git");
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    Git::new(path)
-}
-
-#[test]
-fn a_hung_git_times_out_and_a_chatty_one_hits_the_cap() {
-    let d = tempfile::tempdir().unwrap();
-    let hung = script(d.path(), "exec /bin/sleep 30");
-    let e = batch_check(&hung, d.path(), &["a"], Duration::from_millis(200), CAP);
-    assert!(matches!(
-        e,
-        Err(Error::Git(mono_git::run::GitError::Timeout { .. }))
-    ));
-    let chatty = script(d.path(), "head -c 100000 /dev/zero");
-    let e = batch_check(&chatty, d.path(), &["a"], T, 1000);
-    assert!(matches!(
-        e,
-        Err(Error::Git(mono_git::run::GitError::OutputLimit { .. }))
-    ));
-    let failing = script(d.path(), "echo fatal >&2; exit 3");
-    let e = batch_check(&failing, d.path(), &["a"], T, CAP);
-    assert!(matches!(
-        e,
-        Err(Error::Git(mono_git::run::GitError::Failed {
-            code: Some(3),
-            ..
-        }))
-    ));
-    let missing = Git::new("/nonexistent/git".into());
-    let e = batch_check(&missing, d.path(), &["a"], T, CAP);
-    assert!(matches!(
-        e,
-        Err(Error::Git(mono_git::run::GitError::Io { .. }))
-    ));
-}
-
 #[test]
 fn input_and_output_beyond_the_pipe_buffer_do_not_deadlock() {
     let f = fixture();
@@ -360,7 +312,7 @@ fn input_and_output_beyond_the_pipe_buffer_do_not_deadlock() {
         .map(|i| format!("dir/missing-file-{i}.md"))
         .collect();
     let paths: Vec<&str> = names.iter().map(String::as_str).collect();
-    let got = batch_check(&f.git, f.dir.path(), &paths, T, CAP).unwrap();
+    let got = blobs_at_head(&f.git, f.dir.path(), &paths).unwrap();
     assert_eq!(got.len(), 4000);
     assert!(got.iter().all(|e| *e == Entry::Missing));
 }

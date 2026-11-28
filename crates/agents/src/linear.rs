@@ -1,5 +1,6 @@
 pub mod classify;
 pub mod client;
+pub mod connect;
 pub mod flow;
 mod map;
 pub mod sprint;

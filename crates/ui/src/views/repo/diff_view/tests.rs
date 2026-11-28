@@ -440,7 +440,7 @@ pub(super) fn view_over(m: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        super::super::jobs::Pool(rt.handle().clone()),
+        crate::pool::Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
     );
     v.model = m;

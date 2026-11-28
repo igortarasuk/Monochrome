@@ -5,8 +5,8 @@ use iced::widget::{Id, Row, container};
 use iced::{Rectangle, Size};
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::simulator;
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model;
 use crate::views::repo::model::fixtures::at;
 use crate::views::session::model::Header;
@@ -75,7 +75,7 @@ fn view_with(limits: Option<Limits>) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     crate::testing::load_fonts();
@@ -750,7 +750,7 @@ fn disk_view(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         Some(dir.join("m.db")),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     crate::testing::load_fonts();

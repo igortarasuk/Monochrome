@@ -27,7 +27,7 @@ fn each_row_sends_what_its_keys_would() {
 #[test]
 fn copy_from_the_transcript_menu_copies_and_esc_closes() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let root = std::path::PathBuf::from("/tmp");
     let c = ctx(&pool, &root);
     let mut v = transcript_page();
@@ -56,7 +56,7 @@ fn copy_from_the_transcript_menu_copies_and_esc_closes() {
 #[test]
 fn select_all_counts_for_its_own_tab_only() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let root = std::path::PathBuf::from("/tmp");
     let c = ctx(&pool, &root);
     let mut v = transcript_page();

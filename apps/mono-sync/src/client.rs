@@ -15,14 +15,18 @@ use tokio_rustls::TlsConnector;
 use crate::pki::{self, PkiError};
 use crate::proto::{
     self, Enroll, Enrolled, Fence, InviteAsk, Invited, JoinAsk, Joined, LeaseAsk, Leased, Members,
-    Pull, Pulled, Push, Pushed, Refusal, RevokeAsk, Revoked, Row, TenantAsk, Whoami,
+    Pull, Pulled, Push, Pushed, Reason, Refusal, RevokeAsk, Revoked, Row, TenantAsk, Whoami,
 };
 use crate::server::provider;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
     #[error("the server refused ({status}): {why}")]
-    Refused { status: u16, why: String },
+    Refused {
+        status: u16,
+        why: String,
+        reason: Option<Reason>,
+    },
     #[error("tls: {0}")]
     Tls(#[from] rustls::Error),
     #[error("{0}")]
@@ -136,14 +140,31 @@ async fn exchange<T: DeserializeOwned>(
         .map_err(|e| ClientError::Bad(e.to_string()))?
         .to_bytes();
     if status != StatusCode::OK {
-        let why = serde_json::from_slice::<Refusal>(&got)
-            .map_or_else(|_| String::from_utf8_lossy(&got).into_owned(), |r| r.error);
-        return Err(ClientError::Refused {
-            status: status.as_u16(),
-            why,
-        });
+        return Err(refused(status.as_u16(), &got));
     }
     serde_json::from_slice(&got).map_err(|e| ClientError::Bad(e.to_string()))
+}
+
+fn refused(status: u16, body: &[u8]) -> ClientError {
+    let (why, reason) = serde_json::from_slice::<Refusal>(body).map_or_else(
+        |_| (String::from_utf8_lossy(body).into_owned(), None),
+        |r| (r.error, r.reason),
+    );
+    let reason = reason.or_else(|| Reason::from_legacy_text(&why));
+    ClientError::Refused {
+        status,
+        why,
+        reason,
+    }
+}
+
+impl ClientError {
+    pub const fn reason(&self) -> Option<Reason> {
+        match self {
+            Self::Refused { reason, .. } => *reason,
+            _ => None,
+        }
+    }
 }
 
 fn json(body: &impl Serialize) -> Result<Vec<u8>, ClientError> {
@@ -322,3 +343,6 @@ impl Client {
         self.post(proto::TENANT_REVOKE, ask).await
     }
 }
+
+#[cfg(test)]
+mod tests;

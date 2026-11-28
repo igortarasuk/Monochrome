@@ -42,7 +42,7 @@ fn score(q: &[char], path: &[char]) -> Option<i32> {
         let mut gapped = NONE;
         for (j, pc) in path.iter().enumerate() {
             let reach = match (i, j) {
-                (0, _) => -(j.min(LEAD_CAP) as i32),
+                (0, _) => -i32::try_from(j.min(LEAD_CAP)).unwrap_or(i32::MAX),
                 (_, 0) => NONE,
                 _ => gapped.max(prev[j - 1].saturating_add(CONSECUTIVE)),
             };

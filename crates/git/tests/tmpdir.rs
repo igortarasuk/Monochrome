@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::os::unix::ffi::OsStrExt;
@@ -32,7 +33,7 @@ fn a_temp_dir_that_is_not_utf8_is_refused_before_git_runs() {
         &repo,
         &s,
         &policy,
-        OpRequest::Commit {
+        &OpRequest::Commit {
             message: "m".into(),
         },
     );
@@ -47,7 +48,7 @@ fn a_temp_dir_that_is_not_utf8_is_refused_before_git_runs() {
         "{commit:?}"
     );
     let patch = b"diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-1\n+2\n".to_vec();
-    let staged = apply(&git, &repo, &s, &policy, OpRequest::UnstagePatch { patch });
+    let staged = apply(&git, &repo, &s, &policy, &OpRequest::UnstagePatch { patch });
     assert!(
         matches!(
             staged,

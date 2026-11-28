@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 #[path = "../tests/common/mod.rs"]
 mod common;
 
@@ -18,7 +19,7 @@ fn bench(c: &mut Criterion) {
     }
     common::commit_all(&git, repo.path(), "init");
     for i in 0..40 {
-        let p = repo.path().join(format!("d{}/f{}.txt", i, i));
+        let p = repo.path().join(format!("d{i}/f{i}.txt"));
         std::fs::write(p, "changed\n").unwrap();
     }
     for i in 0..10 {
@@ -27,7 +28,7 @@ fn bench(c: &mut Criterion) {
     snapshot(&git, repo.path(), 1).unwrap();
 
     c.bench_function("snapshot 10k files 50 changes", |b| {
-        b.iter(|| snapshot(&git, repo.path(), 1).unwrap())
+        b.iter(|| snapshot(&git, repo.path(), 1).unwrap());
     });
 }
 

@@ -109,19 +109,17 @@ fn a_vanished_continue_place_is_named_and_a_present_one_passes() {
 fn a_continue_refuses_a_gone_worktree_as_read_only_and_a_gone_root_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(continue_place(root, root), Ok(root.to_owned()));
+    assert_eq!(continue_place(root, root).unwrap(), root.to_owned());
     let wt = root.join(".monochrome-worktrees/0a0b0c0d");
-    assert_eq!(
-        continue_place(&wt, root),
-        Err("Worktree deleted. Session is read-only.".to_owned()),
-        "never the root"
-    );
+    let gone = continue_place(&wt, root).unwrap_err();
+    assert_eq!(gone.cause, Cause::WorktreeDeleted, "never the root");
+    assert_eq!(&*gone, "Worktree deleted. Session is read-only.");
     let lost = root.join("lost");
     let why = continue_place(&lost, &lost).unwrap_err();
     assert!(why.contains("not a directory"), "{why}");
     let why = continue_place(&wt, &lost).unwrap_err();
     assert!(
-        why.contains("not a directory") || why == WORKTREE_DELETED,
+        why.contains("not a directory") || why.cause == Cause::WorktreeDeleted,
         "{why}"
     );
 }
@@ -262,7 +260,7 @@ fn drive_all(h: &FakeHarness, cmds: &[Cmd]) -> Vec<(u64, Out)> {
             Cmd::Kill => link.kill(),
         }
     }
-    let s = drive(opened.session, rx, Pool(rt.handle().clone()));
+    let s = drive(opened.session, rx, Pool::new(rt.handle().clone()));
     let (tx, done) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let all = iced::futures::executor::block_on(s.collect::<Vec<_>>());
@@ -997,7 +995,7 @@ fn a_command_whose_pool_is_gone_ends_the_driver_at_once() {
         let h = fake();
         let opened = open_now(&spec(&h, repo, None)).unwrap();
         drop(dir);
-        let pool = Pool(rt.handle().clone());
+        let pool = Pool::new(rt.handle().clone());
         rt.shutdown_background();
         let (link, rx) = AgentLink::new();
         match &cmd {

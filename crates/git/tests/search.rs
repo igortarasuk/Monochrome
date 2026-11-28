@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::PathBuf;
@@ -92,7 +93,7 @@ fn a_directory_that_is_not_a_repository_is_an_error() {
     let e = Env::new();
     let plain = tempfile::tempdir().unwrap();
     let r = list_files(
-        &e.git.clone().with_env("GIT_CEILING_DIRECTORIES", "/"),
+        &e.git.with_env("GIT_CEILING_DIRECTORIES", "/"),
         plain.path(),
     );
     assert!(r.is_err());

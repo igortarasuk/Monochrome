@@ -38,7 +38,7 @@ pub(crate) fn import() -> Outcome {
     let added = std::env::split_paths(&merged)
         .count()
         .saturating_sub(std::env::split_paths(&current).count());
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "boot-time set_var, no other thread yet")]
     unsafe {
         std::env::set_var("PATH", merged);
     }

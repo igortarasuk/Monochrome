@@ -9,15 +9,16 @@ use iced::{Element, Length, Task};
 use mono_core::redact::Masked;
 use mono_core::store::profiles::Profiled;
 use mono_sync::cert::CertInfo;
+use mono_sync::client::ClientError;
 use mono_sync::control::{ControlError, KeyView, Keys, Zeroizing};
-use mono_sync::proto::Members;
+use mono_sync::proto::{Members, Reason};
 use mono_sync::queue::{Live, Status};
 use mono_sync::store::Target;
 
 use crate::icons::ui::{self, Ui};
 use crate::kit;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
 use crate::views::share::{self, Badge};
 
 pub(crate) const PROFILE: &str = "Profile";
@@ -292,6 +293,19 @@ pub(crate) struct SyncView {
 
 fn line(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+fn join_failure(e: anyhow::Error, label: &str) -> String {
+    let other_profile = e
+        .downcast_ref::<ClientError>()
+        .and_then(ClientError::reason)
+        == Some(Reason::OtherProfile);
+    let why = line(e);
+    if other_profile {
+        format!("{why}; this window is {label}")
+    } else {
+        why
+    }
 }
 
 pub(crate) fn load(dir: &Path) -> Result<Arc<Snap>, String> {
@@ -632,14 +646,9 @@ impl SyncView {
                 let job = pool
                     .0
                     .spawn(async move { mono_sync::cli::join(&cmd).await });
-                job.await.map_err(line)?.map_err(|e| {
-                    let why = line(e);
-                    if why.contains(mono_sync::store::OTHER_PROFILE) {
-                        format!("{why}; this window is {label}")
-                    } else {
-                        why
-                    }
-                })
+                job.await
+                    .map_err(line)?
+                    .map_err(|e| join_failure(e, &label))
             },
             Msg::Joined,
         )

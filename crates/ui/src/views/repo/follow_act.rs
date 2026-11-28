@@ -189,7 +189,7 @@ impl RepoView {
         self.with_session(
             move |s| {
                 let title = format!("{:?} failed", req.op());
-                s.apply_audited(&path, &snap, &policy, req)
+                s.apply_audited(&path, &snap, &policy, &req)
                     .map(|_| String::new())
                     .map_err(|e| model::ErrorCard::op(&title, &e).detail)
             },

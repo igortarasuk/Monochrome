@@ -117,9 +117,9 @@ impl Daily {
         let path = self.dir.join(FILE);
         if let Ok(meta) = std::fs::metadata(&path) {
             let written = prev.unwrap_or_else(|| {
-                meta.modified()
-                    .map(|t| OffsetDateTime::from(t).to_offset(self.offset).date())
-                    .unwrap_or(day)
+                meta.modified().map_or(day, |t| {
+                    OffsetDateTime::from(t).to_offset(self.offset).date()
+                })
             });
             if written < day {
                 let old = self.dir.join(format!("{FILE}.{written}"));

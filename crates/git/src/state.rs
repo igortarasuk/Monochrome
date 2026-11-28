@@ -167,7 +167,12 @@ impl Snapshot {
     }
 
     pub fn allowed(&self, on_default_branch: bool, direct_commits_allowed: bool) -> Vec<Op> {
-        use Op::*;
+        use Op::{
+            AmAbort, Amend, BisectReset, Checkout, CherryPickAbort, CherryPickContinue, Commit,
+            CreateBranchForTask, CreateMr, DeleteBranch, Discard, Fetch, MergeAbort, MergeContinue,
+            Pull, Push, RebaseAbort, RebaseContinue, RebaseSkip, ResolveConflicts, RevertAbort,
+            RevertContinue, Stage, SwitchBranch, Sync, Unstage,
+        };
         match &self.head {
             HeadState::OnBranch { .. } => {
                 let mut ops = vec![

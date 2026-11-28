@@ -121,6 +121,40 @@ pub struct Whoami {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+}
+
+/// Machine-readable cause of a refusal that a client acts on. Old servers do not send it and old
+/// clients ignore it (`Refusal` does not deny unknown fields).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    OtherProfile,
+    BadActor,
+    OtherActor,
+    /// A reason a newer server sent that this client does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Reason {
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::OtherProfile => "the join code is for another profile",
+            Self::BadActor => "the actor is not a valid name",
+            Self::OtherActor => "this actor belongs to another user",
+            Self::Unknown => "the request was refused",
+        }
+    }
+
+    /// Compatibility: servers older than the `reason` field send only the text; this is the one
+    /// place that recognises it.
+    pub fn from_legacy_text(text: &str) -> Option<Self> {
+        [Self::OtherProfile, Self::BadActor, Self::OtherActor]
+            .into_iter()
+            .find(|r| r.text() == text)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

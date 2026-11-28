@@ -4,8 +4,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
+
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 
 pub(crate) const LOCAL: Duration = Duration::from_secs(30);
 pub(crate) const HOOKS: Duration = Duration::from_secs(300);
@@ -101,6 +104,7 @@ impl Git {
         Ok(Self::new(path.to_owned()))
     }
 
+    #[must_use]
     pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.push((key.into(), Some(value.into())));
         self
@@ -182,7 +186,7 @@ impl Git {
             };
         }
         let mut child = cmd.spawn().map_err(io)?;
-        let pgid = child.id() as i32;
+        let pgid = Pid::from_raw(child.id().cast_signed());
         if let (Some(bytes), Some(mut pipe)) = (input, child.stdin.take()) {
             let bytes = bytes.to_vec();
             std::thread::spawn(move || {
@@ -193,7 +197,7 @@ impl Git {
         let over = Arc::new(AtomicBool::new(false));
         let out = Pipe::spawn(child.stdout.take(), done_tx.clone(), limit, over.clone());
         let err = Pipe::spawn(child.stderr.take(), done_tx, limit, over.clone());
-        let live = out.live as usize + err.live as usize;
+        let live = usize::from(out.live) + usize::from(err.live);
 
         let start = Instant::now();
         let mut nap = Duration::from_micros(100);
@@ -362,7 +366,7 @@ impl Pipe {
                 if n == 0 {
                     break;
                 }
-                let mut held = shared.lock().unwrap();
+                let mut held = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 if limit.is_some_and(|max| held.len() + n > max) {
                     over.store(true, Ordering::SeqCst);
                     break;
@@ -375,22 +379,16 @@ impl Pipe {
     }
 
     fn take(&self) -> Vec<u8> {
-        std::mem::take(&mut *self.buf.lock().unwrap())
+        std::mem::take(&mut *self.buf.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
-fn signal_group(pgid: i32, signal: i32) {
-    unsafe {
-        libc::kill(-pgid, signal);
-    }
+fn kill_group(pgid: Pid) {
+    let _ = killpg(pgid, Signal::SIGKILL);
 }
 
-fn kill_group(pgid: i32) {
-    signal_group(pgid, libc::SIGKILL);
-}
-
-fn stop_group(child: &mut std::process::Child, pgid: i32) {
-    signal_group(pgid, libc::SIGTERM);
+fn stop_group(child: &mut std::process::Child, pgid: Pid) {
+    let _ = killpg(pgid, Signal::SIGTERM);
     let end = Instant::now() + TERM_GRACE;
     loop {
         match child.try_wait() {
@@ -410,8 +408,7 @@ pub fn redact(s: &str) -> String {
 fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     p.metadata()
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(test)]

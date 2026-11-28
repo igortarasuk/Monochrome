@@ -278,7 +278,7 @@ pub fn hunk(
         }
     };
     let title = format!("{:?} failed", req.op());
-    s.apply_audited(w.handle.path(), snapshot, policy, req)
+    s.apply_audited(w.handle.path(), snapshot, policy, &req)
         .map_err(|e| ErrorCard::op(&title, &e))?;
     match w.handle.refresh(&s.git) {
         Ok(Some(generation)) => s.bus.publish(Event::RepoChanged {
@@ -378,7 +378,7 @@ pub fn run(
         let at = at.unwrap_or_default();
         SyncEnd::Stopped { at, why, after: 0 }
     };
-    let (end, outcome, exit) = match ops::apply(git, root, main, policy, plan.request()) {
+    let (end, outcome, exit) = match ops::apply(git, root, main, policy, &plan.request()) {
         Ok(OpOutcome::Done | OpOutcome::Skipped(_)) => {
             let head = sync::resolve(git, root, "HEAD").ok().flatten();
             if let Some(h) = &head {

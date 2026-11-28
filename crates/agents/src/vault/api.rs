@@ -348,36 +348,34 @@ impl Vault {
     fn migrate_plain(&self) -> Result<(), Error> {
         let store = self.lock_store();
         let conn = store.conn();
-        conn.execute_batch("PRAGMA secure_delete = ON; BEGIN IMMEDIATE;")
-            .map_err(sql)?;
-        match self.move_rows(&store) {
+        match secrets::atomic_secure_delete(conn, || self.move_rows(&store)) {
             Ok(moved) => {
-                conn.execute_batch("COMMIT").map_err(sql)?;
                 if moved {
-                    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-                        .map_err(sql)?;
+                    secrets::truncate_wal(conn)?;
                 }
                 Ok(())
             }
-            Err((e, names)) => {
-                conn.execute_batch("ROLLBACK").map_err(sql)?;
+            Err(MoveFailed { error, names }) => {
                 let (actor, action) = (VaultActor::Migration, VaultAction::Migrate);
                 for name in &names {
                     let outcome = VaultOutcome::Failed;
                     secrets::vault_audit(conn, Some(name), actor, action, outcome)?;
                 }
-                Err(e)
+                Err(error)
             }
         }
     }
 
-    fn move_rows(&self, store: &Store) -> Result<bool, (Error, Vec<String>)> {
+    fn move_rows(&self, store: &Store) -> Result<bool, MoveFailed> {
         let conn = store.conn();
-        let names = secrets::plain_names(conn).map_err(|e| (e.into(), Vec::new()))?;
+        let names = secrets::plain_names(conn)?;
         if names.is_empty() {
             return Ok(false);
         }
-        let fail = |e: Error| (e, names.clone());
+        let fail = |error: Error| MoveFailed {
+            error,
+            names: names.clone(),
+        };
         let mut entries = self.lock_entries();
         let mut next = entries.clone();
         {
@@ -466,6 +464,20 @@ fn policy_of(store: &Store, name: &str) -> Result<Secret, Error> {
 
 fn sql(e: impl fmt::Display) -> Error {
     Error::Store(e.to_string())
+}
+
+struct MoveFailed {
+    error: Error,
+    names: Vec<String>,
+}
+
+impl From<mono_core::store::Error> for MoveFailed {
+    fn from(e: mono_core::store::Error) -> Self {
+        Self {
+            error: e.into(),
+            names: Vec::new(),
+        }
+    }
 }
 
 fn outcome_of(found: bool) -> VaultOutcome {

@@ -6,11 +6,11 @@ use crate::testing::{ph, simulator};
 use mono_core::domain::RepoId;
 use mono_core::events::Bus;
 
-use super::super::jobs::Pool;
 use super::super::log::{Chip, ChipKind};
 use super::super::model::fixtures::{detail_as, linear, loaded, log_doc, on_feature, open_mr};
 use super::super::model::{ErrorCard, HistoryAct, RepoModel};
 use super::*;
+use crate::pool::Pool;
 use crate::tabs::Tab;
 
 const L: Look = Look::DEFAULT;
@@ -24,7 +24,7 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "acme".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = model;

@@ -195,7 +195,7 @@ impl Writer {
         let mut wrote = None;
         let home = &self.home;
         self.store.with(&mut |st| {
-            wrote = Some(log_line(st.conn(), causes, home, (session, line), text, at));
+            wrote = Some(log_line(st, causes, home, (session, line), text, at));
         });
         match wrote {
             Some(Ok(())) => {}
@@ -239,7 +239,7 @@ fn learn(causes: &mut Causes, s: Shape, id: RecordId) {
 }
 
 fn log_line(
-    conn: &rusqlite::Connection,
+    store: &Store,
     causes: &mut Causes,
     home: &Home,
     (session, line): (SessionId, u64),
@@ -259,7 +259,7 @@ fn log_line(
         body: home.mask(text.trim_end_matches(['\n', '\r'])),
         request_id: s.request_id.clone(),
     };
-    if let Some(id) = events::append(conn, &new)? {
+    if let Some(id) = events::append(store.conn(), &new)? {
         learn(causes, s, id);
     }
     Ok(())
@@ -301,7 +301,7 @@ pub fn backfill(
             if last.is_some_and(|l| n <= l) {
                 continue;
             }
-            log_line(conn, &mut causes, home, (session, n), line, at)?;
+            log_line(store, &mut causes, home, (session, n), line, at)?;
         }
         let added = events::after(conn, session, None)?.len() - before;
         events::set_tail(conn, session, size)?;

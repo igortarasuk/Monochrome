@@ -9,12 +9,13 @@ use iced::{Element, Length, Padding, Point, Task};
 use mono_core::domain::RepoId;
 use mono_core::settings::{NotifySettings, Settings};
 
-use super::{App, Message, off_ui};
+use super::{App, Message};
 use crate::kit;
 use crate::kit::avatar::State;
 use crate::notify::delivery::{Feed, Item, Toast};
 use crate::notify::sound::{self, Cue};
 use crate::notify::{self, Event, Notice, Permission, Target, delivery};
+use crate::pool::Pool;
 use crate::tabs::Tab;
 use crate::theme::{self, Look, color};
 use crate::views::repo;
@@ -105,16 +106,16 @@ fn deliver(d: Delivery) {
     }
 }
 
-pub(super) fn ask_permission(request: bool) -> Task<Message> {
-    Task::perform(
-        off_ui(move || {
+pub(super) fn ask_permission(pool: &Pool, request: bool) -> Task<Message> {
+    pool.task(
+        move || {
             let rx = if request {
                 notify::request_permission()
             } else {
                 notify::permission()
             };
             rx.recv_timeout(ASK_WAIT).ok()
-        }),
+        },
         |p| Message::AlertPermission(p.flatten()),
     )
 }
@@ -126,7 +127,7 @@ impl App {
             self.alerts.ready = true;
             if notify::initialize() {
                 notify::set_dock_badge(0);
-                tasks.push(ask_permission(false));
+                tasks.push(ask_permission(&self.pool, false));
             }
         }
         for target in notify::drain_clicks() {
@@ -281,7 +282,7 @@ impl App {
                 sound: false,
             },
         };
-        Task::perform(off_ui(move || deliver(d)), |_| ()).discard()
+        self.pool.task(move || deliver(d), |_| ()).discard()
     }
 
     pub(super) fn open_alert(&mut self, t: Target) -> Task<Message> {
@@ -308,8 +309,8 @@ impl App {
     pub(super) fn refresh_flags(&self, repos: Vec<RepoId>) -> Task<Message> {
         let db = self.db.clone();
         let asked = repos.clone();
-        Task::perform(
-            off_ui(move || load_flags(db.as_deref(), repos)),
+        self.pool.task(
+            move || load_flags(db.as_deref(), repos),
             move |found| Message::Alert(AlertMsg::Flags(asked, found.unwrap_or_default())),
         )
     }

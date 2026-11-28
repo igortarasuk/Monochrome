@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::proto::Row;
+use crate::proto::{Reason, Row};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -18,6 +18,8 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Refused(&'static str),
+    #[error("{}", .0.text())]
+    Declined(Reason),
     #[error("{0}")]
     Schema(#[from] migration::Error),
 }
@@ -25,7 +27,6 @@ pub enum StoreError {
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 pub const NO_PROFILE: &str = "a sync user names its profile: person/profile";
-pub const OTHER_PROFILE: &str = "the join code is for another profile";
 
 pub fn profile_part(user: &str) -> Option<&str> {
     user.rsplit_once('/')
@@ -197,9 +198,6 @@ fn spendable(c: &Connection, code: &str, now: OffsetDateTime) -> Result<Invite> 
     Ok(invite)
 }
 
-pub const BAD_ACTOR: &str = "the actor is not a valid name";
-pub const OTHER_ACTOR: &str = "this actor belongs to another user";
-
 fn actor_name(actor: &str) -> bool {
     (1..=128).contains(&actor.len())
         && actor
@@ -334,14 +332,14 @@ impl Directory {
         let tx = c.transaction()?;
         let Invite { user, tenant, by } = spendable(&tx, code, now)?;
         if profile_part(&user) != Some(profile) {
-            return Err(StoreError::Refused(OTHER_PROFILE));
+            return Err(StoreError::Declined(Reason::OtherProfile));
         }
         if !actor_name(actor) {
-            return Err(StoreError::Refused(BAD_ACTOR));
+            return Err(StoreError::Declined(Reason::BadActor));
         }
         let foreign = by.as_deref().is_some_and(|b| b != user);
         if !actor_free(&tx, actor, &user, foreign)? {
-            return Err(StoreError::Refused(OTHER_ACTOR));
+            return Err(StoreError::Declined(Reason::OtherActor));
         }
         if foreign && has_devices(&tx, &user)? {
             return Err(StoreError::Refused(

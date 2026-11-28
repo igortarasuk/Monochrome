@@ -117,7 +117,7 @@ fn an_acknowledged_pick_is_stored_through_the_pool() {
     use mono_agents::harness::transcript::replay;
     use mono_agents::harness::{Recorder, Replayed};
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let mut v = page(None);
     let c = ctx(&pool, Path::new("/"));
     let Effect::StartAgent { id, .. } = v.model.start_agent("claude", false) else {
@@ -154,7 +154,7 @@ fn an_acknowledged_pick_is_stored_through_the_pool() {
 #[test]
 fn without_a_shell_the_new_tab_says_why() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let mut v = page(None);
     settle(&mut v, &ctx(&pool, Path::new("/")), vec![Msg::NewShell]);
     let Kind::Shell(s) = &v.model.tabs[0].kind else {
@@ -166,7 +166,7 @@ fn without_a_shell_the_new_tab_says_why() {
 #[test]
 fn a_shell_that_cannot_start_says_why() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let dir = tempfile::tempdir().unwrap();
     let mut v = page(Some("/nonexistent/acme-shell"));
     settle(&mut v, &ctx(&pool, dir.path()), vec![Msg::NewShell]);
@@ -184,7 +184,7 @@ fn a_shell_that_cannot_start_says_why() {
 #[test]
 fn a_started_shell_draws_its_frames_and_closes_when_they_end() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let _ = v.model.new_shell();
@@ -217,7 +217,7 @@ fn a_started_shell_draws_its_frames_and_closes_when_they_end() {
 #[test]
 fn a_start_for_a_closed_or_failed_tab_is_dropped() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let _ = v.update(Msg::NewShell, &c);
@@ -240,7 +240,7 @@ fn a_start_for_a_closed_or_failed_tab_is_dropped() {
 #[test]
 fn page_messages_reach_the_model() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     settle(&mut v, &c, vec![Msg::NewShell, Msg::Split(Axis::Row)]);
@@ -283,7 +283,7 @@ fn opened_repo() -> (tempfile::TempDir, Arc<jobs::Session>) {
 #[test]
 fn resolve_with_agent_runs_the_fake_session_to_its_end() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -349,7 +349,7 @@ fn resolve_with_agent_runs_the_fake_session_to_its_end() {
 #[test]
 fn a_send_into_an_ended_session_continues_its_conversation() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -440,7 +440,7 @@ fn send_text(v: &mut SessionView, c: &Ctx<'_>, id: TabId, text: &str) {
 #[test]
 fn a_second_opinion_runs_the_same_conversation_forked_in_a_new_tab() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -480,7 +480,7 @@ fn a_second_opinion_runs_the_same_conversation_forked_in_a_new_tab() {
 #[test]
 fn split_panes_scroll_their_own_transcripts() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -523,7 +523,7 @@ fn split_panes_scroll_their_own_transcripts() {
 #[test]
 fn a_session_of_a_removed_worktree_takes_no_message_and_spawns_nothing() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -553,7 +553,7 @@ fn a_session_of_a_removed_worktree_takes_no_message_and_spawns_nothing() {
 #[test]
 fn a_continue_into_a_vanished_worktree_stops_as_read_only() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -595,7 +595,7 @@ fn a_rows(v: &SessionView, id: TabId, current: bool) -> usize {
 #[test]
 fn an_agent_without_an_open_repository_fails_visibly() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     assert!(drain(v.resolve(&c)).is_empty());
@@ -617,7 +617,7 @@ fn an_agent_without_an_open_repository_fails_visibly() {
 #[test]
 fn an_agent_start_for_a_closed_tab_ends_the_session() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -645,7 +645,7 @@ fn an_agent_start_for_a_closed_tab_ends_the_session() {
 #[test]
 fn scrolling_the_transcript_rewraps_it_at_the_new_width() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = transcript_page();
     let id = v.model.active.unwrap();
@@ -682,7 +682,7 @@ fn short_tab(v: &mut SessionView) -> TabId {
 #[test]
 fn a_new_session_lays_its_transcript_at_the_pane_width_from_the_start() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let size = Size::new(1900.0, 900.0);
     let mut v = page(None);
@@ -869,7 +869,7 @@ fn scene_a_finished_session_body_has_no_cost_or_done_line() {
 fn scene_a_split_and_a_shell_error_fit() {
     for (ui, w) in SCENES {
         let rt = runtime();
-        let pool = Pool(rt.handle().clone());
+        let pool = Pool::new(rt.handle().clone());
         let mut v = transcript_page();
         v.follow(look(ui));
         let c = ctx(&pool, Path::new("/"));
@@ -1055,7 +1055,7 @@ fn while_an_ask_waits_send_is_off_and_says_why() {
 #[test]
 fn an_answer_through_the_page_reaches_the_link_and_the_transcript() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id) = asking_page(None);
     settle(
@@ -1083,7 +1083,7 @@ fn an_answer_through_the_page_reaches_the_link_and_the_transcript() {
 #[test]
 fn a_double_click_on_allow_answers_one_ask_only() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut b = asked(None);
     if let SessionEvent::PermissionAsked(a) = &mut b {
@@ -1384,7 +1384,7 @@ fn ctrl_enter_sends_and_other_keys_edit() {
 #[test]
 fn another_tab_and_back_keeps_the_transcripts_place() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let agent = long_tab(&mut v, 300);
@@ -1417,7 +1417,7 @@ fn running_rows(repo: &Arc<jobs::Session>) -> Vec<mono_core::domain::Session> {
 #[test]
 fn a_stopped_starting_agent_ends_its_row_when_the_start_lands() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -1445,7 +1445,7 @@ fn a_stopped_starting_agent_ends_its_row_when_the_start_lands() {
 #[test]
 fn a_row_ends_through_the_db_when_no_repository_is_open() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("mono.db");
     let store = mono_core::store::Store::open(&db).unwrap();
@@ -1522,7 +1522,7 @@ fn started_shell(v: &mut SessionView, c: &Ctx<'_>) -> (TabId, Arc<TermHandle>) {
 #[test]
 fn closing_a_tab_or_quitting_ends_a_shell_that_ignores_hangup() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let dir = tempfile::tempdir().unwrap();
     let sh = stubborn_shell(dir.path());
     let c = ctx(&pool, dir.path());
@@ -1605,7 +1605,7 @@ fn a_pool_that_is_gone_ends_the_session_jobs_in_their_own_words() {
         mono_agents::harness::Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap();
     let handle = live.handle().clone();
     drop(live);
-    let pool = Pool(handle);
+    let pool = Pool::new(handle);
     let c = Ctx {
         pool: &pool,
         root: &repo.root,
@@ -1639,7 +1639,7 @@ fn a_pool_that_is_gone_ends_the_session_jobs_in_their_own_words() {
 #[test]
 fn a_prompted_agent_is_titled_and_holds_its_prompt_unsent() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let _ = drain(v.start_prompted(&c, "ENG-1 Fix the widget".into(), "Work on this"));
@@ -1652,7 +1652,7 @@ fn a_prompted_agent_is_titled_and_holds_its_prompt_unsent() {
 #[test]
 fn a_mono_start_carries_its_binding_once_and_a_later_start_none() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let mono = mono_core::domain::Mono {
@@ -1686,7 +1686,7 @@ fn a_mono_start_carries_its_binding_once_and_a_later_start_none() {
 #[test]
 fn a_mono_start_checks_the_monos_profile_not_the_projects() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let work = Profile {
@@ -1788,7 +1788,7 @@ fn scene_the_review_button_shows_only_for_a_session_in_its_own_worktree() {
 #[test]
 fn a_lost_pool_ends_a_worktree_retire_with_its_own_words() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
     let (_dir, repo) = opened_repo();
     let c = Ctx {
@@ -1816,7 +1816,7 @@ fn a_lost_pool_ends_a_worktree_retire_with_its_own_words() {
 #[test]
 fn an_agent_started_with_a_chosen_profile_keeps_its_name_on_the_tab() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -2031,7 +2031,7 @@ fn a_live_init_line_fills_an_empty_project_model_and_mode_once() {
     let ask = include_str!("../../../../../tests/fixtures/claude/permission-ask.jsonl");
     let started = || ask.lines().find_map(parse_line).unwrap();
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = v.seat_agent(model::Header::default(), None, Vec::new());
@@ -2084,7 +2084,7 @@ fn a_composer_chip_opens_its_menu_and_a_pick_sets_the_tab_and_the_launch() {
     let help = include_str!("../../../../../tests/fixtures/claude/help.txt");
     v.set_choices(Ok(mono_agents::harness::models::parse_help(help).unwrap()));
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     assert!(v.menu_view(Look::DEFAULT).is_none());
     settle(
@@ -2206,7 +2206,7 @@ fn end_of(v: &SessionView, id: TabId) -> f32 {
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn each_tab_keeps_its_place_and_a_new_one_opens_at_its_end() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let a = long_tab(&mut v, 200);
@@ -2233,7 +2233,7 @@ fn each_tab_keeps_its_place_and_a_new_one_opens_at_its_end() {
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn new_output_lands_at_the_bottom_and_a_transcript_at_its_end_follows_it() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = long_tab(&mut v, 100);
@@ -2280,7 +2280,7 @@ fn new_output_lands_at_the_bottom_and_a_transcript_at_its_end_follows_it() {
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn the_page_shown_again_puts_the_transcript_back() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = long_tab(&mut v, 200);
@@ -2306,7 +2306,7 @@ fn press_to_end(v: &SessionView) -> Option<Vec<Msg>> {
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn the_to_end_button_shows_off_the_end_and_brings_the_transcript_back_to_follow() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = long_tab(&mut v, 200);
@@ -2352,7 +2352,7 @@ fn the_to_end_button_shows_off_the_end_and_brings_the_transcript_back_to_follow(
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn to_end_for_a_tab_that_is_not_shown_moves_nothing() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let a = long_tab(&mut v, 200);
@@ -2444,7 +2444,7 @@ fn the_meta_shows_the_run_and_the_session_cost_after_a_resume() {
 #[test]
 fn a_secret_in_the_composer_asks_first_and_sends_masked() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -2604,7 +2604,7 @@ fn tab_with_commands(v: &mut SessionView, commands: &[&str]) -> TabId {
 #[test]
 fn a_slash_offers_the_commands_the_harness_named_and_tab_takes_one() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["review", "clear", "compact", "model"]);
@@ -2633,7 +2633,7 @@ fn a_slash_offers_the_commands_the_harness_named_and_tab_takes_one() {
 #[test]
 fn the_list_moves_with_the_arrows_and_closes_on_escape_or_a_space() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["clear", "compact"]);
@@ -2662,7 +2662,7 @@ fn the_list_moves_with_the_arrows_and_closes_on_escape_or_a_space() {
 #[test]
 fn a_tab_whose_harness_named_no_command_offers_none() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2689,7 +2689,7 @@ fn rows_of(v: &SessionView, id: TabId) -> Vec<String> {
 #[test]
 fn slash_model_sets_the_chip_and_an_unknown_name_is_refused() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let help = include_str!("../../../../../tests/fixtures/claude/help.txt");
@@ -2734,7 +2734,7 @@ fn slash_model_sets_the_chip_and_an_unknown_name_is_refused() {
 #[test]
 fn slash_model_alone_names_the_model_and_sends_nothing() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["model"]);
@@ -2756,7 +2756,7 @@ fn slash_model_alone_names_the_model_and_sends_nothing() {
 #[test]
 fn slash_clear_opens_a_new_session_and_keeps_the_old_transcript() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["clear"]);
@@ -2772,7 +2772,7 @@ fn slash_clear_opens_a_new_session_and_keeps_the_old_transcript() {
 #[test]
 fn a_command_the_page_does_not_own_goes_to_the_harness() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["compact", "review"]);
@@ -2791,7 +2791,7 @@ fn shot() -> crate::clipboard::Pasted {
 #[test]
 fn a_pasted_image_waits_in_the_composer_and_can_be_dropped() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2813,7 +2813,7 @@ fn a_pasted_image_waits_in_the_composer_and_can_be_dropped() {
 #[test]
 fn an_image_asks_once_a_session_before_it_goes_to_the_model() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2856,7 +2856,7 @@ fn an_image_asks_once_a_session_before_it_goes_to_the_model() {
 #[test]
 fn several_pasted_images_wait_and_go_as_several_attachments() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2878,7 +2878,7 @@ fn several_pasted_images_wait_and_go_as_several_attachments() {
 #[test]
 fn a_clipboard_without_an_image_pastes_its_text_and_a_failure_is_told() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2981,7 +2981,7 @@ fn with_clipboard(task: Task<Msg>, board: Option<&str>) -> Vec<Msg> {
 #[test]
 fn a_clipboard_without_an_image_hands_the_box_its_text() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -2998,7 +2998,7 @@ fn a_clipboard_without_an_image_hands_the_box_its_text() {
 #[test]
 fn ctrl_v_reads_the_clipboard_in_the_pool() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -3012,7 +3012,7 @@ fn ctrl_v_reads_the_clipboard_in_the_pool() {
 #[test]
 fn a_press_on_a_suggested_command_takes_it_into_the_box() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["review", "clear"]);
@@ -3074,7 +3074,7 @@ fn engineer_rows(session: SessionId) -> Vec<mono_agents::audit::Hit> {
 fn a_message_sent_from_the_composer_is_archived_as_an_engineer_row() {
     let _ = wired_archive();
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -3114,7 +3114,7 @@ fn a_vault_value_typed_in_the_composer_is_archived_by_its_name() {
     )
     .unwrap();
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let mut c = ctx(&pool, Path::new("/"));
     c.gate = Some(gate);
     let mut v = page(None);
@@ -3137,7 +3137,7 @@ fn a_vault_value_typed_in_the_composer_is_archived_by_its_name() {
 #[test]
 fn a_lost_secret_scan_keeps_the_text_and_says_nothing_was_sent() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -3191,7 +3191,7 @@ fn deliver_to(v: &mut SessionView, pending: mono_agents::approver::Pending) {
 fn a_broker_card_draws_its_fields_and_one_press_answers_once() {
     use mono_agents::broker::Decision;
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id) = seated(vec![]);
     let session = SessionId::new();
@@ -3267,7 +3267,7 @@ fn with_a_shell_tab_shown_the_card_goes_to_an_agent_tab_of_the_project() {
 #[test]
 fn with_no_agent_tab_the_asker_is_denied_and_the_page_says_so() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let (pending, asker) = broker_ask(None);
@@ -3569,7 +3569,7 @@ fn scene_finished_cards_fold_to_one_row_each() {
 fn an_answered_ask_is_archived_as_an_engineer_permission_row() {
     let _ = wired_archive();
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id) = asking_page(None);
     let session = SessionId::new();
@@ -3597,7 +3597,7 @@ fn an_answered_ask_is_archived_as_an_engineer_permission_row() {
 #[test]
 fn a_blur_releases_only_its_own_terminal() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let _ = v.model.new_shell();
@@ -3612,7 +3612,7 @@ fn a_blur_releases_only_its_own_terminal() {
 #[test]
 fn the_slash_list_keeps_its_place_when_scrolled_and_ignores_other_tabs() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &["review", "clear", "compact"]);
@@ -3642,7 +3642,7 @@ fn the_slash_list_keeps_its_place_when_scrolled_and_ignores_other_tabs() {
 #[test]
 fn send_does_nothing_without_a_box_text_or_while_a_scan_runs() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -3664,7 +3664,7 @@ fn send_does_nothing_without_a_box_text_or_while_a_scan_runs() {
 #[test]
 fn the_guard_card_says_storing_and_then_why_the_store_failed() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -3739,7 +3739,7 @@ fn a_menu_checks_what_its_chip_shows_and_saves_it() {
     use super::agent::Out;
     let ask = include_str!("../../../../../tests/fixtures/claude/permission-ask.jsonl");
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let help = include_str!("../../../../../tests/fixtures/claude/help.txt");
@@ -3818,7 +3818,7 @@ fn a_profile_name_resolves_only_to_a_stored_profile() {
 #[test]
 fn a_continue_under_a_removed_profile_is_refused_and_spawns_nothing() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let fake = fake();
     let env = SessionEnv {
@@ -3870,7 +3870,7 @@ fn the_main_checkout_is_busy_with_dirty_buffers_or_a_session_in_it() {
     use super::agent::AgentLink;
     use super::model::Header;
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let root = Path::new("/home/acme/project");
     let mut v = page(None);
     let clean = ctx(&pool, root);
@@ -3962,7 +3962,7 @@ fn the_header_offers_a_second_opinion_on_a_named_conversation() {
 #[test]
 fn a_continue_that_cannot_start_gives_the_draft_back() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -3985,7 +3985,7 @@ fn a_continue_that_cannot_start_gives_the_draft_back() {
 #[test]
 fn a_message_the_harness_refused_goes_back_to_the_box() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4050,7 +4050,7 @@ const QUESTION_CAPTURE: &str =
 #[test]
 fn the_composer_never_answers_a_shown_question() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let root = std::path::PathBuf::from("/srv/acme");
     let c = ctx(&pool, &root);
     let mut v = page(None);
@@ -4080,7 +4080,7 @@ fn the_composer_never_answers_a_shown_question() {
 #[test]
 fn a_continue_effect_for_a_gone_worktree_spawns_nothing() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4115,7 +4115,7 @@ fn a_continue_effect_for_a_gone_worktree_spawns_nothing() {
 fn a_lookup_without_an_archive_says_none_is_open() {
     use mono_agents::harness::Usage;
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let dir = tempfile::tempdir().unwrap();
     let c = ctx(&pool, dir.path());
     let mut v = page(None);
@@ -4166,7 +4166,7 @@ fn a_lookup_without_an_archive_says_none_is_open() {
 #[test]
 fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4256,7 +4256,7 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
 #[test]
 fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4309,7 +4309,7 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
 #[test]
 fn a_superseded_start_does_not_take_the_place_of_the_newer_one() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4362,7 +4362,7 @@ fn a_superseded_start_does_not_take_the_place_of_the_newer_one() {
 #[test]
 fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
     let c = Ctx {
         pool: &pool,
@@ -4401,7 +4401,7 @@ fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
 #[allow(clippy::float_cmp, reason = "offsets are whole pixels, exact")]
 fn a_sent_message_brings_the_transcript_to_its_end_and_follows() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = long_tab(&mut v, 200);
@@ -4539,7 +4539,7 @@ fn expired_cache() -> mono_agents::audit::CacheState {
 #[test]
 fn a_message_into_an_expired_cache_asks_first_and_resume_sends_it() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -4570,7 +4570,7 @@ fn a_message_into_an_expired_cache_asks_first_and_resume_sends_it() {
 #[test]
 fn fresh_session_from_the_expired_card_moves_the_draft_to_a_new_tab() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = tab_with_commands(&mut v, &[]);
@@ -4675,7 +4675,7 @@ fn a_handed_off_prompt_leaves_the_cursor_at_its_end() {
 #[test]
 fn a_second_send_with_an_empty_composer_pushes_the_queued_message_now() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let model::Effect::StartAgent { id, .. } = v.model.start_agent("claude", true) else {
