@@ -14,9 +14,11 @@ rusqlite.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 time.workspace = true
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 libc.workspace = true
 nix.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
 regex.workspace = true
 globset.workspace = true
 zeroize.workspace = true

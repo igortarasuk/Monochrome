@@ -9,7 +9,7 @@ use iced::{Element, Task};
 use mono_core::domain::MonoId;
 use mono_core::events::{Bus, Event};
 use mono_core::store::profiles::Profiled;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use self::page::{Effect, Msg, PageModel};
 use crate::pages::{Ask, Env, Host, Roster, Step};
@@ -25,18 +25,18 @@ pub(crate) struct MonosView {
     pool: Pool,
     db: Option<PathBuf>,
     bus: Bus,
-    offset: UtcOffset,
+    zone: LocalZone,
     pub(crate) model: PageModel,
     list: VirtualList,
 }
 
 impl MonosView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, bus: Bus, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, bus: Bus, zone: LocalZone) -> Self {
         Self {
             pool,
             db,
             bus,
-            offset,
+            zone,
             model: PageModel::default(),
             list: VirtualList::token(LIST, Look::row2),
         }
@@ -112,7 +112,7 @@ impl MonosView {
     }
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
-        self.model.view(l, &self.list, self.offset)
+        self.model.view(l, &self.list, &self.zone)
     }
 }
 
@@ -124,7 +124,7 @@ impl Host for MonosView {
             env.pool.clone(),
             env.db.clone(),
             env.bus.clone(),
-            env.offset,
+            env.zone.clone(),
         )
     }
 

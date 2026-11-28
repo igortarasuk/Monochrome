@@ -39,7 +39,7 @@ impl App {
             v = v
                 .with_runners(self.runners.clone())
                 .with_lint(self.diag_cache.clone(), self.lint_cancel.clone())
-                .with_offset(self.offset);
+                .with_zone(self.zone.clone());
             v.follow(self.look);
             let _ = v.apply(repo_model::Msg::ShowIgnored(self.show_ignored));
             let _ = v.apply(repo_model::Msg::Trailing(self.trailing));

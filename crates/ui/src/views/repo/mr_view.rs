@@ -79,7 +79,7 @@ struct RowCtx {
 fn tip<'a>(l: Look, target: Element<'a, Msg>, why: &str) -> Element<'a, Msg> {
     tooltip(
         target,
-        crate::kit::button::tip_box(l, why.to_owned()),
+        crate::kit::tip::tip_box(l, why.to_owned()),
         tooltip::Position::Top,
     )
     .into()

@@ -251,7 +251,7 @@ pub enum PdfDoc {
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 4.0;
 pub const ZOOM_STEP: f32 = 1.25;
-pub const PAGE_GAP: f32 = 8.0;
+pub const PAGE_GAP: f32 = crate::theme::MAX_PAD;
 const WIDTH_STEP: f32 = 2.0;
 
 #[derive(Debug)]

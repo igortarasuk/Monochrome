@@ -42,7 +42,8 @@ use iced::keyboard::key::Named;
 use iced::window;
 use mono_core::events::Bus;
 use mono_core::layout::splits::Axis;
-use mono_core::settings::Scope;
+use mono_core::settings::{Scope, Setting};
+use mono_core::zone::LocalZone;
 use mono_git::read::DirEntry;
 use mono_git::state::HeadState;
 use std::time::Instant;
@@ -179,18 +180,18 @@ fn app() -> (App, tokio::runtime::Runtime) {
         bus: Bus::new(),
         agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let none = || std::ffi::OsString::from("/nonexistent/bin");
     app.rail = std::mem::replace(
         &mut app.rail,
-        ProjectsView::new(Pool::new(rt.handle().clone()), None),
+        ProjectsView::new(Pool::new(rt.handle().clone()), None, LocalZone::utc()),
     )
     .with_search_path(none());
     app.pages.calendar = CalendarView::new(
         Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     )
     .with_search_path(none());
     (app, rt)
@@ -915,7 +916,7 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
         bus: Bus::new(),
         agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let id = RepoId::new();
     let project = Project {
@@ -1288,7 +1289,7 @@ fn app_on(db: &std::path::Path) -> (App, tokio::runtime::Runtime) {
         bus: Bus::new(),
         agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let _ = app.update(Message::WidthLoaded(layout::read_width(db)));
     (app, rt)
@@ -3028,7 +3029,7 @@ mod forge {
             bus: Bus::new(),
             agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
         app.runners = runners;
@@ -3081,7 +3082,7 @@ mod forge {
             bus: Bus::new(),
             agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
         app.runners = runners;
@@ -3166,7 +3167,7 @@ mod forge {
             bus: Bus::new(),
             agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let project = Project {
             id: RepoId::new(),
@@ -3211,7 +3212,7 @@ mod forge {
             bus: Bus::new(),
             agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, counts) = counting_with(b"[]");
         app.runners = runners;
@@ -3450,7 +3451,7 @@ mod forge {
             bus: Bus::new(),
             agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let fixture = include_bytes!("../../../../tests/fixtures/ci/glab_ci_get_branch.json");
         let (runners, _counts) = counting_with(fixture);
@@ -3523,7 +3524,6 @@ fn the_attach_menu_takes_the_arrow_keys_and_its_layer_is_drawn() {
 
 #[test]
 fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
-    use mono_core::store::{Store, settings};
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -3535,8 +3535,11 @@ fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
         none[..],
         [Message::RefreshSecs(refresher::DEFAULT_SECS)]
     ));
-    let store = Store::open(&db).unwrap();
-    settings::set_text(store.conn(), "global", "forge.refresh_secs", "15").unwrap();
+    let typed = mono_core::settings::Settings::open_at(&db).unwrap();
+    let fifteen = Setting::ForgeRefreshSecs.parse("15").unwrap();
+    typed
+        .write(&Scope::Global, Setting::ForgeRefreshSecs, &fifteen)
+        .unwrap();
     let got = crate::testing::drain(refresh_period(&pool, db));
     assert!(matches!(got[..], [Message::RefreshSecs(15)]), "{got:?}");
 }
@@ -5087,7 +5090,7 @@ fn booting_over_a_database_reads_the_saved_layout_off_the_ui_thread() {
         bus: Bus::new(),
         agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let wanted = [
         "RailWidthLoaded",

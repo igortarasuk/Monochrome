@@ -43,7 +43,12 @@ fn doc(repo: RepoId, rows: Vec<NoteRow>) -> Arc<NotesDoc> {
 
 fn shown(rows: Vec<NoteRow>) -> (NotesView, tokio::runtime::Runtime, RepoId) {
     let (pool, rt) = pool();
-    let mut v = NotesView::new(pool, None, time::UtcOffset::UTC, Trust::default());
+    let mut v = NotesView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let fx = v.model.update(M::Opened);
@@ -145,7 +150,12 @@ fn a_row_says_where_it_came_from_and_what_it_offers() {
 #[test]
 fn the_page_says_what_it_waits_for() {
     let (pool, _rt) = pool();
-    let mut v = NotesView::new(pool, None, time::UtcOffset::UTC, Trust::default());
+    let mut v = NotesView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     assert!(sees(&v, "No projects yet."));
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
@@ -444,7 +454,12 @@ fn a_new_note_needs_a_body_and_cancel_closes_the_form() {
     let _ = v.model.update(M::CancelEdit);
     assert!(v.model.draft.is_none());
     let (pool, _rt) = pool();
-    let mut none = NotesView::new(pool, None, time::UtcOffset::UTC, Trust::default());
+    let mut none = NotesView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     assert!(none.model.update(M::New).is_empty(), "no project");
     assert!(drain(none.open()).is_empty());
     let _ = none.model.update(M::Title("t".into()));
@@ -455,7 +470,12 @@ fn a_new_note_needs_a_body_and_cancel_closes_the_form() {
 #[test]
 fn picking_a_project_resets_and_reads_it() {
     let (pool, _rt) = pool();
-    let mut v = NotesView::new(pool, None, time::UtcOffset::UTC, Trust::default());
+    let mut v = NotesView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     let (a, b) = (RepoId::new(), RepoId::new());
     v.set_projects(vec![(b, "beta".into()), (a, "acme".into())], Some(b));
     assert_eq!(v.model.repo(), Some(b));
@@ -494,7 +514,12 @@ fn list_and_detail_never_overlap_wide_or_stacked() {
 #[test]
 fn the_page_runs_its_jobs_in_the_pool_and_reports_back() {
     let (pool, _rt) = pool();
-    let mut v = NotesView::new(pool, None, time::UtcOffset::UTC, Trust::default());
+    let mut v = NotesView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let read = drain(v.open());

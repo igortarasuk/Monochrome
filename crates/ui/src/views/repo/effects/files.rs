@@ -11,11 +11,12 @@ use mono_core::domain::RepoId;
 use mono_core::editor::find::FindJob;
 use mono_core::editor::load::Loader;
 use mono_core::editor::{CheckJob, HunkJob, MinimapJob, ParseJob, SaveJob};
+use mono_core::environment::Launch;
 use mono_core::layout::splits::Splits;
 
 use super::Jobs;
 use crate::views::repo::model::{self, ErrorCard, Tab};
-use crate::views::repo::{LaunchEnv, Msg, died, jobs};
+use crate::views::repo::{Msg, died, jobs};
 use model::Msg as M;
 
 /// A file inside an agent's worktree: the worktree root and the path under it.
@@ -57,7 +58,7 @@ pub(super) fn fs_op(
     j: &Jobs<'_>,
     op: model::explorer_ops::FsOp,
     now: time::OffsetDateTime,
-    env: &LaunchEnv,
+    env: &Launch,
 ) -> Task<Msg> {
     let asked = op.clone();
     let (data_home, home) = (env.data_home.clone(), env.home.clone());

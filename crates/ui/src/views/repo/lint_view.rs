@@ -67,7 +67,7 @@ impl RepoView {
             )
             .width(Length::Fill)
             .clip(true),
-            kit::button::with_tip(
+            kit::tip::with_tip(
                 l,
                 kit::button::icon_button_small(l, Ui::ArrowsClockwise, again),
                 "Run the linters again".to_owned(),

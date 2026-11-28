@@ -5,6 +5,10 @@ use mono_core::settings::{GitIdentity, ProfileLine};
 
 pub const CONFIG_ENV: &str = "CLAUDE_CONFIG_DIR";
 
+/// The variable the agent CLI reads for its API endpoint: the app sets it to its egress proxy,
+/// and reads it once at boot to learn the engineer's own endpoint.
+pub const BASE_URL_ENV: &str = "ANTHROPIC_BASE_URL";
+
 pub const NO_PROFILE: &str = "no Claude profile: add one in Settings → Agents";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

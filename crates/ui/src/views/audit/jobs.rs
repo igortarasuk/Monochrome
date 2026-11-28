@@ -10,12 +10,13 @@ use mono_core::settings::{
     Scope, SessionAudit, Settings, edit_rules, edit_rules_marked, pin_to_project, project_key,
     rules_for, stored_rules_marked,
 };
+use mono_core::zone::LocalZone;
 use mono_git::parse::log::Commit;
 use mono_git::read;
 use mono_git::run::Git;
 use serde_json::Value;
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, UtcOffset};
 
 use super::model::Traced;
 use super::model::{CommitLine, Facts, Query, READ, Target, WhyLink};
@@ -94,10 +95,10 @@ pub(super) fn query(
     q: &Query,
     after: Option<i64>,
     now: OffsetDateTime,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<Hit>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
-    let mut f = q.filters(now, offset);
+    let mut f = q.filters(now, zone);
     f.after = after;
     let read = match &q.path {
         Some(path) => store.explain(path, &f),
@@ -111,10 +112,10 @@ pub(super) fn live(
     q: &Query,
     after: i64,
     now: OffsetDateTime,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<Hit>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
-    let mut f = q.filters(now, offset);
+    let mut f = q.filters(now, zone);
     f.ascending = true;
     let page = usize::try_from(f.limit.unwrap_or(READ)).unwrap_or(usize::MAX);
     let mut out: Vec<Hit> = Vec::new();
@@ -380,7 +381,7 @@ const PICKS: usize = 200;
 pub(super) fn sessions_seen(
     store: Option<&AuditStore>,
     db: Option<&Path>,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<super::model::SessionPick>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
     let seen = store.recent_sessions(PICKS).map_err(mono_core::err::text)?;
@@ -394,7 +395,7 @@ pub(super) fn sessions_seen(
                 .flatten()
         });
         let when = OffsetDateTime::parse(&at, &Rfc3339).ok().map(|t| {
-            let t = t.to_offset(offset);
+            let t = zone.to_local(t);
             format!("{:02}:{:02}", t.hour(), t.minute())
         });
         out.push(super::model::SessionPick::new(

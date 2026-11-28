@@ -14,35 +14,38 @@ const POLL: Duration = Duration::from_millis(10);
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Skipped(&'static str),
-    Imported { added: usize },
+    Imported { added: usize, path: OsString },
     Failed(String),
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-pub(crate) fn import() -> Outcome {
+/// Merges the PATH of the engineer's login shell into the given one and exports the result for
+/// the children this process starts. `shell` and `current` come from the boot environment.
+pub(crate) fn import(shell: Option<&Path>, current: &OsStr) -> Outcome {
     if std::io::stdin().is_terminal() {
         return Outcome::Skipped("started from a terminal");
     }
-    let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) else {
+    let Some(shell) = shell else {
         return Outcome::Skipped("SHELL is not set");
     };
     if !shell.is_absolute() {
         return Outcome::Skipped("SHELL is not an absolute path");
     }
-    let current = std::env::var_os("PATH").unwrap_or_default();
-    let login = match from_shell(&shell, &[], TIMEOUT) {
+    let login = match from_shell(shell, &[], TIMEOUT) {
         Ok(p) => p,
         Err(e) => return Outcome::Failed(e),
     };
-    let merged = merge(&login, &current);
+    let merged = merge(&login, current);
     let added = std::env::split_paths(&merged)
         .count()
-        .saturating_sub(std::env::split_paths(&current).count());
+        .saturating_sub(std::env::split_paths(current).count());
     #[allow(unsafe_code, reason = "boot-time set_var, no other thread yet")]
     unsafe {
-        std::env::set_var("PATH", merged);
+        std::env::set_var("PATH", &merged);
     }
-    Outcome::Imported { added }
+    Outcome::Imported {
+        added,
+        path: merged,
+    }
 }
 
 pub(crate) fn from_shell(

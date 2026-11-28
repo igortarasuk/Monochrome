@@ -1076,7 +1076,9 @@ pub(crate) fn end_row(
     outcome: &str,
     ties: &Ties,
 ) -> Result<bool, String> {
-    let _ = recorder.append(&outcome_line(outcome));
+    if let Err(e) = recorder.append(&outcome_line(outcome)) {
+        tracing::warn!("session outcome not recorded: {e}");
+    }
     crate::views::infra::harness::forget(recorder.path());
     let now = time::OffsetDateTime::now_utc();
     let ended = recorder.finish(store, model, now);

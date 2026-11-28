@@ -231,7 +231,7 @@ impl RepoView {
         )
         .matches(matches)
         .wrap(view.wrap, view.sub)
-        .blame(m.inline_blame_of(group, rel, self.offset))
+        .blame(m.inline_blame_of(group, rel, &self.zone))
         .lint(m.lint_marks_shown(rel))
         .scrollbar(!l.minimap)
         .active(keys);

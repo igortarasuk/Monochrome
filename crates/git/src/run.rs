@@ -57,10 +57,20 @@ impl Git {
         }
     }
 
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
+    /// Git from the process `PATH`. The one read of the environment below the binaries, for the
+    /// callers that have no boot value to pass (frozen in the architecture tests); a caller
+    /// that has one uses `locate_in`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "frozen: callers without a boot value"
+    )]
     pub fn locate() -> Result<Self, GitError> {
         let path = std::env::var_os("PATH").ok_or(GitError::NotFound)?;
-        mono_core::process::find_on_path(&path, "git")
+        Self::locate_in(&path)
+    }
+
+    pub fn locate_in(path: &std::ffi::OsStr) -> Result<Self, GitError> {
+        mono_core::process::find_on_path(path, "git")
             .map(|p| Self::new(p.canonicalize().unwrap_or(p)))
             .ok_or(GitError::NotFound)
     }

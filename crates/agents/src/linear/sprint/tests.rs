@@ -2,6 +2,7 @@ use super::*;
 use crate::linear::client::Secret;
 use crate::linear::testserver::{fixture, serve};
 use mono_core::rules::sprint::build_plan;
+use mono_core::zone::LocalZone;
 use time::macros::offset;
 
 fn client(endpoint: &str) -> Client {
@@ -208,7 +209,11 @@ fn the_plan_of_the_captured_sprint_adds_up() {
             .sum()
     };
     let sprint = sprint_from(&raw);
-    let plan = build_plan(sprint.cycle.as_ref(), &sprint.issues, offset!(+3));
+    let plan = build_plan(
+        sprint.cycle.as_ref(),
+        &sprint.issues,
+        &LocalZone::fixed(offset!(+3)),
+    );
     assert_eq!(plan.days.len(), 5);
     assert_eq!(Some(plan.days[0].date), parse_date("2026-10-12"));
     assert_eq!(Some(plan.days[4].date), parse_date("2026-10-16"));
@@ -227,7 +232,11 @@ fn the_plan_of_the_captured_sprint_adds_up() {
 #[test]
 fn the_local_day_of_closing_decides_the_column() {
     let sprint = sprint_from(&json_of("active_cycle.json"));
-    let plan = build_plan(sprint.cycle.as_ref(), &sprint.issues, offset!(+3));
+    let plan = build_plan(
+        sprint.cycle.as_ref(),
+        &sprint.issues,
+        &LocalZone::fixed(offset!(+3)),
+    );
     let tuesday: Vec<&str> = plan.days[1].issues.iter().map(|i| &*i.identifier).collect();
     assert_eq!(tuesday, ["ENG-59", "ENG-61"]);
     let ids_of = |day: usize| -> Vec<&str> {

@@ -11,7 +11,7 @@ use crate::kit;
 use crate::tabs::Tab;
 use crate::theme::Look;
 
-const SESSIONS_GAP: f32 = 8.0;
+const SESSIONS_GAP: f32 = crate::theme::MAX_PAD;
 pub(super) const SESSION_SEARCH: &str = "repo-sessions-search";
 const NEW_TIP: &str = "New session";
 const IGNORED_TIP: &str = "Show Ignored Files";

@@ -8,7 +8,7 @@ use crate::kit::button::icon_button_small;
 use crate::theme::{self, Look, color};
 
 pub(crate) const TOP: f32 = 12.0;
-pub(crate) const PAD: f32 = 8.0;
+pub(crate) const PAD: f32 = theme::MAX_PAD;
 pub(crate) const GAP: f32 = 4.0;
 
 pub(crate) fn label_text<'a>(l: Look, s: impl Into<String>) -> iced::widget::Text<'a> {

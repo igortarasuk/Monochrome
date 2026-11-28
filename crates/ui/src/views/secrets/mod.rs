@@ -9,7 +9,7 @@ use std::time::Duration;
 use iced::{Element, Subscription, Task};
 use mono_agents::secrets::Use;
 use mono_core::store::profiles::Profiled;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use self::model::{Effect, SecretsModel};
 use crate::clipboard::Cleared;
@@ -37,7 +37,7 @@ fn died<T>() -> Result<T, String> {
 pub(crate) struct SecretsView {
     pool: Pool,
     env: jobs::Env,
-    offset: UtcOffset,
+    zone: LocalZone,
     pub(crate) model: SecretsModel,
     list: VirtualList,
     trail_list: VirtualList,
@@ -46,7 +46,7 @@ pub(crate) struct SecretsView {
 }
 
 impl SecretsView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone, trust: Trust) -> Self {
         Self {
             pool,
             env: jobs::Env {
@@ -54,7 +54,7 @@ impl SecretsView {
                 gate: trust.gate,
                 archive: trust.audit,
             },
-            offset,
+            zone,
             model: SecretsModel::default(),
             list: VirtualList::token(LIST, Look::row2),
             trail_list: VirtualList::rows(TRAIL),
@@ -222,7 +222,7 @@ impl Host for SecretsView {
         Self::new(
             env.pool.clone(),
             env.db.clone(),
-            env.offset,
+            env.zone.clone(),
             env.wiring.trust(),
         )
     }

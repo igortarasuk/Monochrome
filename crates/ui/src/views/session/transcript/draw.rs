@@ -584,11 +584,8 @@ pub(crate) fn question<'a, M: Clone + 'a>(
         let pressed: Element<'a, M> = if q.multi_select {
             let label = o.label.clone();
             let toggle = (on.toggle)(label.clone());
-            iced::widget::checkbox(picks.contains(&o.label))
+            kit::input::check(l, picks.contains(&o.label))
                 .label(label)
-                .text_size(l.ui)
-                .font(theme::ui_font())
-                .style(move |_, status| kit::input::check_style(l, status))
                 .on_toggle(move |_| toggle.clone())
                 .into()
         } else {
@@ -617,19 +614,7 @@ pub(crate) fn question<'a, M: Clone + 'a>(
         ]
         .spacing(span(l, 1)),
     );
-    container(body)
-        .padding(kit::card::PAD)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(color(l.raised()).into()),
-            border: border::Border {
-                color: color(edge),
-                width: 1.0,
-                radius: l.radius_popover().into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    kit::card::outlined(l, edge, body).into()
 }
 
 #[cfg(test)]

@@ -84,14 +84,7 @@ pub(crate) fn chip<'a, M: 'a>(l: Look, b: Badge) -> Element<'a, M> {
     .align_y(iced::alignment::Vertical::Center);
     container(face)
         .padding([1.0, 6.0])
-        .style(move |_| container::Style {
-            border: Border {
-                color: color(l.border_strong()),
-                width: 1.0,
-                radius: l.radius_row().into(),
-            },
-            ..container::Style::default()
-        })
+        .style(move |_| kit::line::outline(l))
         .into()
 }
 
@@ -405,7 +398,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
     busy: bool,
     on: impl Fn(CardMsg) -> M,
 ) -> Element<'a, M> {
-    const GAP: f32 = 8.0;
+    const GAP: f32 = theme::MAX_PAD;
     let mut col =
         column![l.text(TITLE).size(l.meta()).color(color(theme::TEXT_MUTED))].spacing(GAP);
     let choice = c.choice();
@@ -530,32 +523,6 @@ pub(crate) const SEG_PAD: f32 = 2.0;
 const SEG_SIDE: f32 = 10.0;
 const SEG_TRIM: f32 = 6.0;
 
-fn segment_style(
-    l: Look,
-    on: bool,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    use iced::widget::button::Status;
-    let (fill, ink) = if on {
-        (Some(l.selected()), theme::TEXT_STRONG)
-    } else if status == Status::Disabled {
-        (None, theme::TEXT_FAINT)
-    } else if matches!(status, Status::Hovered | Status::Pressed) {
-        (Some(l.raised()), theme::TEXT)
-    } else {
-        (None, theme::TEXT_MUTED)
-    };
-    iced::widget::button::Style {
-        background: fill.map(|f| color(f).into()),
-        text_color: color(ink),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..iced::widget::button::Style::default()
-    }
-}
-
 pub(crate) fn segments<'a, M: Clone + 'a>(
     l: Look,
     items: impl IntoIterator<Item = (Badge, bool, Option<M>)>,
@@ -574,19 +541,14 @@ pub(crate) fn segments<'a, M: Clone + 'a>(
         )
         .padding(0)
         .on_press_maybe(press)
-        .style(move |_, status| segment_style(l, on, status))
+        .style(move |_, status| kit::tabs::pill_style(l, on, status))
         .into()
     });
     container(row(faces).spacing(SEG_PAD))
         .padding(SEG_PAD)
         .style(move |_| container::Style {
             background: Some(color(l.surface()).into()),
-            border: Border {
-                color: color(l.border_strong()),
-                width: kit::line::HAIRLINE,
-                radius: l.radius_row().into(),
-            },
-            ..container::Style::default()
+            ..kit::line::outline(l)
         })
         .into()
 }

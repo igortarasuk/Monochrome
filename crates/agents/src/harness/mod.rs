@@ -399,8 +399,10 @@ pub(crate) fn pump_masked<R: BufRead>(
         let parsed = parse(&line);
         if let (Some(r), Some(events)) = (&recorder, &parsed) {
             for e in events {
-                if let SessionEvent::Started { session, .. } = e {
-                    let _ = r.append_conversation(session);
+                if let SessionEvent::Started { session, .. } = e
+                    && let Err(e) = r.append_conversation(session)
+                {
+                    tracing::warn!("conversation id not recorded: {e}");
                 }
             }
         }

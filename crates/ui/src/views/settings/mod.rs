@@ -97,14 +97,16 @@ pub(crate) struct SettingsView {
     alert_permission: Option<crate::notify::Permission>,
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-fn search_path() -> Option<std::ffi::OsString> {
-    std::env::var_os("PATH")
-}
-
 impl SettingsView {
     pub(crate) fn new(pool: Pool, wiring: AgentWiring) -> Self {
-        let sync = sync::SyncView::new(pool.clone());
+        let sync = sync::SyncView::new(pool.clone()).with_binary(
+            wiring
+                .launch
+                .exe
+                .as_deref()
+                .map(mono_sync::local::binary_beside),
+        );
+        let search_path = wiring.launch.path.clone();
         let embed = embed::EmbedView::new(pool.clone(), wiring.vectors.clone());
         let tools = tools::ToolsView::new(pool.clone(), wiring.clone());
         Self {
@@ -122,7 +124,7 @@ impl SettingsView {
             tools,
             look_asked: 0,
             look_shown: 0,
-            search_path: search_path(),
+            search_path,
             alert_permission: None,
         }
     }

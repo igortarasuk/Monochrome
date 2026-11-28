@@ -171,7 +171,9 @@ pub fn atomic<T, E: From<Error>>(
     match f().and_then(|v| conn.execute_batch(commit).map(|()| v).map_err(fail)) {
         Ok(v) => Ok(v),
         Err(e) => {
-            let _ = conn.execute_batch(rollback);
+            if let Err(undo) = conn.execute_batch(rollback) {
+                tracing::warn!("rollback failed, the connection may hold a transaction: {undo}");
+            }
             Err(e)
         }
     }

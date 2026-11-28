@@ -362,9 +362,13 @@ pub fn delete_branch(
     git.run(repo, &["update-ref", "-d", &full, oid], LOCAL)?;
     let section = format!("branch.{name}");
     match git.run(repo, &["config", "--remove-section", &section], LOCAL) {
-        Ok(_) | Err(GitError::Failed { .. }) => Ok(()),
-        Err(e) => Err(e),
+        Ok(_) | Err(GitError::Failed { .. }) => {}
+        Err(e) => tracing::warn!(
+            branch = name,
+            "branch deleted, its config section stays: {e}"
+        ),
     }
+    Ok(())
 }
 
 fn has_commit(git: &Git, repo: &Path, rev: &str) -> std::result::Result<bool, String> {

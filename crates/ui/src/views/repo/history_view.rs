@@ -35,8 +35,8 @@ const CELL_PAD: f32 = 6.0;
 const GAP: f32 = 4.0;
 const GLYPH: f32 = 12.0;
 const MIN_LANES: usize = 3;
-const PAD: f32 = 8.0;
-const BAR_GAP: f32 = 8.0;
+const PAD: f32 = theme::MAX_PAD;
+const BAR_GAP: f32 = theme::MAX_PAD;
 const TOOL_GAP: f32 = 2.0;
 const HEAD_PAD: f32 = 4.0;
 const LIST_INSET: f32 = 4.0;
@@ -159,10 +159,7 @@ fn side<'a>(l: Look, content: impl Into<Element<'a, Msg>>, width: f32) -> Elemen
         .width(width)
         .height(Length::Fill)
         .clip(true)
-        .style(move |_| container::Style {
-            background: Some(color(tone).into()),
-            ..Default::default()
-        })
+        .style(move |_| kit::line::fill(tone))
         .into()
 }
 
@@ -220,12 +217,7 @@ fn description(c: RowCtx<'_>, ix: usize, selected: bool) -> Element<'_, Msg> {
             tags = tags.push(tag(l, m, theme::TEXT_MUTED, false));
         }
         let all = labels.join("\n");
-        line = line.push(kit::button::with_tip(
-            l,
-            tags,
-            all,
-            tooltip::Position::Bottom,
-        ));
+        line = line.push(kit::tip::with_tip(l, tags, all, tooltip::Position::Bottom));
     }
     let upstream = doc.upstream_tag_of(ix);
     if let Some(t) = upstream {

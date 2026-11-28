@@ -145,7 +145,7 @@ impl RepoView {
             Effect::LayoutExplorer(input) => files::layout_explorer(&j, input),
             Effect::IgnoreRules(g, dir, names) => files::ignore_rules(&j, g, dir, names),
             Effect::Fs(op) => {
-                let now = time::OffsetDateTime::now_utc().to_offset(self.offset);
+                let now = self.zone.to_local(time::OffsetDateTime::now_utc());
                 files::fs_op(&j, op, now, &self.launch_env)
             }
             Effect::OpenPath(rel) => files::open_path(&j, rel, self.search_path.clone()),

@@ -7,18 +7,6 @@ fn args(a: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_known_offset_is_kept_and_an_unknown_one_becomes_utc_with_a_warning() {
-    let plus_two = time::UtcOffset::from_hms(2, 0, 0).unwrap();
-    assert_eq!(or_utc(Ok::<_, String>(plus_two)), (plus_two, None));
-    let (offset, warning) = or_utc(Err("no tz database"));
-    assert_eq!(offset, time::UtcOffset::UTC);
-    assert_eq!(
-        warning.as_deref(),
-        Some("local time offset unknown, using UTC: no tz database")
-    );
-}
-
-#[test]
 fn a_store_that_matches_the_migrations_has_no_drift_and_a_stray_table_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mono.db");

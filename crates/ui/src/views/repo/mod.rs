@@ -55,6 +55,7 @@ use iced::{Color, Element, Length, Task};
 use mono_agents::forge::RunnerFor;
 use mono_core::domain::RepoId;
 use mono_core::events::{Bus, Event};
+use mono_core::zone::LocalZone;
 
 use self::effects::{Lanes, LintWiring};
 use self::jobs::{Session, SessionRef};
@@ -172,26 +173,6 @@ impl From<model::Msg> for Msg {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-struct LaunchEnv {
-    data_home: Option<std::ffi::OsString>,
-    home: Option<std::ffi::OsString>,
-    shell: Option<PathBuf>,
-    exe: Option<PathBuf>,
-}
-
-impl LaunchEnv {
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
-    fn from_env() -> Self {
-        Self {
-            data_home: std::env::var_os("XDG_DATA_HOME"),
-            home: std::env::var_os("HOME"),
-            shell: std::env::var_os("SHELL").map(PathBuf::from),
-            exe: std::env::current_exe().ok(),
-        }
-    }
-}
-
 pub(crate) struct RepoView {
     pending_row: Option<start::RowKey>,
     id: RepoId,
@@ -252,8 +233,8 @@ pub(crate) struct RepoView {
     finder_opened: u64,
     runners: RunnerFor,
     search_path: Option<std::ffi::OsString>,
-    launch_env: LaunchEnv,
-    offset: time::UtcOffset,
+    launch_env: mono_core::environment::Launch,
+    zone: LocalZone,
     message: text_editor::Content,
     message_epoch: u32,
     layout_seq: u64,
@@ -281,7 +262,6 @@ fn job<T: Send + 'static>(
 }
 
 impl RepoView {
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
     pub(crate) fn new(
         id: RepoId,
         name: String,
@@ -291,8 +271,8 @@ impl RepoView {
         bus: Bus,
         wiring: AgentWiring,
     ) -> Self {
-        let launch_env = LaunchEnv::from_env();
-        let search_path = std::env::var_os("PATH");
+        let launch_env = wiring.launch.clone();
+        let search_path = launch_env.path.clone();
         let session_env = SessionEnv {
             shell: launch_env.shell.clone(),
             path: search_path.clone(),
@@ -358,13 +338,13 @@ impl RepoView {
             wraps: diff_view::Wraps::default(),
             look: Look::DEFAULT,
             lint: None,
-            lint_runner: Arc::new(mono_agents::lint::GitRunner),
+            lint_runner: Arc::new(mono_agents::lint::ProgramRunner),
             lint_stamps: Arc::default(),
             finder_opened: 0,
-            runners: mono_agents::forge::path_runners(),
+            runners: mono_agents::forge::path_runners(launch_env.search_path()),
             search_path,
             launch_env,
-            offset: time::UtcOffset::UTC,
+            zone: LocalZone::utc(),
             message: text_editor::Content::new(),
             message_epoch: 0,
             layout_seq: 0,
@@ -399,8 +379,8 @@ impl RepoView {
         self
     }
 
-    pub(crate) fn with_offset(mut self, offset: time::UtcOffset) -> Self {
-        self.offset = offset;
+    pub(crate) fn with_zone(mut self, zone: LocalZone) -> Self {
+        self.zone = zone;
         self
     }
 
@@ -1232,7 +1212,7 @@ fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     l.text(s.to_owned()).color(color(theme::TEXT_FAINT)).into()
 }
 
-const HEADER_PAD: f32 = 8.0;
+const HEADER_PAD: f32 = theme::MAX_PAD;
 const BODY_PAD: f32 = 4.0;
 
 fn error_card(l: Look, dismiss: Option<usize>, e: &ErrorCard) -> Element<'_, Msg> {

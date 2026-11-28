@@ -35,7 +35,7 @@ terminal would break them the same way. They keep it, so their environment is un
 
 Callers:
 
-- lint: `GitRunner` (the production `ToolRun`) runs a `Program` from `lint::launcher`;
+- lint: `ProgramRunner` (the production `ToolRun`) runs a `Program` from `lint::launcher`;
   `ToolRun` returns `process::Error`. `ToolRun` stays: it is the one test seam for running a tool
   (lint scan, models, auth status and the UI's lint tests replay through it).
 - forge: `ToolRunner` holds a `Program`; `forge::describe` reads a `process::Error`.
@@ -70,6 +70,5 @@ non-git callers now names the program instead of "git" (`claude ["auth", ...] ti
 builds, so a production call of `Git::raw` compiles there and fails only in a build without test
 targets (`cargo check --workspace`, the release build).
 
-Left: `GitRunner` is named after what it used to wrap; the rename touches one line in
-`ui/views/repo/mod.rs`. `forge::find_in`, `Git::is_executable` and `editor::is_executable` are
+Left: `forge::find_in`, `Git::is_executable` and `editor::is_executable` are
 three copies of the PATH lookup.

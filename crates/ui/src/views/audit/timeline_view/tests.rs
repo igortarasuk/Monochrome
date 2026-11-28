@@ -58,7 +58,7 @@ fn captured_page() -> (AuditView, tokio::runtime::Runtime, tempfile::TempDir) {
         Pool::new(rt.handle().clone()),
         Trust::audited(Some(store)),
         None,
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     );
     (v, rt, dir)
 }
@@ -166,7 +166,7 @@ fn an_empty_archive_says_there_is_no_session_yet() {
         Pool::new(rt.handle().clone()),
         Trust::audited(Some(store)),
         None,
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     );
     let (t, _) = v.apply(M::Section(Section::Timeline));
     settle(&mut v, t);

@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use mono_core::redact::Redacted;
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, notes, repos, sessions, shares, tenancy};
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 use super::model::{NoteRow, NotesDoc, Op, Query, Rendered};
 use crate::views::board::jobs::open;
@@ -27,7 +28,7 @@ fn known(store: &Store, id: RepoId) -> Result<(), String> {
         .ok_or_else(|| "the project is gone".to_owned())
 }
 
-pub(crate) fn row(n: &notes::Note, offset: UtcOffset) -> NoteRow {
+pub(crate) fn row(n: &notes::Note, zone: &LocalZone) -> NoteRow {
     NoteRow {
         id: n.id,
         title: n.title.clone(),
@@ -36,7 +37,7 @@ pub(crate) fn row(n: &notes::Note, offset: UtcOffset) -> NoteRow {
         source: n.source,
         session: n.session,
         pinned: n.pinned,
-        updated: stamp(n.updated_at, offset),
+        updated: stamp(n.updated_at, zone),
         mark: crate::views::share::Mark::default(),
     }
 }
@@ -54,7 +55,7 @@ pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     query: &Query,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Arc<NotesDoc>, String> {
     let store = open(db)?;
     known(&store, repo)?;
@@ -68,7 +69,7 @@ pub(crate) fn load(
         .iter()
         .map(|n| NoteRow {
             mark: marks.remove(&n.id.to_string()).unwrap_or_default(),
-            ..row(n, offset)
+            ..row(n, zone)
         })
         .collect();
     Ok(Arc::new(NotesDoc {

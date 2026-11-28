@@ -833,21 +833,70 @@ pub(crate) fn with_session(body: Value, session: Option<&str>, proof: Option<&Pr
 }
 
 pub fn tools_match_methods() -> Result<(), String> {
-    let tools: Vec<String> = McpServer::tool_router()
-        .list_all()
-        .into_iter()
-        .map(|t| t.name.to_string())
-        .collect();
+    let listed = McpServer::tool_router().list_all();
+    let tools: Vec<String> = listed.iter().map(|t| t.name.to_string()).collect();
     let wanted: Vec<String> = METHODS.iter().map(|m| tool_name(m.name)).collect();
     let missing: Vec<&String> = wanted.iter().filter(|w| !tools.contains(w)).collect();
     let extra: Vec<&String> = tools.iter().filter(|t| !wanted.contains(t)).collect();
-    if missing.is_empty() && extra.is_empty() {
+    if !(missing.is_empty() && extra.is_empty()) {
+        return Err(format!(
+            "tools lack methods {extra:?}; methods lack tools {missing:?}"
+        ));
+    }
+    let drift: Vec<String> = METHODS
+        .iter()
+        .filter_map(|m| {
+            let tool = listed.iter().find(|t| t.name == tool_name(m.name))?;
+            parameters_differ(m, &tool.input_schema)
+        })
+        .collect();
+    if drift.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "tools lack methods {extra:?}; methods lack tools {missing:?}"
-        ))
+        Err(drift.join("; "))
     }
+}
+
+/// Parameters the rpc takes from the helper subcommands and no model may pass, so no tool offers
+/// them: `tool-exec` names where a revealed value goes.
+const RPC_ONLY: &[(&str, &str)] = &[("secret.reveal", "into")];
+
+/// The caller-visible parameters of a method (`session` and `token` are added by the server)
+/// against the tool's schema: same names, same required ones.
+pub(crate) fn parameters_differ(
+    method: &proto::Method,
+    schema: &serde_json::Map<String, Value>,
+) -> Option<String> {
+    let injected = |name: &str| name == proto::SESSION || name == proto::TOKEN;
+    let mut declared: Vec<(&str, bool)> = method
+        .params
+        .iter()
+        .filter(|p| !injected(p.name) && !RPC_ONLY.contains(&(method.name, p.name)))
+        .map(|p| (p.name, p.required))
+        .collect();
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut offered: Vec<(&str, bool)> = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| !injected(name))
+        .map(|(name, _)| (name.as_str(), required.contains(&name.as_str())))
+        .collect();
+    declared.sort_unstable();
+    offered.sort_unstable();
+    (declared != offered).then(|| {
+        format!(
+            "{}: the rpc table declares {declared:?}, the tool offers {offered:?}",
+            method.name
+        )
+    })
 }
 
 #[tool_handler]

@@ -13,6 +13,7 @@ use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, mouse_area, row, space, text_input, tooltip};
 use iced::{Border, Element, Length, Point, Task};
 use mono_core::domain::RepoId;
+use mono_core::zone::LocalZone;
 
 use self::menu::{Act, Field, Slot, Target};
 use self::model::{Effect, Intent, Picture, ProjectRow, RailModel, Row};
@@ -78,15 +79,20 @@ pub(crate) struct ProjectsView {
     monos_list: VirtualList,
     working_list: VirtualList,
     search_path: Option<std::ffi::OsString>,
+    zone: LocalZone,
 }
 
 impl ProjectsView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>) -> Self {
-        Self::with_picker(pool, db, jobs::pick_folder)
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone) -> Self {
+        Self::with_picker(pool, db, zone, jobs::pick_folder)
     }
 
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
-    pub(crate) fn with_picker(pool: Pool, db: Option<PathBuf>, picker: Picker) -> Self {
+    pub(crate) fn with_picker(
+        pool: Pool,
+        db: Option<PathBuf>,
+        zone: LocalZone,
+        picker: Picker,
+    ) -> Self {
         Self {
             pool,
             db,
@@ -96,11 +102,11 @@ impl ProjectsView {
             list: VirtualList::token(LIST, Look::ctrl),
             monos_list: VirtualList::token(MONOS_LIST, Look::ctrl),
             working_list: VirtualList::token(WORKING_LIST, Look::ctrl),
-            search_path: std::env::var_os("PATH"),
+            search_path: None,
+            zone,
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn with_search_path(mut self, path: std::ffi::OsString) -> Self {
         self.search_path = Some(path);
         self
@@ -134,6 +140,7 @@ impl ProjectsView {
                 self.db.clone(),
                 (self.picker, self.image_picker),
                 self.search_path.clone(),
+                self.zone.clone(),
                 e,
             ),
             |m| m,
@@ -450,7 +457,7 @@ fn swatch<'a, M: Clone + 'a>(
     let content: Element<'a, M> = match colour {
         Some(_) => space().into(),
         None => iced::widget::text("×")
-            .size(12)
+            .size(l.meta())
             .color(color(theme::TEXT_MUTED))
             .center()
             .into(),
@@ -505,6 +512,7 @@ async fn run(
     db: Option<PathBuf>,
     pickers: (Picker, Picker),
     search_path: Option<std::ffi::OsString>,
+    zone: LocalZone,
     e: Effect,
 ) -> Msg {
     let (folder, image) = pickers;
@@ -571,7 +579,7 @@ async fn run(
         Effect::Write(w) => {
             let reload = w.reloads();
             let r = pool
-                .run(move || jobs::write(db.as_deref(), &w, search_path.as_deref()))
+                .run(move || jobs::write(db.as_deref(), &w, search_path.as_deref(), &zone))
                 .await;
             model::Msg::Done {
                 result: r.unwrap_or(Err("the write job died".into())),
@@ -714,7 +722,7 @@ fn line_room(width: f32) -> f32 {
 }
 
 const SIDE: f32 = 4.0;
-const SEARCH_MARGIN: f32 = 8.0;
+const SEARCH_MARGIN: f32 = theme::MAX_PAD;
 const GAP: f32 = 4.0;
 const COUNT_GAP: f32 = 4.0;
 const CHIP_W: f32 = 3.0;
@@ -999,7 +1007,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let mut v = ProjectsView::new(Pool::new(rt.handle().clone()), None)
+        let mut v = ProjectsView::new(Pool::new(rt.handle().clone()), None, LocalZone::utc())
             .with_search_path(std::ffi::OsString::new());
         let _ = v.boot(Vec::new());
         let _ = v.update(
@@ -1222,7 +1230,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let v = ProjectsView::new(Pool::new(rt.handle().clone()), None)
+        let v = ProjectsView::new(Pool::new(rt.handle().clone()), None, LocalZone::utc())
             .with_search_path(std::ffi::OsString::new());
         assert!(
             simulator(v.view(Look::DEFAULT, crate::layout::PROJECTS_W, |_| None))
@@ -1277,15 +1285,17 @@ mod tests {
             .unwrap()
             .raw(&work, &["init", "-q"], std::time::Duration::from_secs(10))
             .unwrap();
-        let mut v = ProjectsView::with_picker(pool.clone(), Some(db.clone()), || {
-            Some(PathBuf::from("/placeholder"))
-        });
+        let mut v =
+            ProjectsView::with_picker(pool.clone(), Some(db.clone()), LocalZone::utc(), || {
+                Some(PathBuf::from("/placeholder"))
+            });
         let fx = v.model.update(model::Msg::Add);
         let msg = block_on(run(
             pool.clone(),
             Some(db.clone()),
             pickers(&v),
             None,
+            LocalZone::utc(),
             fx[0].clone(),
         ));
         assert!(
@@ -1297,6 +1307,7 @@ mod tests {
             None,
             (|| None, || None),
             None,
+            LocalZone::utc(),
             Effect::PickFolder,
         ));
         assert!(matches!(none, Msg::Model(model::Msg::Picked(None))));
@@ -1306,6 +1317,7 @@ mod tests {
             Some(db.clone()),
             pickers(&v),
             None,
+            LocalZone::utc(),
             fx[0].clone(),
         ));
         let Msg::Model(added) = added else {
@@ -1317,6 +1329,7 @@ mod tests {
             Some(db),
             pickers(&v),
             None,
+            LocalZone::utc(),
             fx[0].clone(),
         ));
         let Msg::Model(loaded) = loaded else {
@@ -1332,7 +1345,14 @@ mod tests {
         };
         assert_eq!(v.model.project(*id).map(|p| p.name.as_str()), Some("acme"));
         assert!(matches!(
-            block_on(run(pool, None, pickers(&v), None, Effect::Open(*id))),
+            block_on(run(
+                pool,
+                None,
+                pickers(&v),
+                None,
+                LocalZone::utc(),
+                Effect::Open(*id)
+            )),
             Msg::Open(_)
         ));
         let _ = v.effect(Effect::Open(*id));
@@ -1858,7 +1878,16 @@ mod tests {
         .id;
         let png = images::tests::solid(tmp.path(), "l.png", 40, 40, [1, 2, 3, 255]);
         let pickers: (Picker, Picker) = (|| None, || Some(PathBuf::from("/picked.png")));
-        let go = |e: Effect| block_on(run(pool.clone(), Some(db.clone()), pickers, None, e));
+        let go = |e: Effect| {
+            block_on(run(
+                pool.clone(),
+                Some(db.clone()),
+                pickers,
+                None,
+                LocalZone::utc(),
+                e,
+            ))
+        };
         let msg = go(Effect::PickImage {
             id,
             image: model::Image::Logo,
@@ -1897,6 +1926,7 @@ mod tests {
             None,
             pickers,
             None,
+            LocalZone::utc(),
             Effect::Wake { after: 0 },
         )))
         .unwrap();
@@ -1911,6 +1941,7 @@ mod tests {
             None,
             pickers,
             None,
+            LocalZone::utc(),
             Effect::ReadEditors { job: 5 },
         );
         assert!(matches!(

@@ -4,7 +4,8 @@ use std::sync::Arc;
 use mono_agents::audit::{Detail, Filters, Hit, Kind, Traffic};
 use mono_core::domain::{RepoId, SessionId};
 use mono_core::redact::{Action, Match, Rule, Scope as RuleScope};
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 use super::doc::{self, Doc, Docs};
 use super::rules::{self, RulesPage};
@@ -35,11 +36,10 @@ impl Since {
         }
     }
 
-    pub(crate) fn bound(self, now: OffsetDateTime, offset: UtcOffset) -> Option<String> {
-        let local = now.to_offset(offset);
+    pub(crate) fn bound(self, now: OffsetDateTime, zone: &LocalZone) -> Option<String> {
         let start = match self {
-            Since::Today => local.replace_time(time::Time::MIDNIGHT),
-            Since::Week => local - time::Duration::days(7),
+            Since::Today => zone.start_of_day(now),
+            Since::Week => zone.to_local(now - time::Duration::days(7)),
             Since::All => return None,
         };
         start
@@ -138,7 +138,7 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    pub(crate) fn filters(&self, now: OffsetDateTime, offset: UtcOffset) -> Filters {
+    pub(crate) fn filters(&self, now: OffsetDateTime, zone: &LocalZone) -> Filters {
         let session = self.session.trim();
         let kinds = match self.kind {
             Some(_) => Vec::new(),
@@ -161,7 +161,7 @@ impl Query {
             outcome: self.outcome.stored().map(str::to_owned),
             after: None,
             ascending: false,
-            since: self.since.bound(now, offset),
+            since: self.since.bound(now, zone),
             until: None,
             limit: Some(READ),
         }
@@ -1393,11 +1393,11 @@ impl AuditModel {
     }
 }
 
-pub(crate) fn when(at: &str, offset: UtcOffset) -> String {
+pub(crate) fn when(at: &str, zone: &LocalZone) -> String {
     let Ok(t) = OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339) else {
         return at.to_owned();
     };
-    let t = t.to_offset(offset);
+    let t = zone.to_local(t);
     format!(
         "{:02}-{:02} {:02}:{:02}:{:02}",
         u8::from(t.month()),
@@ -1417,14 +1417,14 @@ pub(crate) fn outcome_tone(outcome: &str) -> u32 {
     }
 }
 
-pub(crate) fn meta_parts(hit: &Hit, project: Option<&str>, offset: UtcOffset) -> Vec<String> {
+pub(crate) fn meta_parts(hit: &Hit, project: Option<&str>, zone: &LocalZone) -> Vec<String> {
     let session = hit.session.chars().take(8).collect::<String>();
     let mut parts = vec![hit.kind.clone(), hit.actor.clone()];
     if let Some(p) = project.or(hit.repo.as_deref()) {
         parts.push(p.to_owned());
     }
     parts.push(session);
-    parts.push(when(&hit.at, offset));
+    parts.push(when(&hit.at, zone));
     parts
 }
 

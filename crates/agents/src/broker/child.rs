@@ -54,6 +54,7 @@ pub(crate) fn resolve(program: &str, path_env: &str) -> Result<PathBuf, String> 
     find_on_path(path_env.as_ref(), program).ok_or_else(|| "the command is not on PATH".into())
 }
 
+#[cfg(test)]
 pub(crate) fn run(spec: &Spec<'_>) -> std::io::Result<Raw> {
     run_as(spec, None)
 }

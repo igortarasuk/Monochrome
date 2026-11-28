@@ -4,11 +4,12 @@ use iced::widget::{button, column, container, row, space};
 use iced::{Border, Color, Element, Length};
 
 use crate::icons::ui::{self, Ui};
+use crate::kit::button::{flat, hot};
 use crate::theme::{self, Look, color};
 use crate::widgets::menu;
 
-pub(crate) const PAD: f32 = 8.0;
-pub(crate) const GAP: f32 = 8.0;
+pub(crate) const PAD: f32 = theme::MAX_PAD;
+pub(crate) const GAP: f32 = theme::MAX_PAD;
 const DISABLED: f32 = theme::DISABLED;
 
 pub(crate) const BAR: f32 = 2.0;
@@ -143,21 +144,12 @@ pub(crate) fn fit_meta(l: Look, parts: &[&str], room: f32) -> String {
 }
 
 fn two_line_style(l: Look, state: RowState, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let state = if state == RowState::Rest && hot {
+    let state = if state == RowState::Rest && hot(status) {
         RowState::Hover
     } else {
         state
     };
-    button::Style {
-        background: list_fill(l, state).0.map(|f| color(f).into()),
-        text_color: color(theme::TEXT),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
+    flat(l, list_fill(l, state).0, theme::TEXT)
 }
 
 fn two_line_face<'a, M: 'a>(
@@ -334,22 +326,16 @@ pub(crate) fn tones(selected: bool, enabled: bool) -> Tones {
 }
 
 fn style(l: Look, selected: bool, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
     let fill = if selected {
         Some(l.selected())
-    } else if hot {
+    } else if hot(status) {
         Some(l.raised())
     } else {
         None
     };
     button::Style {
-        background: fill.map(|f| color(f).into()),
         text_color: tones(selected, status != button::Status::Disabled).label,
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
+        ..flat(l, fill, theme::TEXT)
     }
 }
 
@@ -423,9 +409,12 @@ pub(crate) fn guides<'a, M: 'a>(l: Look, depth: usize, strong: Option<usize>) ->
 }
 
 fn caret_style(status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
     button::Style {
-        text_color: color(if hot { theme::TEXT } else { theme::TEXT_FAINT }),
+        text_color: color(if hot(status) {
+            theme::TEXT
+        } else {
+            theme::TEXT_FAINT
+        }),
         ..button::Style::default()
     }
 }

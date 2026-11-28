@@ -1,6 +1,6 @@
 use iced::Element;
 use iced::alignment::Vertical;
-use iced::widget::{checkbox, column, row, space};
+use iced::widget::{column, row, space};
 use mono_agents::harness::models::ModelChoices;
 use mono_core::settings::{Kind, Setting};
 
@@ -101,11 +101,8 @@ pub(super) fn control<'a>(l: Look, target: &Target, field: &Field) -> Element<'a
                 _ => ("on", "off"),
             };
             let t = target.clone();
-            let toggle = checkbox(on)
+            let toggle = kit::input::check(l, on)
                 .label(if on { yes } else { no })
-                .text_size(l.ui)
-                .font(theme::ui_font())
-                .style(move |_, status| kit::input::check_style(l, status))
                 .on_toggle(move |v| Msg::Model(model::Msg::Set(t.clone(), v.to_string())));
             if field.inherited.is_none() {
                 return toggle.into();

@@ -15,6 +15,7 @@ use iced::widget::text_editor;
 use iced::{Element, Task};
 use mono_core::events::Event;
 use mono_core::store::profiles::Profiled;
+use mono_core::zone::LocalZone;
 
 use self::model::detail::{Handoff, ProjectChoice};
 use self::model::{CalendarAction, CalendarModel, Editor};
@@ -50,7 +51,7 @@ pub(crate) struct CalendarView {
     db: Option<PathBuf>,
     pub(crate) model: CalendarModel,
     lists: Lists,
-    offset: time::UtcOffset,
+    zone: LocalZone,
     search_path: Option<std::ffi::OsString>,
     look: Look,
     closing: text_editor::Content,
@@ -72,15 +73,14 @@ fn died<T>() -> Result<T, String> {
 }
 
 impl CalendarView {
-    #[allow(clippy::disallowed_methods, reason = "boot-time read")]
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: time::UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone) -> Self {
         Self {
             pool,
             db,
             model: CalendarModel::default(),
             lists: Lists::new(),
-            offset,
-            search_path: std::env::var_os("PATH"),
+            zone,
+            search_path: None,
             look: Look::DEFAULT,
             closing: text_editor::Content::new(),
             comment: text_editor::Content::new(),
@@ -89,7 +89,6 @@ impl CalendarView {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn with_search_path(mut self, path: std::ffi::OsString) -> Self {
         self.search_path = Some(path);
         self
@@ -201,7 +200,8 @@ impl Host for CalendarView {
     const COVERS: bool = true;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(env.pool.clone(), env.db.clone(), env.zone.clone())
+            .with_search_path(env.wiring.launch.search_path())
     }
 
     fn look(&mut self, look: Look) {

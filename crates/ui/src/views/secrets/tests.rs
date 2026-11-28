@@ -17,6 +17,7 @@ use mono_core::redact::Masked;
 use mono_core::settings::{
     Branches, EnvKind, EnvOp, EnvSettings, EnvValue, EnvVar, Scope, Settings,
 };
+use mono_core::zone::LocalZone;
 
 use super::model::{Msg as M, Op};
 use super::view::{COPY_LABEL, HOLD_LABEL};
@@ -92,7 +93,7 @@ impl Rig {
         let mut v = SecretsView::new(
             Pool::new(self.rt.handle().clone()),
             Some(self.db.clone()),
-            UtcOffset::UTC,
+            LocalZone::utc(),
             Trust::default(),
         );
         if shut {
@@ -254,7 +255,7 @@ fn an_empty_catalog_and_a_failed_read_say_so() {
     let mut broken = SecretsView::new(
         Pool::new(r.rt.handle().clone()),
         None,
-        UtcOffset::UTC,
+        LocalZone::utc(),
         Trust::default(),
     );
     open(&mut broken);
@@ -725,7 +726,7 @@ fn the_detail_fields_send_what_is_typed_and_enable_their_buttons() {
     let r = rig();
     let mut v = injected(&r);
     let c = v.model.catalog().unwrap().as_ref().unwrap();
-    let row = &super::model::rows(c, &[], None, time::UtcOffset::UTC)[0];
+    let row = &super::model::rows(c, &[], None, &mono_core::zone::LocalZone::utc())[0];
     let used = row.last_used.clone().unwrap();
     assert!(has(&v, &format!("Global • used {used}")), "{used}");
     let (scope, why) = &c.unreadable[0];

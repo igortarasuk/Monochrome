@@ -223,9 +223,14 @@ fn a_plan_with_mistakes_names_each_row_and_reaches_nobody() {
             json!({"title": "Typo", "description": "d", "estimate": 1, "due": "2026-10-12", "labels": ["opz"]}),
         ),
     ];
-    let err = plan_rows(&labelled(), &cycle_without_monday(), rows, UtcOffset::UTC)
-        .unwrap_err()
-        .to_string();
+    let err = plan_rows(
+        &labelled(),
+        &cycle_without_monday(),
+        rows,
+        &LocalZone::utc(),
+    )
+    .unwrap_err()
+    .to_string();
     let mut rows: Vec<&str> = err.lines().map(|l| l.split(':').next().unwrap()).collect();
     rows.dedup();
     assert_eq!(rows, ["#2", "#3", "#4", "#5"], "{err}");
@@ -243,7 +248,13 @@ fn a_clean_plan_carries_label_ids_and_skips_a_step_that_exists() {
             json!({"parent": "ENG-3", "title": "Consultations", "description": "d", "estimate": 1, "due": "2026-10-12"}),
         ),
     ];
-    let ready = plan_rows(&labelled(), &cycle_without_monday(), rows, UtcOffset::UTC).unwrap();
+    let ready = plan_rows(
+        &labelled(),
+        &cycle_without_monday(),
+        rows,
+        &LocalZone::utc(),
+    )
+    .unwrap();
     assert_eq!((ready.cycle, ready.rows, ready.hours), (76, 1, 3));
     assert_eq!(ready.items[0].label_ids, ["l-ops"]);
     assert_eq!(ready.items[0].key, "agent-1");

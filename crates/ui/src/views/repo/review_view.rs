@@ -166,7 +166,7 @@ impl RepoView {
             }
         };
         let pos = iced::widget::tooltip::Position::Bottom;
-        row![kit::button::with_tip(l, face, tip, pos)].into()
+        row![kit::tip::with_tip(l, face, tip, pos)].into()
     }
 
     pub(super) fn review_effect(&mut self, fx: ReviewFx) -> Task<Msg> {

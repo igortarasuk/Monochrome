@@ -229,7 +229,7 @@ pub(crate) fn expired_card<'a, M: Clone + 'a>(
     now: OffsetDateTime,
     (resume, fresh): (M, M),
 ) -> Element<'a, M> {
-    const GAP: f32 = 8.0;
+    const GAP: f32 = theme::MAX_PAD;
     let title = row![
         ui::bare(Ui::Clock, l.icon_sm()).color(color(theme::WARNING)),
         l.text(expired_title(c, now))

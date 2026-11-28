@@ -89,7 +89,7 @@ fn flow_a_stored_request_shows_key_rows_full_screen_and_esc_returns() {
         f.app.pool.clone(),
         Trust::audited(Some(store)),
         Some(f.fx.db()),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     );
     f.press(Message::Run(Action::OpenPage(Page::Audit)));
     f.press(Message::Page(pages::Msg::Audit(

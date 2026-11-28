@@ -31,9 +31,9 @@ pub trait ToolRun: Send + Sync {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct GitRunner;
+pub struct ProgramRunner;
 
-impl ToolRun for GitRunner {
+impl ToolRun for ProgramRunner {
     fn run(
         &self,
         binary: &Path,
@@ -392,7 +392,7 @@ mod tests {
             .expect("env on this machine");
         let dir = tempfile::tempdir().unwrap();
         let path = OsStr::new("/a:/b");
-        let out = GitRunner
+        let out = ProgramRunner
             .run(&env, dir.path(), &[], path, Duration::from_secs(5))
             .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("\nPATH=/a:/b\n"));
@@ -434,7 +434,7 @@ mod tests {
     fn the_real_runner_returns_output_of_a_failing_child() {
         let dir = tempfile::tempdir().unwrap();
         let git = mono_git::run::Git::locate().unwrap().binary;
-        let out = GitRunner
+        let out = ProgramRunner
             .run(
                 &git,
                 dir.path(),
@@ -452,7 +452,7 @@ mod tests {
         let env = mono_core::process::find_on_path(OsStr::new("/usr/bin:/bin"), "env")
             .expect("env on this machine");
         let dir = tempfile::tempdir().unwrap();
-        let out = GitRunner
+        let out = ProgramRunner
             .run(
                 &env,
                 dir.path(),

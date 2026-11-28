@@ -869,9 +869,14 @@ fn create(vault: Option<&Vault>, s: &Settings, new: &New) -> Result<String, Stri
         for scope in scopes {
             if let Err(e) = env_edit(Some(vault), s, &scope, EnvOp::Put(v.clone())) {
                 for back in &done {
-                    let _ = env_edit(Some(vault), s, back, EnvOp::Remove(v.name.clone()));
+                    if let Err(undo) = env_edit(Some(vault), s, back, EnvOp::Remove(v.name.clone()))
+                    {
+                        tracing::warn!("env row of a refused secret not removed: {undo}");
+                    }
                 }
-                let _ = vault.delete(&stored);
+                if let Err(undo) = vault.delete(&stored) {
+                    tracing::warn!("value of a refused secret not deleted from the vault: {undo}");
+                }
                 return Err(e);
             }
             done.push(scope);

@@ -217,15 +217,6 @@ impl VirtualList {
         )
     }
 
-    pub fn show_source<M: Send + 'static>(
-        &mut self,
-        key: u64,
-        at: Option<f32>,
-        n: usize,
-    ) -> Task<M> {
-        self.show_source_sparse(key, at, n, &[])
-    }
-
     pub fn show_source_sparse<M: Send + 'static>(
         &mut self,
         key: u64,
@@ -892,17 +883,17 @@ mod tests {
     #[test]
     fn a_shown_source_lands_where_it_was_left_or_at_its_end() {
         let mut list = VirtualList::new("t", 20.0);
-        let _: Task<()> = list.show_source(3, None, 100);
+        let _: Task<()> = list.show_source_sparse(3, None, 100, &[]);
         assert_eq!(list.visible(100).end, 100, "unmeasured: the end");
         list.scrolled(port(list.offset(), 200.0));
-        let _: Task<()> = list.show_source(4, None, 100);
+        let _: Task<()> = list.show_source_sparse(4, None, 100, &[]);
         assert_eq!(list.offset(), 1800.0, "the last screenful");
         assert_eq!(list.visible(100), 90..100);
-        let _: Task<()> = list.show_source(3, Some(400.0), 100);
+        let _: Task<()> = list.show_source_sparse(3, Some(400.0), 100, &[]);
         assert_eq!((list.offset(), list.visible(100).start), (400.0, 20));
-        let _: Task<()> = list.show_source(3, Some(-5.0), 100);
+        let _: Task<()> = list.show_source_sparse(3, Some(-5.0), 100, &[]);
         assert_eq!(list.offset(), 0.0);
-        let _: Task<()> = list.show_source(3, None, 5);
+        let _: Task<()> = list.show_source_sparse(3, None, 5, &[]);
         assert_eq!(list.offset(), 0.0, "rows that fit: the top is the end");
     }
 

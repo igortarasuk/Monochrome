@@ -87,8 +87,28 @@ Checked:
   architecture tests add that every member inherits them (`[lints] workspace = true`; `monochrome` is
   frozen debt) and that production code does not `allow` them (one frozen
   `allow(unsafe_code)`, the boot-time `set_var` in `login_path.rs`).
-- The environment is read once at boot and injected (`std::env::var` is disallowed): clippy
-  `disallowed_methods`.
+- The environment is read once at boot and injected: clippy `disallowed_methods` for
+  `std::env::var` and `var_os`, and test `the_environment_is_read_only_in_the_boot_modules` for the
+  rest (`args`, `current_exe`, `home_dir`, `temp_dir`, `set_var`, a tracing `from_default_env`):
+  production code reads it only in the boot modules, which build the binary's `Environment`; four
+  reads are frozen and may only shrink. Names of variables that cross a process boundary are
+  constants beside their protocol ([decisions/0012](decisions/0012-environment-at-boot.md)).
+- Settings are read and written through `mono_core::settings::Settings`: test
+  `settings_rows_are_reached_through_the_typed_api` (no `store::settings::{get_text, set_text,
+  delete}` in production code outside the settings modules; rows that are not a `Setting` are
+  frozen per file). A consumer takes its default from the settings definition
+  (`refresher::DEFAULT_SECS` is `FORGE_REFRESH_DEFAULT`).
+- Every log line is masked: `mono_core::logging` is the one place that builds a log writer
+  (`lines`, `init_stderr`, `fatal`, `panics_to_log`), and test
+  `log_sinks_are_built_only_where_every_line_is_masked` allows `tracing_subscriber` and
+  `with_writer` only there and in `apps/monochrome/src/logfile.rs`, whose writers must take
+  `lines(..)`. Test `log_calls_carry_no_field_named_like_a_secret` rejects a `tracing` call with a
+  `token`, `secret`, `password`, `passphrase`, `mnemonic`, `api_key` or `proof` field.
+- Build scripts are outside `git_runs_only_through_mono_git` (it scans `src/`): `crates/ui/build.rs`
+  reads the checkout's own HEAD at build time on a developer or CI machine, where mono-git's
+  scrubbing and caps for untrusted repositories do not apply and which it could not depend on
+  without building mono-git for the host. Test `build_scripts_are_the_known_one` makes a second
+  build script a conscious decision.
 - Nothing blocks on the tokio runtime outside `main`: clippy `disallowed_methods` for
   `Handle::block_on` and `Runtime::block_on`.
 - Crate dependency edges are limited to the list above plus the frozen debt: test
@@ -121,15 +141,44 @@ Checked:
   (constructible only by the redaction rules), `store::remask::all` re-masks the same registry in
   bounded batches, and test `every_text_column_is_masked_or_named_as_not_free_text` compares the
   registry with the schema ([decisions/0009](decisions/0009-masked-text-at-the-store-boundary.md)).
+- Local time has one owner: `mono_core::zone::LocalZone` answers the UTC offset per instant, is
+  built once at boot, and replaces every carried `UtcOffset` and the `date` subprocess. Test
+  `local_time_comes_only_from_the_zone` (no host local-offset call and no `UtcOffset` but
+  `UtcOffset::UTC` in production code outside `core/src/zone.rs`; nothing is frozen)
+  ([decisions/0011](decisions/0011-one-local-zone.md)).
 - The redaction rule list is written only through `edit_rules` and `edit_rules_marked` (the lock
   around read and write); `Settings::write` refuses it and the unlocked writer is private to
   `mono_core::settings`: test `the_rule_list_is_written_only_through_the_locked_editors`.
+- The UI's design layer has one source per decision: colours are built only in the theme, radii
+  and font sizes come from `Look`, every scroller is a `kit::scroll`, the 8 px unit is
+  `theme::MAX_PAD`, a button's hover state is `kit::button::hot`, and a raw `checkbox`,
+  `text_input` or `tooltip` in a view is frozen debt that can only shrink: tests
+  `colours_are_built_only_in_the_theme`, `radii_and_font_sizes_come_from_the_look`,
+  `every_scroll_comes_from_the_kit`, `the_eight_pixel_unit_is_one_token`,
+  `hover_is_read_through_the_kit` and
+  `controls_with_a_kit_component_are_not_rebuilt_from_raw_widgets`
+  ([decisions/0010](decisions/0010-design-tokens-and-the-kit.md)).
 - The declared `rust-version` is built in CI (`msrv` job, version read from `Cargo.toml`; test
   `the_msrv_job_reads_the_declared_rust_version`), and advisories are checked weekly (`advisories`
   job on a schedule).
 
 By review:
 
+- Logging convention (`tracing`; the GUI writes `monochrome.log` daily and stderr at `warn`, the
+  helpers and `mono-sync` write masked lines to stderr). Levels: `error` is a broken invariant of
+  the app's own configuration that weakens a guarantee (the built-in redaction rules do not
+  compile; four sites); `warn` is an operation that failed or a feature that degraded while the app
+  goes on (a store write, a spawn, a refresh, an archive row not written), worded
+  `<thing> not <done>: {error}`; `info` is a boot milestone, a recovery or an expected absence (no
+  task store, a stale socket replaced); `debug` is for diagnosing a view's job. Fields: `path`,
+  `dir`, `repo` and `branch` are named fields where the call has them; there are no spans, and the
+  session is named by the call that has it, so a log line is not filterable by session. Never log
+  a secret value, a token, a session proof, an environment value, a command line or response body
+  from the broker or the proxy; the writer masks the shapes the built-in rules know, not the
+  engineer's own rules or vault values, so a value that must not leave is not handed to a log call.
+  Swallowing an error with `let _ =` is for channel sends to a closed receiver, `kill`/`wait` of a
+  child already gone and `write!` into a `String`; a failed store, file, vault or audit write is
+  logged once at `warn` where it is swallowed.
 - One implementation per meaning. Before adding a helper, search for the existing one.
 - A module hides its complexity; pass-through layers are removed, not added.
 - When a standard replaces an older way, every caller moves and the old way is deleted in the same

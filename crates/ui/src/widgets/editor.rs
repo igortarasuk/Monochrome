@@ -38,7 +38,7 @@ pub(crate) struct Metrics {
     pub gutter: f32,
 }
 
-const PAD: f32 = 8.0;
+const PAD: f32 = theme::MAX_PAD;
 const BAR_W: f32 = 2.0;
 const GAP: f32 = 6.0;
 const CURSOR_W: f32 = 2.0;

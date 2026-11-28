@@ -3308,7 +3308,8 @@ fn calendar_scene() -> (App, tokio::runtime::Runtime, RepoId) {
     use mono_agents::linear::sprint::Which;
     let (mut app, rt, id) = loaded_on(WorkspaceTab::Sessions);
     let _ = app.update(Message::Run(Action::OpenPage(Page::Calendar)));
-    let mut doc = crate::views::calendar::captured::doc(time::UtcOffset::UTC).unwrap();
+    let mut doc =
+        crate::views::calendar::captured::doc(&mono_core::zone::LocalZone::utc()).unwrap();
     let first = doc.issues.iter().find(|i| i.child_count == 0).unwrap();
     let problem = mono_core::rules::hygiene::Problem {
         code: mono_core::rules::hygiene::Code::NoDue,

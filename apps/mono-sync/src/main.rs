@@ -15,30 +15,55 @@ async fn stopped() {
     }
 }
 
+/// The process environment, read once; nothing below `main` reads it.
+struct Environment {
+    args: Vec<String>,
+    home: Option<std::ffi::OsString>,
+    agent: Option<std::path::PathBuf>,
+    rust_log: Option<String>,
+}
+
 #[allow(
     clippy::disallowed_methods,
-    reason = "the binary's main blocks on its runtime and reads HOME once"
+    reason = "the boot read: the one place in this binary"
+)]
+fn read_environment() -> Environment {
+    Environment {
+        args: std::env::args().skip(1).collect(),
+        home: std::env::var_os("HOME"),
+        agent: std::env::var_os("SSH_AUTH_SOCK").map(std::path::PathBuf::from),
+        rust_log: std::env::var("RUST_LOG").ok(),
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => mono_core::logging::fatal(&e),
+    }
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the binary's main blocks on its runtime"
 )]
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let cmd = cli::parse(&args).map_err(anyhow::Error::msg)?;
+async fn run() -> anyhow::Result<()> {
+    let env = read_environment();
+    mono_core::logging::init_stderr(env.rust_log.as_deref(), "warn");
+    let cmd = cli::parse(&env.args).map_err(anyhow::Error::msg)?;
     let out = match &cmd {
         Command::Serve(cfg) => return cli::serve(cfg.clone()).await,
         Command::Client { dir, db, tick } => {
             let opts = daemon::Options {
                 tick: std::time::Duration::from_secs((*tick).max(1)),
                 monochrome_db: db.clone(),
-                home: std::env::var("HOME").ok(),
-                agent: std::env::var_os("SSH_AUTH_SOCK").map(std::path::PathBuf::from),
-                ssh_dir: std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".ssh")),
+                home: env.home.clone().and_then(|h| h.into_string().ok()),
+                agent: env.agent.clone(),
+                ssh_dir: env
+                    .home
+                    .as_ref()
+                    .map(|h| std::path::PathBuf::from(h).join(".ssh")),
                 ..daemon::Options::default()
             };
             return Ok(daemon::run(dir, &opts, stopped()).await?);

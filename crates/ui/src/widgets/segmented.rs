@@ -19,14 +19,10 @@ pub(crate) fn segmented<'a, M: Clone + 'a>(
     let line = row(segments.iter().enumerate().map(|(ix, seg)| {
         let on = ix == active;
         let face = kit::tabs::pill(l, seg.label, on, (!on).then(|| press(ix)));
-        tooltip(face, tip(l, seg.tip), tooltip::Position::Bottom).into()
+        kit::tip::with_tip(l, face, seg.tip.to_owned(), tooltip::Position::Bottom)
     }))
     .spacing(kit::tabs::GAP);
     opaque(container(line))
-}
-
-fn tip<'a, M: 'a>(l: Look, text: &str) -> Element<'a, M> {
-    kit::button::tip_box(l, text.to_owned())
 }
 
 #[cfg(test)]

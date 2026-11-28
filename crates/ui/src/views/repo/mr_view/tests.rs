@@ -304,7 +304,7 @@ fn a_tooltip_is_the_kit_tip_box_shown_on_hover_only() {
         ui.find("the branch is not merged").is_err(),
         "hidden at rest"
     );
-    let mut tip_ui = simulator(crate::kit::button::tip_box::<Msg>(
+    let mut tip_ui = simulator(crate::kit::tip::tip_box::<Msg>(
         L,
         "the branch is not merged".into(),
     ));

@@ -5,7 +5,7 @@ use iced::{Element, Subscription, Task};
 use mono_core::domain::{RepoId, SessionId, SkillId};
 use mono_core::events::{Bus, Event};
 use mono_core::store::profiles::Profiled;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use crate::keymap::{Chord, Key};
 use crate::pool::Pool;
@@ -73,7 +73,7 @@ impl Page {
 pub(crate) struct Env {
     pub(crate) pool: Pool,
     pub(crate) db: Option<PathBuf>,
-    pub(crate) offset: UtcOffset,
+    pub(crate) zone: LocalZone,
     pub(crate) wiring: AgentWiring,
     pub(crate) bus: Bus,
 }

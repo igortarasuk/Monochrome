@@ -169,7 +169,7 @@ struct App {
     diag_cache: Arc<DiagnosticsCache>,
     lints: Lints,
     lint_cancel: Arc<AtomicBool>,
-    offset: time::UtcOffset,
+    zone: mono_core::zone::LocalZone,
     strip_menu: Option<strip::StripMenu>,
     strips: HashMap<(RepoId, u32), StripState>,
     strip_sig: strip::StripSig,

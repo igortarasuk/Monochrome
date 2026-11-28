@@ -10,7 +10,7 @@ use mono_core::redact::{Match, Named, Rule, Rules};
 use mono_core::settings::{Scope, SessionAudit};
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, memory, repos, shares, tenancy};
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use super::model::{MemoryDoc, MemoryRow, Op, PassRow, PassShare};
 use crate::views::board::jobs::{git_for, open};
@@ -30,7 +30,7 @@ fn repo_of(store: &Store, id: RepoId) -> Result<Repo, String> {
         .ok_or_else(|| "the project is gone".to_owned())
 }
 
-pub(crate) fn row(r: &Record, offset: UtcOffset) -> MemoryRow {
+pub(crate) fn row(r: &Record, zone: &LocalZone) -> MemoryRow {
     MemoryRow {
         id: r.id.clone(),
         kind: r.kind,
@@ -39,7 +39,7 @@ pub(crate) fn row(r: &Record, offset: UtcOffset) -> MemoryRow {
         stale: r.stale,
         pinned: r.pinned,
         source: r.source,
-        created: stamp(r.created_at, offset),
+        created: stamp(r.created_at, zone),
         mark: Mark::default(),
         audience: None,
     }
@@ -58,7 +58,7 @@ pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     query: &str,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Arc<MemoryDoc>, String> {
     let store = open(db)?;
     repo_of(&store, repo)?;
@@ -80,11 +80,11 @@ pub(crate) fn load(
                 .map(|r| MemoryRow {
                     mark: marks.remove(&r.id.to_string()).unwrap_or_default(),
                     audience: memory::audience(store.conn(), &r.id).ok().flatten(),
-                    ..row(r, offset)
+                    ..row(r, zone)
                 })
                 .collect()
         },
-        passes: passes.iter().map(|p| pass_row(&store, p, offset)).collect(),
+        passes: passes.iter().map(|p| pass_row(&store, p, zone)).collect(),
     }))
 }
 
@@ -97,12 +97,12 @@ pub(crate) fn session_pass(
 ) -> Option<PassRow> {
     let all = memory::passes(store.conn(), repo, PASSES_SHOWN).ok()?;
     let p = all.iter().find(|p| p.session == Some(session))?;
-    let mut row = pass_row(store, p, UtcOffset::UTC);
+    let mut row = pass_row(store, p, &LocalZone::utc());
     row.when.clear();
     Some(row)
 }
 
-fn pass_row(store: &Store, p: &memory::Pass, offset: UtcOffset) -> PassRow {
+fn pass_row(store: &Store, p: &memory::Pass, zone: &LocalZone) -> PassRow {
     let marks = share::marks(store, "record", Vec::new()).unwrap_or_default();
     let added = p
         .added
@@ -125,7 +125,7 @@ fn pass_row(store: &Store, p: &memory::Pass, offset: UtcOffset) -> PassRow {
         .into_iter()
         .map(|g| (g.id, g.kind, g.text))
         .collect();
-    PassRow::with_ids(p.id, stamp(p.at, offset), added, gone)
+    PassRow::with_ids(p.id, stamp(p.at, zone), added, gone)
 }
 
 pub(crate) fn undo(db: Option<&Path>, repo: RepoId, pass: i64) -> Result<String, String> {

@@ -210,7 +210,7 @@ fn audit_with(
         Pool::new(rt.handle().clone()),
         Trust::audited(Some(store.clone())),
         Some(dir.path().join("settings.db")),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     );
     configure(&mut app, cfg);
     pump(&mut app, |a| {
@@ -911,7 +911,7 @@ fn the_session_link_opens_the_project_and_its_row_survives_the_load() {
         bus: Bus::new(),
         agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let repo = RepoId::new();
     let _ = app.update(Message::Rail(
