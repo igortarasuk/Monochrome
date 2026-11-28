@@ -23,6 +23,22 @@ fn url_credentials_are_masked() {
 }
 
 #[test]
+fn an_at_sign_in_the_query_or_fragment_is_not_userinfo() {
+    for src in [
+        "http://host.example?email=a@b.com",
+        "http://host.example/p?email=a@b.com",
+        "http://host.example#a@b.com",
+    ] {
+        assert_eq!(mask_urls(src), src);
+        assert_eq!(redact_text(src), src);
+    }
+    assert_eq!(
+        mask_urls("http://u:p@host.example?e=a@b.com"),
+        "http://***@host.example?e=a@b.com"
+    );
+}
+
+#[test]
 fn the_value_after_a_key_is_masked_in_every_common_shape() {
     for (src, want) in [
         ("TOKEN=abc123", format!("TOKEN={M8}")),
@@ -826,5 +842,397 @@ fn api_ids_survive_every_archive_guess() {
             let out = Rules::builtin().apply(&text, &Ctx::archive());
             assert!(out.hits.is_empty(), "{text}: {:?}", out.hits);
         }
+    }
+}
+
+const TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
+const SHA: &str = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+const UUID: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const ADDRESS: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const POD: &str = "geth-mainnet-7c9d8f6b5-abcde";
+const IDENT: &str = "rollout_20241105a_mainnet_validators";
+
+fn operational_lines() -> Vec<String> {
+    vec![
+        format!("Investigate tx {TX}"),
+        format!("check validator {UUID}"),
+        format!("diff against {SHA}"),
+        format!("sourcegraph search for {SHA}"),
+        format!("heroku app: {UUID}"),
+        format!("Token: {ADDRESS}"),
+        format!("restart {POD} then {IDENT}"),
+        format!("access: {IDENT}"),
+        "move global-config-for-mainnet-nodes-7c9d8f6b5 aside".to_owned(),
+        "the PR Zx9#mK2vQ7wL fixed it".to_owned(),
+        "clone ssh://git@example.com/acme/node.git".to_owned(),
+        "cache_key=user:42".to_owned(),
+        format!("public_key: 0x04{}", hex64().repeat(2)),
+        format!("validator pubkey={TX}"),
+        "the key: restart the node".to_owned(),
+        "tokenId: 42".to_owned(),
+        format!("session: {UUID}"),
+        format!("session_id={UUID}"),
+        "seed: 42".to_owned(),
+        "password_file: /etc/x".to_owned(),
+        "auth: true".to_owned(),
+        "secret: ${VAR}".to_owned(),
+        format!("idempotency_key={UUID}"),
+        format!("object key={SHA}"),
+        format!("object_key={TX}"),
+        format!("cache_key: {TX}"),
+        format!("sort_key: {IDENT}"),
+        format!("key: {IDENT}"),
+        format!("tx hash={TX}"),
+    ]
+}
+
+#[test]
+fn the_precise_surface_leaves_hashes_ids_addresses_and_names_whole() {
+    for text in operational_lines() {
+        assert_eq!(Redacted::precise(&text).as_str(), text, "{text}");
+    }
+    for text in [format!("diff against {SHA}"), format!("restart {POD}")] {
+        assert_ne!(Redacted::archive(&text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn the_precise_surface_masks_every_credential_format() {
+    let key_block = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAfakefakefake\n\
+                     -----END OPENSSH PRIVATE KEY-----";
+    let gitlab = ["glpat", "-FAKEfake0123456789ab"].concat();
+    let mailgun = ["key", "-0123456789abcdef0123456789abcdef"].concat();
+    for (text, secret) in [
+        (key_block.to_owned(), "b3BlbnNzaC1rZXktdjEAAAAfakefakefake"),
+        (
+            "use AKIAABCDEFGHIJKLMNOP".to_owned(),
+            "AKIAABCDEFGHIJKLMNOP",
+        ),
+        (
+            "push with ghp_0123456789abcdefghijklmnopqrstuvwxyz".to_owned(),
+            "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+        ),
+        (
+            "bot xoxb-0000000000-fakefakefake".to_owned(),
+            "xoxb-0000000000-fakefakefake",
+        ),
+        (
+            "key sk-fakefakefake0123456789".to_owned(),
+            "sk-fakefakefake0123456789",
+        ),
+        (
+            "sent eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.fakesig".to_owned(),
+            "eyJhbGciOiJIUzI1NiJ9",
+        ),
+        (
+            "clone https://bob:hunter2fake@example.com/x.git".to_owned(),
+            "hunter2fake",
+        ),
+        (
+            "Authorization: Bearer fake0123token".to_owned(),
+            "fake0123token",
+        ),
+        (
+            "machine example.com login bob password hunter2fake".to_owned(),
+            "hunter2fake",
+        ),
+        ("deploy --password hunter2fake".to_owned(), "hunter2fake"),
+        ("TOKEN=abc123fake".to_owned(), "abc123fake"),
+        (r#"{"password": "hunter2fake"}"#.to_owned(), "hunter2fake"),
+        (format!("token {gitlab}"), gitlab.as_str()),
+        (format!("mailgun_key = {mailgun}"), mailgun.as_str()),
+    ] {
+        let out = Redacted::precise(&text);
+        assert!(!out.contains(secret), "{text} -> {out}");
+        assert!(!Redacted::archive(&text).contains(secret), "{text}");
+    }
+}
+
+#[test]
+fn the_precise_surface_keeps_vault_values_and_the_engineers_rules_and_drops_entropy_guesses() {
+    let mut rules = builtin_rules();
+    rules.push(rule(
+        "ticket",
+        Match::Pattern("ACME-SECRET-[0-9]+".into()),
+        Action::Mask,
+    ));
+    rules.push(rule(
+        "guess",
+        Match::Entropy {
+            threshold: 3.0,
+            min_len: 16,
+            globs: vec![],
+        },
+        Action::Mask,
+    ));
+    let values = [(
+        "acme".to_owned(),
+        Zeroizing::new("hunter2-acme-fake".to_owned()),
+    )];
+    let rules = Rules::compile(&rules, &values).unwrap();
+    let text = format!("tx {TX} with hunter2-acme-fake and ACME-SECRET-42");
+    let out = rules.mask(&text, Surface::Precise);
+    assert_eq!(
+        out.as_str(),
+        format!("tx {TX} with {} and {}", "*".repeat(32), "*".repeat(16))
+    );
+    assert!(!rules.mask(&text, Surface::Archive).contains(TX));
+}
+
+#[test]
+fn a_catalogue_entry_is_precise_only_when_its_secret_has_a_shape_of_its_own() {
+    let family = gitleaks::Catalogue::get();
+    for (id, anchored) in [
+        ("gitleaks:github-pat", true),
+        ("gitleaks:stripe-access-token", true),
+        ("gitleaks:mailgun-private-api-token", true),
+        ("gitleaks:new-relic-user-api-key", true),
+        ("gitleaks:generic-api-key", false),
+        ("gitleaks:heroku-api-key", false),
+        ("gitleaks:discord-api-token", false),
+        ("gitleaks:hashicorp-tf-password", false),
+        ("gitleaks:lob-api-key", false),
+    ] {
+        assert_eq!(family.anchored(id), Some(anchored), "{id}");
+    }
+}
+
+#[test]
+fn a_hex_key_in_an_api_key_header_is_masked_on_both_surfaces() {
+    let key = "0123456789abcdef0123456789abcdef01234567";
+    for text in [
+        format!("curl -H 'X-Api-Key: {key}' https://example.test"),
+        format!("X-Api-Key: {key}"),
+        format!("api_key = {key}"),
+    ] {
+        assert!(!Redacted::precise(&text).contains(key), "{text}");
+        assert!(!Redacted::archive(&text).contains(key), "{text}");
+    }
+}
+
+fn hex64() -> String {
+    "c0ffee12".repeat(8)
+}
+
+const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon \
+                      abandon abandon about";
+
+fn kept_on_neither(text: &str, secret: &str) {
+    for (surface, out) in [
+        ("precise", Redacted::precise(text)),
+        ("archive", Redacted::archive(text)),
+    ] {
+        assert!(!out.contains(secret), "{surface}: {text} -> {out}");
+    }
+}
+
+#[test]
+fn a_secret_flag_followed_by_a_space_is_masked_on_both_kept_surfaces() {
+    let key = format!("0x{}", hex64());
+    let api = "deadbeef".repeat(4);
+    for (text, secret) in [
+        (format!("cast send $TO --private-key {key}"), key.clone()),
+        (
+            format!("cast send --legacy --private-key {key} --rpc-url $RPC"),
+            key.clone(),
+        ),
+        (format!("tool --api-key {api} run"), api),
+        (
+            "lighthouse --keystore-password Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "tool --secret-key Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "geth --jwt-secret Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "tool -signing-key Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (format!("tool --key {key}"), key),
+        (
+            format!("cast wallet import --mnemonic \"{PHRASE}\""),
+            PHRASE.to_owned(),
+        ),
+        (
+            format!("cast wallet import x --mnemonic {PHRASE}"),
+            PHRASE.to_owned(),
+        ),
+        (
+            format!("tool --seed-phrase {PHRASE}\nnext"),
+            PHRASE.to_owned(),
+        ),
+    ] {
+        kept_on_neither(&text, &secret);
+    }
+}
+
+#[test]
+fn a_flag_value_that_is_no_secret_stays_on_the_precise_surface() {
+    for text in [
+        "lighthouse --password-file /etc/lighthouse/pass",
+        "tool --private-key-path ./keys/validator.json",
+        "cast send --private-key $PRIVATE_KEY",
+        "cast send --private-key ${PRIVATE_KEY}",
+        "tool --api-key <key>",
+        "tool --seed 42 --verbose",
+        "tool --key cache_v2",
+        "tool --keystore-password-file ~/.secrets/pass",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn a_name_that_names_a_secret_masks_its_value_on_both_kept_surfaces() {
+    let key = hex64();
+    let b64 = "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MGFiY2RlZkdISUpL";
+    for name in [
+        "SIGNING_KEY",
+        "VALIDATOR_KEY",
+        "OPERATOR_KEY",
+        "WITHDRAWAL_KEY",
+        "NODE_KEY",
+        "PRIV_KEY",
+        "PRIVKEY",
+        "ETH_KEY",
+        "WALLET_KEY",
+        "ENCRYPTION_KEY",
+        "MASTER_KEY",
+        "HMAC_KEY",
+        "DEPLOY_KEY",
+        "SSH_KEY",
+        "SESSION_KEY",
+        "AccountKey",
+        "AZURE_STORAGE_KEY",
+        "DD_APP_KEY",
+        "DD_API_KEY",
+        "KEY",
+        "SECRETS",
+        "secret_id",
+    ] {
+        for value in [key.clone(), format!("0x{key}"), b64.to_owned()] {
+            kept_on_neither(&format!("{name}={value}"), &value);
+            kept_on_neither(&format!("export {name}={value} && run"), &value);
+        }
+    }
+    for name in [
+        "SIGNING_KEY",
+        "VALIDATOR_KEY",
+        "PRIVKEY",
+        "SECRETS",
+        "secret_id",
+        "PW",
+        "KEYSTORE_PASSWORD",
+    ] {
+        kept_on_neither(&format!("{name}=Xk9mQ2vLfake"), "Xk9mQ2vLfake");
+    }
+    let sas = "https://acct.blob.core.windows.net/c?sv=2022-11-02&sig=Zm9vYmFyQmF6UXV4MTIz%2BNDU2Nzg5MGFi%3D";
+    kept_on_neither(sas, "Zm9vYmFyQmF6UXV4MTIz");
+    let azure = format!("DefaultEndpointsProtocol=https;AccountName=acct;AccountKey={b64}==;");
+    kept_on_neither(&azure, b64);
+}
+
+#[test]
+fn sixty_four_hex_under_a_secret_name_is_masked_and_an_address_under_token_is_not() {
+    let key = hex64();
+    for text in [
+        format!("PRIVATE_KEY={key}"),
+        format!("private_key: 0x{key}"),
+        format!("password = {key}"),
+    ] {
+        kept_on_neither(&text, &key);
+    }
+    let other = format!("BUILD_DIGEST={key}");
+    assert_eq!(Redacted::precise(&other).as_str(), other);
+    let token = format!("token: {ADDRESS}");
+    assert_eq!(Redacted::precise(&token).as_str(), token);
+}
+
+#[test]
+fn a_mnemonic_under_a_name_that_holds_it_is_masked_quoted_or_to_the_end_of_the_line() {
+    for text in [
+        format!("MNEMONIC=\"{PHRASE}\""),
+        format!("mnemonic: {PHRASE}"),
+        format!("seed: {PHRASE}\nport: 8545"),
+        format!("seed_phrase = '{PHRASE}'"),
+        format!(r#"{{"recovery_phrase": "{PHRASE}"}}"#),
+        format!("phrase: {PHRASE}"),
+        format!("words: {PHRASE}"),
+        format!("export MNEMONIC={PHRASE}"),
+    ] {
+        kept_on_neither(&text, "about");
+        kept_on_neither(&text, "abandon abandon");
+    }
+    let keystore = r#"{"crypto": {"ciphertext": "c0ffee12c0ffee12", "cipher": "aes-128-ctr"}}"#;
+    assert_eq!(Redacted::precise(keystore).as_str(), keystore);
+    for text in [
+        "seed: 42",
+        "the seed words are kept offline, never type them into a ticket again ok",
+        "words: we keep the phrase on paper in the safe at the office for now",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn an_explicit_secret_name_mid_line_is_masked_on_the_precise_surface_but_code_is_not() {
+    for (text, secret) in [
+        ("Staging db, password: Xk9mQ2vL8", "Xk9mQ2vL8"),
+        ("rotate it, password:Xk9mQ2vL8 then", "Xk9mQ2vL8"),
+        ("db password: Xy&9kLm2 now", "Xy&9kLm2"),
+        ("fix token = abc(1)x", "abc(1)x"),
+        ("the signing_key: Xk9mQ2vL8fake today", "Xk9mQ2vL8fake"),
+    ] {
+        kept_on_neither(text, secret);
+    }
+    for text in [
+        "fn login(password: String, token: &str)",
+        "let password = get_password();",
+        "{ secret: process.env.SECRET }",
+        "auth: true",
+        "call with token: <token>",
+        "call with token: $TOKEN",
+        "secret: ${VAR}",
+        "it was password: ****",
+        "Login broken, password: reset flow fails",
+        "password_file: /etc/x",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn every_private_key_block_is_masked_on_every_surface_even_without_its_end() {
+    let body = "lQOYBGAfakefakefakeAQgAfakefake0123456789";
+    for kind in [
+        "PGP PRIVATE KEY BLOCK",
+        "ENCRYPTED PRIVATE KEY",
+        "EC PRIVATE KEY",
+        "OPENSSH PRIVATE KEY",
+        "DSA PRIVATE KEY",
+        "RSA PRIVATE KEY",
+    ] {
+        for text in [
+            format!("-----BEGIN {kind}-----\nVersion: x\n\n{body}\n-----END {kind}-----\nafter"),
+            format!("pasted:\n-----BEGIN {kind}-----\n{body}\nmore {body}"),
+        ] {
+            for ctx in [Ctx::wire(), Ctx::archive(), Ctx::precise()] {
+                let out = Rules::builtin().apply(&text, &ctx).text;
+                assert!(!out.contains(body), "{kind} {:?}: {out}", ctx.surface);
+            }
+        }
+    }
+}
+
+#[test]
+fn token_counts_are_no_secret_on_any_surface() {
+    let line = r#"{"estimated_tokens": 50, "max_tokens": 4096, "input_tokens": 12}"#;
+    for ctx in [Ctx::wire(), Ctx::archive(), Ctx::precise()] {
+        assert_eq!(Rules::builtin().apply(line, &ctx).text, line);
     }
 }

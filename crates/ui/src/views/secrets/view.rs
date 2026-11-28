@@ -1,6 +1,6 @@
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, responsive, row};
+use iced::widget::{column, container, responsive, row};
 use iced::{Element, Length, Padding};
 use mono_agents::secrets::{Catalog, EnvUse, Key, Place, Record, Source, VaultState};
 use mono_core::domain::{RepoId, SecretApproval};
@@ -176,11 +176,8 @@ fn place_pick_list<'a>(
 }
 
 fn profile_toggle<'a>(l: Look, on: bool, press: fn(bool) -> Msg) -> Element<'a, Msg> {
-    let toggle = checkbox(on)
+    let toggle = crate::kit::input::check(l, on)
         .label(model::EVERY_PROFILE)
-        .text_size(l.ui)
-        .font(theme::ui_font())
-        .style(move |_, status| crate::kit::input::check_style(l, status))
         .on_toggle(press);
     column![
         container(toggle).padding([0.0, PAD]),
@@ -191,11 +188,8 @@ fn profile_toggle<'a>(l: Look, on: bool, press: fn(bool) -> Msg) -> Element<'a, 
 }
 
 fn shell_toggle<'a>(l: Look, on: bool) -> Element<'a, Msg> {
-    let toggle = checkbox(on)
+    let toggle = crate::kit::input::check(l, on)
         .label(model::SHELL_TOGGLE)
-        .text_size(l.ui)
-        .font(theme::ui_font())
-        .style(move |_, status| crate::kit::input::check_style(l, status))
         .on_toggle(|v| msg(model::Msg::Edit(Op::AllowShell(v))));
     column![
         container(toggle).padding([0.0, PAD]),
@@ -370,7 +364,7 @@ impl SecretsView {
 
     fn rows_view(&self, l: Look, c: &Catalog, width: f32) -> Element<'_, Msg> {
         let m = &self.model;
-        let list = rows_where(c, m.projects(), m.selected(), self.offset, m.filter());
+        let list = rows_where(c, m.projects(), m.selected(), &self.zone, m.filter());
         if list.is_empty() && !c.records.is_empty() {
             return container(empty(l, "No secret matches the filter"))
                 .center_y(Length::Fill)
@@ -767,7 +761,7 @@ impl SecretsView {
                 rows.len(),
                 |ix| {
                     let line = cut(
-                        &history_line(&rows[ix], self.offset),
+                        &history_line(&rows[ix], &self.zone),
                         text_room(width - SCROLLBAR),
                         l.meta(),
                     );

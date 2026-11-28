@@ -8,6 +8,12 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use mono_sync::client::provider;
+use mono_sync::pki;
+use mono_sync::proto::{
+    self, Enroll, Enrolled, InviteAsk, JoinAsk, LeaseAsk, Leased, Pull, Pulled, Push, Pushed,
+    Reason, Refusal, RevokeAsk, TenantAsk, Whoami,
+};
 use rustls::RootCertStore;
 use rustls::server::WebPkiClientVerifier;
 use serde::Serialize;
@@ -18,16 +24,13 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-use crate::pki::{self, Ca};
-use crate::proto::{
-    self, Enroll, Enrolled, InviteAsk, JoinAsk, LeaseAsk, Leased, Pull, Pulled, Push, Pushed,
-    Refusal, RevokeAsk, TenantAsk, Whoami,
-};
+use crate::ca::{self, Ca};
 use crate::store::{Device, Directory, Lease, LeaseError, SqliteLogs, StoreError, TenantLog};
 
 pub const DIRECTORY: &str = "server.db";
 pub const TENANTS: &str = "tenants";
 const CA_NAME: &str = "Monochrome sync CA";
+const HANDSHAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -91,10 +94,6 @@ impl Running {
     }
 }
 
-pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
-
 fn tls(state: &State, hosts: &[String], now: OffsetDateTime) -> anyhow::Result<TlsAcceptor> {
     let leaf = state.ca.server(hosts, now)?;
     let mut roots = RootCertStore::empty();
@@ -147,7 +146,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<Running> {
 }
 
 async fn serve(acceptor: TlsAcceptor, state: Arc<State>, tcp: tokio::net::TcpStream) {
-    let Ok(tls) = acceptor.accept(tcp).await else {
+    let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_WAIT, acceptor.accept(tcp)).await else {
         return;
     };
     let device = tls
@@ -155,7 +154,7 @@ async fn serve(acceptor: TlsAcceptor, state: Arc<State>, tcp: tokio::net::TcpStr
         .1
         .peer_certificates()
         .and_then(|c| c.first())
-        .and_then(pki::common_name);
+        .and_then(ca::common_name);
     let svc = service_fn(move |req| {
         let (state, device) = (state.clone(), device.clone());
         async move { Ok::<_, std::convert::Infallible>(handle(state, device, req).await) }
@@ -171,11 +170,18 @@ type Reply = Response<Full<Bytes>>;
 struct Refuse {
     status: StatusCode,
     why: String,
+    reason: Option<Reason>,
 }
 
 impl Refuse {
     fn reply(self) -> Reply {
-        json(self.status, &Refusal { error: self.why })
+        json(
+            self.status,
+            &Refusal {
+                error: self.why,
+                reason: self.reason,
+            },
+        )
     }
 }
 
@@ -194,12 +200,17 @@ fn refuse(status: StatusCode, why: &str) -> Refuse {
     Refuse {
         status,
         why: why.to_owned(),
+        reason: None,
     }
 }
 
 fn from_store(e: &StoreError) -> Refuse {
     match e {
         StoreError::Refused(why) => refuse(StatusCode::FORBIDDEN, why),
+        StoreError::Declined(reason) => Refuse {
+            reason: Some(*reason),
+            ..refuse(StatusCode::FORBIDDEN, reason.text())
+        },
         other => {
             tracing::warn!("sync store failed: {other}");
             refuse(StatusCode::INTERNAL_SERVER_ERROR, "the server store failed")
@@ -335,7 +346,7 @@ fn authed(state: &State, device: Option<&str>) -> Result<Device, Refuse> {
 
 fn enroll(state: &State, e: &Enroll) -> Result<Reply, Refuse> {
     let now = OffsetDateTime::now_utc();
-    pki::check_request(&e.csr_pem).map_err(|_| {
+    ca::check_request(&e.csr_pem).map_err(|_| {
         refuse(
             StatusCode::BAD_REQUEST,
             "the certificate request is not valid",

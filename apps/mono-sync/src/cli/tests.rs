@@ -1,3 +1,6 @@
+use mono_sync::cli::Command as Device;
+use mono_sync::proto::Target;
+
 use super::*;
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -92,26 +95,26 @@ fn tenant_commands_parse_and_a_revoke_names_one_target() {
             "bob/work",
         ]))
         .unwrap(),
-        Command::TenantInvite {
+        Command::Device(Device::TenantInvite {
             dir: "/s".into(),
             tenant: "team:acme".into(),
             user: "bob/work".into(),
             hours: 0,
-        }
+        })
     );
     assert_eq!(
         parse(&args(&["members", "--dir", "/s", "--tenant", "team:acme"])).unwrap(),
-        Command::Members {
+        Command::Device(Device::Members {
             dir: "/s".into(),
             tenant: "team:acme".into(),
-        }
+        })
     );
     assert_eq!(
         parse(&args(&["tenant-join", "--dir", "/s", "--code", "c"])).unwrap(),
-        Command::TenantJoin {
+        Command::Device(Device::TenantJoin {
             dir: "/s".into(),
             code: "c".into(),
-        }
+        })
     );
     let by_device = parse(&args(&[
         "tenant-revoke",
@@ -124,7 +127,7 @@ fn tenant_commands_parse_and_a_revoke_names_one_target() {
     ]))
     .unwrap();
     assert!(
-        matches!(&by_device, Command::TenantRevoke { target: Target::Device(d), .. } if d == "d")
+        matches!(&by_device, Command::Device(Device::TenantRevoke { target: Target::Device(d), .. }) if d == "d")
     );
     let by_user = parse(&args(&[
         "tenant-revoke",
@@ -136,7 +139,9 @@ fn tenant_commands_parse_and_a_revoke_names_one_target() {
         "u",
     ]))
     .unwrap();
-    assert!(matches!(&by_user, Command::TenantRevoke { target: Target::User(u), .. } if u == "u"));
+    assert!(
+        matches!(&by_user, Command::Device(Device::TenantRevoke { target: Target::User(u), .. }) if u == "u")
+    );
     for bad in [
         &["tenant-revoke", "--dir", "/s", "--tenant", "t"][..],
         &[
@@ -168,25 +173,6 @@ fn tenant_commands_parse_and_a_revoke_names_one_target() {
     assert!(
         admin(&by_user, now).is_err(),
         "a tenant command is not an admin one"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[allow(clippy::disallowed_methods, reason = "tokio::test macro")]
-async fn a_tenant_command_without_a_joined_profile_says_so() {
-    let dir = tempfile::tempdir().unwrap();
-    let cmd = Command::Members {
-        dir: dir.path().to_owned(),
-        tenant: "team:acme".into(),
-    };
-    let e = tenant(&cmd).await.unwrap_err().to_string();
-    assert!(e.contains("not joined"), "{e}");
-    assert!(
-        tenant(&Command::Ca {
-            data: dir.path().to_owned()
-        })
-        .await
-        .is_err()
     );
 }
 

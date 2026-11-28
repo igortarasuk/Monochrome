@@ -5,7 +5,7 @@ use mono_core::editor::find::{self, Found, Query};
 use super::{Effect, RepoModel, Tab};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BarKind {
+pub(crate) enum BarKind {
     #[default]
     Find,
     Replace,
@@ -13,7 +13,7 @@ pub enum BarKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BarAct {
+pub(crate) enum BarAct {
     Open(BarKind),
     Close,
     Query(String),
@@ -29,7 +29,7 @@ pub enum BarAct {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Focus {
+pub(crate) enum Focus {
     Bar(u32, BarKind),
     Editor(u32),
     Prompt,
@@ -41,7 +41,7 @@ pub enum Focus {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Bar {
+pub(crate) struct Bar {
     pub kind: BarKind,
     pub query: Query,
     pub replacement: String,
@@ -52,14 +52,14 @@ pub struct Bar {
 }
 
 impl Bar {
-    pub fn live(&self, rel: &str, version: u64) -> Option<&Arc<Found>> {
+    pub(crate) fn live(&self, rel: &str, version: u64) -> Option<&Arc<Found>> {
         self.found
             .as_ref()
             .filter(|(r, f)| r == rel && f.version == version && f.query == self.query)
             .map(|(_, f)| f)
     }
 
-    pub fn drawn(&self, rel: &str) -> Option<&Found> {
+    pub(crate) fn drawn(&self, rel: &str) -> Option<&Found> {
         self.found
             .as_ref()
             .filter(|(r, _)| r == rel)
@@ -67,7 +67,7 @@ impl Bar {
     }
 }
 
-pub fn parse_goto(text: &str) -> Option<(usize, usize)> {
+pub(crate) fn parse_goto(text: &str) -> Option<(usize, usize)> {
     let t = text.trim();
     let (line, col) = match t.split_once([':', ',']) {
         Some((l, c)) => (l.trim(), Some(c.trim())),

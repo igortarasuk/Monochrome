@@ -7,14 +7,17 @@ mod codec;
 pub mod events;
 pub mod infra;
 pub mod instance;
+pub mod location;
 pub mod logkeys;
 pub mod logs;
 pub mod memory;
+pub mod migration;
 pub mod mono_runs;
 pub mod monos;
 pub mod notes;
 pub mod planning;
 pub mod profiles;
+pub mod remask;
 pub mod repo_mode;
 pub mod repos;
 pub mod review_comments;
@@ -31,7 +34,7 @@ pub mod tools;
 pub mod vectors;
 pub mod workstreams;
 
-pub use codec::{Error, Result};
+pub use codec::{Error, Result, atomic};
 
 pub struct Store {
     conn: Connection,
@@ -39,9 +42,14 @@ pub struct Store {
 
 const BUSY: std::time::Duration = std::time::Duration::from_secs(10);
 
-const BASE: usize = 34;
-const SCHEMA: &str = include_str!("../migrations/0001_schema.sql");
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0002_audience.sql")];
+const LADDER: migration::Ladder = migration::Ladder {
+    name: "the main database",
+    base: 34,
+    steps: &[
+        migration::Step::Sql(include_str!("../migrations/0001_schema.sql")),
+        migration::Step::Sql(include_str!("../migrations/0002_audience.sql")),
+    ],
+};
 
 const REPAIRS: &[(&str, &str, &str)] = &[
     ("review_comment", "anchor_before", "TEXT"),
@@ -60,13 +68,15 @@ fn schema(conn: &Connection) -> rusqlite::Result<Schema> {
         .collect::<rusqlite::Result<_>>()?;
     let mut out = Schema::new();
     for name in names {
-        let mut cols = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
-        let list = cols
-            .query_map([&name], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let list = columns(conn, &name)?;
         out.insert(name, list);
     }
     Ok(out)
+}
+
+fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+    let mut cols = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
+    cols.query_map([table], |r| r.get(0))?.collect()
 }
 
 fn fresh_schema() -> anyhow::Result<Schema> {
@@ -155,43 +165,19 @@ impl Store {
     }
 
     fn migrate(&mut self) -> anyhow::Result<()> {
-        if self.version()? >= BASE + MIGRATIONS.len() {
-            return Ok(());
-        }
-        let steps = std::iter::once(&SCHEMA).chain(MIGRATIONS);
-        for (i, sql) in steps.enumerate() {
-            let next = if i == 0 { BASE } else { BASE + i };
-            let tx = self
-                .conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            let version = usize::try_from(version).context("negative user_version")?;
-            if version >= next {
-                continue;
-            }
-            if version != 0 && version < BASE {
-                anyhow::bail!("database at schema {version} is older than the baseline {BASE}");
-            }
-            tx.execute_batch(sql)
-                .context(format!("schema step {next}"))?;
-            let next = i64::try_from(next).context("migration count overflow")?;
-            tx.pragma_update(None, "user_version", next)?;
-            tx.commit()?;
-        }
-        Ok(())
+        Ok(LADDER.apply(&mut self.conn)?)
     }
 
     fn repair(&mut self) -> anyhow::Result<()> {
         let missing = |conn: &Connection| -> rusqlite::Result<Vec<(&str, &str, &str)>> {
-            let have = schema(conn)?;
-            Ok(REPAIRS
-                .iter()
-                .filter(|(t, c, _)| {
-                    have.get(*t)
-                        .is_some_and(|cols| !cols.iter().any(|x| x == c))
-                })
-                .copied()
-                .collect())
+            let mut out = Vec::new();
+            for &(table, column, decl) in REPAIRS {
+                let have = columns(conn, table)?;
+                if !have.is_empty() && !have.iter().any(|c| c == column) {
+                    out.push((table, column, decl));
+                }
+            }
+            Ok(out)
         };
         if missing(&self.conn)?.is_empty() {
             return Ok(());
@@ -209,13 +195,6 @@ impl Store {
 
     pub fn drift(&self) -> anyhow::Result<Vec<String>> {
         Ok(differences(&schema(&self.conn)?, &fresh_schema()?))
-    }
-
-    fn version(&self) -> anyhow::Result<usize> {
-        let v: i64 = self
-            .conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        usize::try_from(v).context("negative user_version")
     }
 
     pub fn conn(&self) -> &Connection {
@@ -275,7 +254,70 @@ mod tests {
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(usize::try_from(v).unwrap(), BASE + MIGRATIONS.len());
+        assert_eq!(v, LADDER.latest());
+    }
+
+    #[test]
+    fn a_database_from_a_newer_build_is_refused_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        drop(Store::open(&path).unwrap());
+        let newer = LADDER.latest() + 1;
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", newer).unwrap();
+        drop(conn);
+        let err = Store::open(&path).err().expect("must refuse");
+        let said = format!("{err:#}");
+        assert!(said.contains(&format!("schema {newer}")), "{said}");
+        assert!(said.contains("newer"), "{said}");
+        let conn = Connection::open(&path).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, newer, "version left alone");
+    }
+
+    #[test]
+    fn a_baseline_file_gains_the_later_steps_and_matches_a_fresh_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(include_str!("../migrations/0001_schema.sql"))
+                .unwrap();
+            old.pragma_update(None, "user_version", 34).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let v: i64 = store
+            .conn()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 35);
+        assert!(store.drift().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_below_the_baseline_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", 12).unwrap();
+        drop(conn);
+        let said = format!("{:#}", Store::open(&path).err().expect("must refuse"));
+        assert!(said.contains("older than the baseline 34"), "{said}");
+    }
+
+    #[test]
+    fn a_column_lost_at_the_top_version_is_repaired_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        drop(Store::open(&path).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("ALTER TABLE review_comment DROP COLUMN anchor_after")
+            .unwrap();
+        drop(conn);
+        let store = Store::open(&path).unwrap();
+        assert!(store.drift().unwrap().is_empty());
     }
 
     #[test]

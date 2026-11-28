@@ -38,8 +38,11 @@ zbus = { version = "5", default-features = false, features = ["tokio", "blocking
 [dev-dependencies]
 tempfile.workspace = true
 rusqlite.workspace = true
+rcgen.workspace = true
 iced_test = "=0.14.0"
 mono-agents = { workspace = true, features = ["test-support"] }
+mono-git = { workspace = true, features = ["test-support"] }
+mono-core = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

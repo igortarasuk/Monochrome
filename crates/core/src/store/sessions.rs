@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use rusqlite::{Connection, Row, params};
 use time::OffsetDateTime;
 
@@ -9,6 +11,13 @@ use super::codec::{
     uuid_text,
 };
 use crate::domain::{RepoId, Session, SessionId, TaskId, WorkstreamId};
+use crate::redact::Redacted;
+
+pub const TRANSCRIPTS: &str = "sessions";
+
+pub fn transcript_path(store_dir: &Path, id: SessionId) -> PathBuf {
+    store_dir.join(TRANSCRIPTS).join(format!("{}.jsonl", id.0))
+}
 
 fn from_row(row: &Row) -> Result<Session> {
     Ok(Session {
@@ -148,7 +157,7 @@ pub fn set_origin(conn: &Connection, id: SessionId, o: &Origin) -> Result<bool> 
             uuid_text(id.0),
             uuid_text(o.repo.0),
             o.branch,
-            o.title,
+            Redacted::precise(&o.title),
             o.profile
         ],
     )?;
@@ -183,8 +192,8 @@ pub struct Listed {
     pub profile: Option<String>,
     pub started_at: OffsetDateTime,
     pub ended_at: Option<OffsetDateTime>,
-    pub worktree: Option<std::path::PathBuf>,
-    pub removed_worktree: Option<std::path::PathBuf>,
+    pub worktree: Option<PathBuf>,
+    pub removed_worktree: Option<PathBuf>,
     pub synced_tip: Option<String>,
     pub synced_head: Option<String>,
     pub interrupted: bool,
@@ -263,7 +272,7 @@ pub fn for_repo(conn: &Connection, repo: RepoId) -> Result<Vec<Listed>> {
 pub struct About {
     pub task: Option<String>,
     pub worktree_branch: Option<String>,
-    pub transcript_path: std::path::PathBuf,
+    pub transcript_path: PathBuf,
 }
 
 pub fn about(conn: &Connection, id: SessionId) -> Result<Option<About>> {
@@ -285,7 +294,7 @@ pub fn about(conn: &Connection, id: SessionId) -> Result<Option<About>> {
 pub fn set_worktree(
     conn: &Connection,
     id: SessionId,
-    path: &std::path::Path,
+    path: &Path,
     branch: Option<&str>,
 ) -> Result<bool> {
     let n = conn.execute(
@@ -300,7 +309,7 @@ pub fn set_worktree(
 pub struct OpenWorktree {
     pub session: SessionId,
     pub task: Option<TaskId>,
-    pub path: std::path::PathBuf,
+    pub path: PathBuf,
     pub branch: Option<String>,
     pub started_at: OffsetDateTime,
     pub synced_tip: Option<String>,
@@ -376,6 +385,16 @@ mod tests {
     use crate::store::{Store, repos, tasks, workstreams};
     use time::macros::datetime;
 
+    #[test]
+    fn a_transcript_lies_under_sessions_by_id() {
+        let id = SessionId::new();
+        let p = transcript_path(Path::new("/data"), id);
+        assert_eq!(
+            p,
+            Path::new("/data/sessions").join(format!("{}.jsonl", id.0))
+        );
+    }
+
     fn sample(ws: Option<WorkstreamId>) -> Session {
         Session {
             id: SessionId::new(),
@@ -418,13 +437,7 @@ mod tests {
         assert_eq!(got.repo, Some(r.id));
         assert_eq!(got.title.as_deref(), Some("fix the login"));
         assert_eq!(got.branch.as_deref(), Some("main"));
-        set_worktree(
-            s.conn(),
-            row.id,
-            std::path::Path::new("/w/x"),
-            Some("mono/x"),
-        )
-        .unwrap();
+        set_worktree(s.conn(), row.id, Path::new("/w/x"), Some("mono/x")).unwrap();
         let wt = placed(s.conn(), row.id).unwrap().unwrap();
         assert_eq!(wt.branch.as_deref(), Some("mono/x"));
         assert!(placed(s.conn(), SessionId::new()).unwrap().is_none());
@@ -457,13 +470,7 @@ mod tests {
         let (bound, own) = (sample(Some(w.id)), sample(None));
         insert(c, &bound).unwrap();
         insert(c, &own).unwrap();
-        set_worktree(
-            c,
-            own.id,
-            std::path::Path::new("/w/0a0b0c0d"),
-            Some("mc/0a0b0c0d"),
-        )
-        .unwrap();
+        set_worktree(c, own.id, Path::new("/w/0a0b0c0d"), Some("mc/0a0b0c0d")).unwrap();
         let a = about(c, bound.id).unwrap().unwrap();
         assert_eq!((a.task.as_deref(), a.worktree_branch), (Some("t"), None));
         assert_eq!(a.transcript_path, bound.transcript_path);
@@ -546,7 +553,7 @@ mod tests {
         let (mut early, mut late) = (sample(None), sample(None));
         early.transcript_path = dir.path().join("e.jsonl");
         late.transcript_path = dir.path().join("l.jsonl");
-        let stamp = |p: &std::path::Path, t: OffsetDateTime| {
+        let stamp = |p: &Path, t: OffsetDateTime| {
             let f = std::fs::File::create(p).unwrap();
             f.set_modified(t.into()).unwrap();
         };
@@ -732,9 +739,9 @@ mod tests {
             };
             set_origin(c, x.id, &o).unwrap();
         }
-        let wt = std::path::Path::new("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
+        let wt = Path::new("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
         assert!(set_worktree(c, a.id, wt, Some("b")).unwrap());
-        let other = std::path::Path::new("/srv/acme/widget/.monochrome-worktrees/1a1b1c1d");
+        let other = Path::new("/srv/acme/widget/.monochrome-worktrees/1a1b1c1d");
         assert!(set_worktree(c, b.id, other, None).unwrap());
         assert!(!set_worktree(c, SessionId::new(), wt, None).unwrap());
         let open = open_worktrees(c, w.repo).unwrap();
@@ -777,7 +784,7 @@ mod tests {
             profile: None,
         };
         set_origin(c, a.id, &o).unwrap();
-        let wt = std::path::Path::new("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
+        let wt = Path::new("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
         set_worktree(c, a.id, wt, Some("b")).unwrap();
         assert_eq!(open_worktrees(c, w.repo).unwrap()[0].synced_tip, None);
         let at = datetime!(2026-01-04 00:00:00 UTC);

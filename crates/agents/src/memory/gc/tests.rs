@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use mono_core::domain::{Repo, RepoId, RepoMeta, Session as Row};
 use mono_core::memory::{Draft, Kind};
+use mono_core::redact::Redacted;
 use mono_core::store::repos;
 use time::macros::datetime;
 
@@ -31,7 +32,7 @@ struct Fx {
 fn fx() -> Fx {
     let dir = tempfile::tempdir().unwrap();
     git()
-        .run(
+        .raw(
             dir.path(),
             &["init", "-q", "-b", "main"],
             Duration::from_secs(20),
@@ -215,6 +216,33 @@ fn a_replacement_keeps_the_pin_and_a_drop_spares_pinned_and_engineer_records() {
 }
 
 #[test]
+fn a_lesson_never_replaces_a_record_the_engineer_wrote_and_is_stored_beside_it() {
+    let f = fx();
+    let mine = seed(&f, Kind::Decision, Source::Engineer, "ship on fridays");
+    let known = known(&f.store, f.session).unwrap();
+    let at = known.iter().position(|r| r.id == mine).unwrap() + 1;
+    let answer = Answer {
+        learned: vec![lesson("decision", "ship on mondays", &[], Some(at))],
+        drop: vec![],
+    };
+    let pass = apply(
+        &git(),
+        &f.store,
+        f.session,
+        Rules::builtin(),
+        (&known, &answer),
+        T0,
+    )
+    .unwrap();
+    assert_eq!((pass.added.len(), pass.removed), (1, 0));
+    let left = memory::list(f.store.conn(), f.repo).unwrap();
+    let old = left.iter().find(|r| r.id == mine).unwrap();
+    assert_eq!(old.text, "ship on fridays");
+    let new = left.iter().find(|r| r.text == "ship on mondays").unwrap();
+    assert_eq!(new.parent, None);
+}
+
+#[test]
 fn nothing_learned_writes_no_journal_entry() {
     let f = fx();
     let pass = apply(
@@ -286,7 +314,7 @@ fn a_pass_keeps_the_ids_of_what_it_removed() {
     let pass = memory::passes(f.store.conn(), f.repo, 10)
         .unwrap()
         .remove(0);
-    let gone = gone(&pass);
+    let gone = pass.gone();
     assert_eq!(gone.len(), 1);
     assert_eq!(gone[0].id, old.to_string());
     let new = memory::get(f.store.conn(), &pass.added[0])
@@ -327,7 +355,7 @@ fn undoing_a_pass_drops_what_it_added_and_brings_back_what_it_removed() {
         .unwrap()
         .remove(0);
     assert_eq!(pass.session, Some(f.session));
-    assert_eq!(gone(&pass).len(), 1);
+    assert_eq!(pass.gone().len(), 1);
     assert!(undo(&f.store, f.repo, &pass, T0).unwrap());
     let left = memory::list(f.store.conn(), f.repo).unwrap();
     let mut texts: Vec<&str> = left.iter().map(|r| r.text.as_str()).collect();
@@ -446,9 +474,9 @@ fn log_turn(log: &crate::harness::delta::EventLog, s: SessionId, message: &str, 
     let next = || LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let at = OffsetDateTime::now_utc();
     let said = crate::harness::claude::marked_message(message, &[]);
-    log.write(s, next(), &said, at);
+    log.write(s, next(), &Redacted::archive(&said), at);
     for line in out.lines() {
-        log.write(s, next(), line, at);
+        log.write(s, next(), &Redacted::archive(line), at);
     }
     log.flush();
 }
@@ -478,7 +506,7 @@ fn a_pass_learns_from_events_after_its_mark_and_a_repeat_changes_nothing() {
     let events = mono_core::store::events::after(conn, session, None).unwrap();
     let said = events
         .iter()
-        .find(|e| e.kind == crate::harness::delta::MESSAGE)
+        .find(|e| e.kind == mono_core::store::events::lines::MESSAGE)
         .unwrap();
     assert_eq!(memory::evidenced_by(conn, &said.id).unwrap(), first.added);
     let ev = memory::evidence(conn, &first.added[0]).unwrap();

@@ -67,7 +67,7 @@ impl RepoModel {
             })
     }
 
-    pub fn commit_question(&self) -> Option<(u64, String)> {
+    pub(crate) fn commit_question(&self) -> Option<(u64, String)> {
         self.commit_ask
             .as_ref()
             .map(|a| (a.generation, a.question.clone()))
@@ -197,7 +197,6 @@ impl RepoModel {
             finished: false,
         });
         vec![Effect::PushMr(Box::new(MrJob {
-            generation: g,
             branch: name.clone(),
             base: policy.default_branch.clone(),
             policy,

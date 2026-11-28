@@ -13,10 +13,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::Task;
+use iced::{Element, Task};
 use mono_agents::audit::AuditStore;
 use mono_agents::policy::Gatekeeper;
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 pub(crate) use self::model::{Act, Project};
 use self::model::{AuditModel, Effect};
@@ -27,9 +30,11 @@ pub(crate) use self::view::{
     BLOCK_IDS, CLEAR_ID, DETAIL_ID, EXPAND_IDS, FILTERS_ID, FULL_ID, NAV_ID, QUERY_ID, RULE_ID,
     RULE_TEXT_ID, nav_width, pair_side, pane_title, widths,
 };
+use crate::pages::{Ask, Env, Host, Roster, Step, profile_dir};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const SETTLE: Duration = Duration::from_millis(150);
 const STREAM: &str = "audit-stream";
@@ -65,8 +70,9 @@ pub(crate) struct AuditView {
     pool: Pool,
     store: Option<Arc<AuditStore>>,
     db: Option<PathBuf>,
-    offset: UtcOffset,
+    zone: LocalZone,
     gate: Option<Arc<Gatekeeper>>,
+    git_path: std::ffi::OsString,
     pub(crate) model: AuditModel,
     stream: VirtualList,
     panes: [VirtualList; 5],
@@ -84,18 +90,14 @@ fn died<T>() -> Result<T, String> {
 }
 
 impl AuditView {
-    pub(crate) fn new(
-        pool: Pool,
-        store: Option<Arc<AuditStore>>,
-        db: Option<PathBuf>,
-        offset: UtcOffset,
-    ) -> Self {
+    pub(crate) fn new(pool: Pool, trust: Trust, db: Option<PathBuf>, zone: LocalZone) -> Self {
         Self {
             pool,
-            store,
+            store: trust.audit,
             db,
-            offset,
-            gate: crate::wiring::current().gate,
+            zone,
+            gate: trust.gate,
+            git_path: trust.git_path,
             model: AuditModel::default(),
             stream: VirtualList::token(STREAM, Look::row2),
             panes: PANE_LISTS.map(|id| VirtualList::rows(id).tracking_width()),
@@ -202,9 +204,9 @@ impl AuditView {
         let fx = self.model.update(msg);
         let mut tasks = Vec::new();
         if opening {
-            let (store, db, offset) = (self.store.clone(), self.db.clone(), self.offset);
+            let (store, db, zone) = (self.store.clone(), self.db.clone(), self.zone.clone());
             tasks.push(self.pool.task(
-                move || jobs::sessions_seen(store.as_deref(), db.as_deref(), offset),
+                move || jobs::sessions_seen(store.as_deref(), db.as_deref(), &zone),
                 |r| Msg::Model(model::Msg::Picks(r.unwrap_or_else(died))),
             ));
         }
@@ -243,12 +245,12 @@ impl AuditView {
     fn effect(&mut self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
         let store = self.store.clone();
-        let offset = self.offset;
+        let zone = self.zone.clone();
         match e {
             Effect::Query { generation, query } => self.pool.task(
                 move || {
                     let now = OffsetDateTime::now_utc();
-                    jobs::query(store.as_deref(), &query, None, now, offset)
+                    jobs::query(store.as_deref(), &query, None, now, &zone)
                 },
                 move |r| {
                     Msg::Model(M::Read {
@@ -264,7 +266,7 @@ impl AuditView {
             } => self.pool.task(
                 move || {
                     let now = OffsetDateTime::now_utc();
-                    jobs::live(store.as_deref(), &query, after, now, offset)
+                    jobs::live(store.as_deref(), &query, after, now, &zone)
                 },
                 move |r| {
                     Msg::Model(M::Lived {
@@ -291,8 +293,9 @@ impl AuditView {
                 at,
             } => {
                 let db = self.db.clone();
+                let git_path = self.git_path.clone();
                 self.pool.task(
-                    move || jobs::commit(db.as_deref(), &root, path.as_deref(), &at),
+                    move || jobs::commit(db.as_deref(), &git_path, &root, path.as_deref(), &at),
                     move |r| {
                         Msg::Model(M::Committed {
                             generation,
@@ -441,6 +444,82 @@ impl AuditView {
                 },
             ),
         }
+    }
+}
+
+fn ask_of(act: Act) -> Ask {
+    match act {
+        Act::Session { repo, id } => Ask::Session { repo, id },
+        Act::Copy(text) => Ask::Copy(text),
+    }
+}
+
+impl AuditView {
+    fn asking(&mut self, msg: model::Msg) -> Step<Msg> {
+        let (task, acts) = self.apply(msg);
+        Step::with(task, acts.into_iter().map(ask_of).collect())
+    }
+}
+
+impl Host for AuditView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(
+            env.pool.clone(),
+            env.wiring.trust(),
+            env.db.clone(),
+            env.zone.clone(),
+        )
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        let (task, acts) = self.update(msg);
+        Step::with(task, acts.into_iter().map(ask_of).collect())
+    }
+
+    fn opened(&mut self, at: Roster<'_>, who: &Profiled) -> Step<Msg> {
+        let projects = at
+            .searchable()
+            .into_iter()
+            .map(|(p, _)| Project {
+                id: p.id,
+                name: p.name.clone(),
+                root: p.path.clone(),
+            })
+            .collect();
+        self.model.set_projects(projects);
+        self.model.set_who(profile_dir(who));
+        self.asking(model::Msg::Opened)
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.model.set_who(profile_dir(who));
+        Step::none()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        match event {
+            Event::Audit(_) => self.asking(model::Msg::Arrived),
+            _ => Step::none(),
+        }
+    }
+
+    fn closed(&mut self) {
+        let _ = self.model.update(model::Msg::Closed);
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Escape))
     }
 }
 

@@ -103,7 +103,7 @@ fn run_to_end(s: Started) -> Vec<Arc<GridSnap>> {
     got
 }
 
-pub(crate) fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join(name);
     crate::testing::put(&p, format!("#!/bin/sh\n{body}\n"));
@@ -111,11 +111,11 @@ pub(crate) fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
-pub(crate) fn gone(pid: u32) -> bool {
+fn gone(pid: u32) -> bool {
     crate::testing::proc_state(pid).is_none_or(|s| s.starts_with('Z'))
 }
 
-pub(crate) fn gone_soon(pid: u32) -> bool {
+fn gone_soon(pid: u32) -> bool {
     let until = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < until {
         if gone(pid) {

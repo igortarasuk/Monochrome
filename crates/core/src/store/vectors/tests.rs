@@ -4,6 +4,7 @@ use super::*;
 use crate::domain::{Repo, RepoMeta};
 use crate::embed::{Embedder as _, Fake, Role};
 use crate::memory::{Draft, Kind as RecordKind, Source};
+use crate::redact::Redacted;
 use crate::store::{Store, memory, notes, repos};
 
 const T0: OffsetDateTime = datetime!(2026-11-15 10:00 UTC);
@@ -48,9 +49,9 @@ fn note(s: &Store, repo: RepoId, body: &str) -> i64 {
         repo,
         T0,
         &notes::NewNote {
-            title: "t".into(),
-            body: body.into(),
-            kind: "note".into(),
+            title: Redacted::archive("t"),
+            body: Redacted::archive(body),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,
@@ -183,7 +184,15 @@ fn a_deleted_or_edited_item_loses_its_vector() {
         )
         .unwrap();
     assert_eq!(vectors(&s), 2, "edited record text");
-    notes::edit(s.conn(), n, "t", "changed", "note", T0).unwrap();
+    notes::edit(
+        s.conn(),
+        n,
+        &Redacted::archive("t"),
+        &Redacted::archive("changed"),
+        &Redacted::archive("note"),
+        T0,
+    )
+    .unwrap();
     assert_eq!(vectors(&s), 1, "edited note");
     notes::delete(s.conn(), kept).unwrap();
     assert_eq!(vectors(&s), 0, "deleted note");

@@ -1,3 +1,4 @@
+mod actions;
 mod ask;
 mod bars;
 mod blame;
@@ -59,171 +60,91 @@ use super::diff::{DiffDoc, DiffKey, HunkOp};
 use super::log::LogDoc;
 use crate::widgets::menu::{Key as MenuKey, Nav};
 
-pub use crate::pages::Page;
-pub use crate::tabs::{SplitAct, Tab, Tabs};
-pub use ask::{Answer, Ask, Closing};
-pub use bars::{Bar, BarAct, BarKind, Focus, parse_goto};
-pub use blame::{
-    BlameCard, BlameJob, BlameKey, BlameOut, Blames, InlineBlame, blame_age, blame_line, card_date,
-    card_of, inline_blame,
+pub(crate) use crate::tabs::{SplitAct, Tab, Tabs};
+pub(crate) use actions::RepoAction;
+pub(crate) use ask::{Answer, Ask, Closing};
+pub(crate) use bars::{Bar, BarAct, BarKind, Focus};
+pub(crate) use blame::{BlameCard, BlameJob, BlameKey, BlameOut, InlineBlame};
+pub(crate) use branches::{
+    Binding, BranchDoc, Card, CardCtx, OrphanRow, RemoteBranch, RootTask, attach_block, card,
+    orphan_row, remote_branch, remotes_or_error, root_tasks,
 };
-pub use branches::{
-    Binding, BranchDoc, Card, CardCtx, MAX_ROOTS, OrphanRow, RemoteBranch, RootTask, attach_block,
-    card, orphan_row, remote_branch, remotes_or_error, root_tasks, task_label,
-};
-pub use changes_acts::{AllAct, ChangesKey, DiscardAsk, FileAct};
-pub use changes_menu::{Act as ChangesAct, Open as ChangesOpen, Target as ChangesTarget};
-pub use comments::{CommentCard, Place, Placed, hunk_text, line_rows, place};
-pub use diffs::{DiffFind, DiffMsg, DiffTabs, FindAct};
-pub use editors::{
+pub(crate) use changes_acts::{AllAct, ChangesKey, DiscardAsk, FileAct};
+pub(crate) use changes_menu::{Act as ChangesAct, Open as ChangesOpen, Target as ChangesTarget};
+pub(crate) use comments::{CommentCard, Place, line_rows, place};
+pub(crate) use diffs::{DiffFind, DiffMsg, DiffTabs, FindAct};
+pub(crate) use editors::{
     Doc, EditorInput, EditorView, Editors, ExternalAct, FoldAct, Handoff, Input, MAX_ZOOM,
-    MIN_ZOOM, PAGE_GAP, PdfDoc, PdfOpen, ZOOM_STEP, binary_notice, loading_text, opened_msg,
-    step_msg,
+    MIN_ZOOM, PAGE_GAP, PdfDoc, PdfOpen, binary_notice, loading_text, opened_msg, step_msg,
 };
-pub use error::ErrorCard;
-pub use explorer::{
-    Counts, Explorer, ExplorerDoc, ExplorerId, ExplorerKey, LayoutInput, Line, Listing, Mark,
-    Prompt, PromptKind, change_marks, layout, lines, marks, removed_paths, rollup,
+pub(crate) use error::ErrorCard;
+pub(crate) use explorer::{
+    Explorer, ExplorerDoc, ExplorerId, ExplorerKey, LayoutInput, Line, Listing, Mark, Prompt,
+    PromptKind, change_marks, layout, lines,
 };
-pub use explorer::{menu as explorer_menu, ops as explorer_ops};
-pub use finder::{Finder, FinderMsg, RankJob, Ranked, match_positions, rank};
-pub use generate::{GENERATING, Generate, Generated};
-pub use generation::Gen;
-pub use history::{
-    DetailDoc, DetailRow, FilterJob, History, HistoryAct, HistoryKey, HistoryMenu, HistoryMsg,
-    detail_doc, filter as history_filter, marker_of,
+pub(crate) use explorer::{menu as explorer_menu, ops as explorer_ops};
+pub(crate) use finder::{Finder, FinderMsg, RankJob, match_positions, rank};
+pub(crate) use generate::{GENERATING, Generate, Generated};
+pub(crate) use generation::Gen;
+pub(crate) use history::{
+    DetailDoc, DetailRow, FilterJob, History, HistoryKey, HistoryMsg, detail_doc,
+    filter as history_filter, marker_of,
 };
 pub(crate) use lint::severity_icon;
-pub use lint::{
-    LINTING, LineMark, LintAsk, LintCounts, LintEnd, LintScope, MarkRange, NO_LINTER, ProblemRow,
-    ToolStatus, Trigger, line_marks, merge_statuses, problem_rows, severity_tone, worst_in,
+pub(crate) use lint::{
+    LineMark, LintAsk, LintCounts, LintEnd, LintScope, ProblemRow, ToolStatus, Trigger,
+    severity_tone, worst_in,
 };
-pub use markdown::{
-    Align, Block, CodeLine, Inline, Item, LinkTo, MAX_BLOCKS, MdDoc, Run, fence_lang,
-    parse as parse_markdown, parse_chat, route,
+pub(crate) use markdown::{
+    Align, Block, CodeLine, Inline, Item, MAX_BLOCKS, MdDoc, parse as parse_markdown, parse_chat,
 };
-pub use mr::{MrAsk, MrEnd, MrJob, MrLink, failure as mr_failure};
-pub use orphans::{AttachChoice, AttachMenu, attach_refusal};
-pub use panels::{
-    ConflictRow, Explain, Link, OpEnd, PanelAct, PanelButton, PanelKind, PanelState, op_end,
-    panel_state, request_for, staged_summary,
+pub(crate) use mr::{MrAsk, MrEnd, MrJob, MrLink, failure as mr_failure};
+pub(crate) use orphans::{AttachChoice, AttachMenu, attach_refusal};
+pub(crate) use panels::{
+    ConflictRow, Explain, OpEnd, PanelAct, PanelButton, PanelKind, PanelState, op_end,
 };
-pub use popover::{
-    Pick, PopMsg, PopRow, PopTab, Popover, RowAct, RowMenu, new_name, pop_rows, valid_new_name,
-};
-pub use preview::{Preview, PreviewJob, PreviewMsg, Previews, is_markdown};
-pub use primary::{Primary, push_remote, refusal};
-pub use review::{
-    CommentAct, Draft, RangeRow, Refusal, Review, ReviewDoc, ReviewFx, ReviewMsg, Stop, SyncEnd,
-    SyncPlan, Target, plan,
+pub(crate) use popover::{Pick, PopMsg, PopRow, PopTab, Popover};
+pub(crate) use preview::{PreviewJob, PreviewMsg, Previews, is_markdown};
+pub(crate) use primary::Primary;
+pub(crate) use review::{
+    CommentAct, RangeRow, Review, ReviewDoc, ReviewFx, ReviewMsg, SyncEnd, SyncPlan, Target,
 };
 pub(crate) use review_comments::{ENDED, NOTHING_TO_SEND, cell_of};
 pub(crate) use search::MAX_HITS;
-pub use search::{
-    ContextJob, Done, Fields, FileHits, ReplaceJob, Results, Row, Search, SearchField, SearchJob,
-    SearchMsg, SearchOut, Span, Toggle, context_lines, group, line_range, md_crumb, replace_line,
-    rows as search_rows,
+pub(crate) use search::{
+    ContextJob, Done, FileHits, ReplaceJob, Results, Row, Search, SearchField, SearchJob,
+    SearchMsg, SearchOut, Span, Toggle, group, line_range, rows as search_rows,
 };
 pub(crate) use segments::menu_items;
-pub use segments::{Choice, Menu, Segment, choices, lang_name, segments, symbol_label};
-pub use stashes::{
-    StashDoc, StashEnd, StashJob, StashLine, StashRow, StashVerb, Stat, push_refusal, stash_row,
+pub(crate) use segments::{Choice, Menu, Segment, segments, symbol_label};
+pub(crate) use stashes::{
+    StashDoc, StashEnd, StashJob, StashLine, StashRow, StashVerb, Stat, stash_row,
 };
-pub use tree::{
-    Group, Layout, Section, TreeDoc, TreeId, build_tree, first_file, in_snapshot, refold, tree_doc,
-    tree_rows,
-};
+pub(crate) use tree::{Group, Layout, Section, TreeDoc, TreeId, in_snapshot, refold, tree_doc};
 pub(crate) use words::chip_words;
-pub use words::{NO_REPO, age, head_words, short_id};
+pub(crate) use words::{NO_REPO, age, head_words, short_id};
 
-pub use ci::{
-    CiRow, chip_text, rows as ci_rows, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
+#[cfg(test)]
+pub(crate) use crate::pages::Page;
+pub(crate) use ci::{
+    CiRow, chip_text, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
 };
 use panels::Pending;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RepoAction {
-    Stage,
-    Unstage,
-    StageHunk,
-    UnstageHunk,
-    OpenHere,
-    CopyPath,
-    ToggleDiffMode,
-    ToggleCiJobs,
-    FoldAtCursor,
-    UnfoldAtCursor,
-    FoldAll,
-    UnfoldAll,
-    ToggleSoftWrap,
-    PreviewMarkdown,
-    SavePreview,
-    OpenDiffFile,
-    LintNow,
-    ToggleTerminal,
-    SendToTerminal,
-}
-
-impl RepoAction {
-    pub const ALL: [RepoAction; 19] = [
-        RepoAction::Stage,
-        RepoAction::Unstage,
-        RepoAction::StageHunk,
-        RepoAction::UnstageHunk,
-        RepoAction::OpenHere,
-        RepoAction::CopyPath,
-        RepoAction::ToggleDiffMode,
-        RepoAction::ToggleCiJobs,
-        RepoAction::FoldAtCursor,
-        RepoAction::UnfoldAtCursor,
-        RepoAction::FoldAll,
-        RepoAction::UnfoldAll,
-        RepoAction::ToggleSoftWrap,
-        RepoAction::PreviewMarkdown,
-        RepoAction::SavePreview,
-        RepoAction::OpenDiffFile,
-        RepoAction::LintNow,
-        RepoAction::ToggleTerminal,
-        RepoAction::SendToTerminal,
-    ];
-
-    pub fn fold_act(self) -> Option<FoldAct> {
-        Some(match self {
-            RepoAction::FoldAtCursor => FoldAct::Fold,
-            RepoAction::UnfoldAtCursor => FoldAct::Unfold,
-            RepoAction::FoldAll => FoldAct::FoldAll,
-            RepoAction::UnfoldAll => FoldAct::UnfoldAll,
-            _ => return None,
-        })
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            RepoAction::Stage => "Stage file",
-            RepoAction::Unstage => "Unstage file",
-            RepoAction::StageHunk => "Stage hunk",
-            RepoAction::UnstageHunk => "Unstage hunk",
-            RepoAction::OpenHere => "Open file at this line",
-            RepoAction::CopyPath => "Copy path",
-            RepoAction::ToggleDiffMode => "Toggle diff: mirror / stacked",
-            RepoAction::ToggleCiJobs => "Toggle CI jobs",
-            RepoAction::FoldAtCursor => "Fold at the cursor",
-            RepoAction::UnfoldAtCursor => "Unfold at the cursor",
-            RepoAction::FoldAll => "Fold all",
-            RepoAction::UnfoldAll => "Unfold all",
-            RepoAction::ToggleSoftWrap => "Toggle soft wrap",
-            RepoAction::PreviewMarkdown => "Toggle Markdown preview / source",
-            RepoAction::SavePreview => "Save the previewed file",
-            RepoAction::OpenDiffFile => "Open File",
-            RepoAction::LintNow => "Lint now",
-            RepoAction::ToggleTerminal => "Toggle terminal",
-            RepoAction::SendToTerminal => "Send to Terminal",
-        }
-    }
-}
+#[cfg(test)]
+pub(crate) use {
+    comments::hunk_text,
+    explorer::Counts,
+    history::HistoryAct,
+    lint::{LINTING, MarkRange, NO_LINTER, line_marks},
+    markdown::Run,
+    panels::{Link, panel_state},
+    popover::RowAct,
+    review::{Stop, plan},
+    search::Fields,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WorkspaceTab {
+pub(crate) enum WorkspaceTab {
     Sessions,
     Explorer,
     #[default]
@@ -231,13 +152,13 @@ pub enum WorkspaceTab {
 }
 
 impl WorkspaceTab {
-    pub const ALL: [WorkspaceTab; 3] = [
+    pub(crate) const ALL: [WorkspaceTab; 3] = [
         WorkspaceTab::Sessions,
         WorkspaceTab::Explorer,
         WorkspaceTab::Changes,
     ];
 
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             WorkspaceTab::Sessions => "Sessions",
             WorkspaceTab::Explorer => "Explorer",
@@ -247,7 +168,7 @@ impl WorkspaceTab {
 }
 
 #[derive(Clone, Debug)]
-pub enum Msg {
+pub(crate) enum Msg {
     Opened {
         snapshot: Arc<Snapshot>,
         policy: Option<Policy>,
@@ -330,6 +251,7 @@ pub enum Msg {
     ),
     NewFile,
     ExplorerBlur,
+    #[cfg(test)]
     OpenAt(String, u32),
     OpenFromDiff {
         generation: u64,
@@ -475,7 +397,6 @@ pub enum Msg {
     Lint(Trigger),
     LintDone(Option<Box<LintEnd>>),
     Diagnostics(Option<Box<(u64, Arc<Vec<Diagnostic>>)>>),
-    ToggleProblems,
     OpenProblem {
         generation: u64,
         rel: String,
@@ -490,7 +411,7 @@ pub enum Msg {
 }
 
 #[derive(Clone, Debug)]
-pub enum Effect {
+pub(crate) enum Effect {
     LoadTree(Arc<Snapshot>, HashSet<TreeId>, Layout),
     Refold(u64, Arc<TreeDoc>, HashSet<TreeId>),
     LoadLog(u64, RefScope),
@@ -555,7 +476,6 @@ pub enum Effect {
     StashStat(String),
     Stash(StashJob),
     Attach {
-        generation: u64,
         branch: String,
         task: mono_core::domain::TaskId,
     },
@@ -586,7 +506,7 @@ pub enum Effect {
     Review(ReviewFx),
 }
 
-pub fn in_changes(snapshot: &Snapshot, path: &str) -> bool {
+pub(crate) fn in_changes(snapshot: &Snapshot, path: &str) -> bool {
     snapshot
         .staged
         .iter()
@@ -603,7 +523,7 @@ fn is_clean(snapshot: &Snapshot) -> bool {
         && snapshot.conflicted.is_empty()
 }
 
-pub fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
+pub(crate) fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
     stats.iter().fold((0, 0), |(a, d), s| {
         (
             a + u64::from(s.added.unwrap_or(0)),
@@ -615,7 +535,7 @@ pub fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
 const MAX_ERRORS: usize = 4;
 
 #[derive(Debug, Default)]
-pub struct RepoModel {
+pub(crate) struct RepoModel {
     pub snapshot: Option<Arc<Snapshot>>,
     pub start_failed: bool,
     store_policy: Option<Policy>,
@@ -688,26 +608,26 @@ struct Reload {
 }
 
 impl RepoModel {
-    pub fn diff_error(&self) -> Option<&ErrorCard> {
+    pub(crate) fn diff_error(&self) -> Option<&ErrorCard> {
         self.diff_error
             .as_ref()
             .filter(|(k, _)| Some(k) == self.selection.as_ref())
             .map(|(_, e)| e)
     }
 
-    pub fn tree_live(&self) -> bool {
+    pub(crate) fn tree_live(&self) -> bool {
         self.tree.live(self.latest()).is_some()
     }
 
-    pub fn diff_live(&self) -> bool {
+    pub(crate) fn diff_live(&self) -> bool {
         self.diff.live(self.latest()).is_some()
     }
 
-    pub fn no_repo(&self) -> bool {
+    pub(crate) fn no_repo(&self) -> bool {
         self.snapshot.as_ref().is_some_and(|s| !s.tracked())
     }
 
-    pub fn latest(&self) -> u64 {
+    pub(crate) fn latest(&self) -> u64 {
         self.snapshot.as_ref().map_or(0, |s| s.generation)
     }
 
@@ -750,18 +670,14 @@ impl RepoModel {
         }
     }
 
-    pub fn forge_ready(&self) -> bool {
-        self.forge != Some(false)
-    }
-
-    pub fn for_worktree() -> Self {
+    pub(crate) fn for_worktree() -> Self {
         Self {
             worktree: true,
             ..Self::default()
         }
     }
 
-    pub fn policy(&self) -> Policy {
+    pub(crate) fn policy(&self) -> Policy {
         if let Some(b) = self.branches.get() {
             return b.policy.clone();
         }
@@ -772,7 +688,7 @@ impl RepoModel {
         })
     }
 
-    pub fn allowed(&self) -> Vec<Op> {
+    pub(crate) fn allowed(&self) -> Vec<Op> {
         let Some(s) = &self.snapshot else {
             return Vec::new();
         };
@@ -855,7 +771,7 @@ impl RepoModel {
         fx
     }
 
-    pub fn diff_shown(&self) -> bool {
+    pub(crate) fn diff_shown(&self) -> bool {
         matches!(
             (self.tabs.active(), &self.selection),
             (Some(Tab::Diff(k)), Some(s)) if k == s
@@ -875,90 +791,12 @@ impl RepoModel {
         }
     }
 
-    pub fn dirty_lines(&self) -> Option<(u64, u64)> {
+    pub(crate) fn dirty_lines(&self) -> Option<(u64, u64)> {
         let snap = self.snapshot.as_ref()?;
         if is_clean(snap) {
             return None;
         }
         self.dirty.get().map(|d| **d)
-    }
-
-    fn file_target(&self, top: usize) -> Option<(String, u32)> {
-        match self.tabs.active() {
-            Some(Tab::File(rel)) => Some((rel.clone(), u32::try_from(top + 1).ok()?)),
-            _ => None,
-        }
-    }
-
-    fn edit_target(&self, top: usize) -> Option<(String, u32)> {
-        self.file_target(top).or_else(|| self.target(top))
-    }
-
-    pub fn available(&self, a: RepoAction, top: usize) -> bool {
-        if a == RepoAction::ToggleCiJobs {
-            return self.pipeline().is_some();
-        }
-        if a == RepoAction::PreviewMarkdown {
-            return self.focused_markdown().is_some();
-        }
-        if a == RepoAction::SavePreview {
-            return self.dirty_preview().is_some();
-        }
-        if a == RepoAction::LintNow {
-            return self.snapshot.is_some();
-        }
-        if a == RepoAction::ToggleTerminal {
-            return true;
-        }
-        let on_file = [RepoAction::ToggleSoftWrap, RepoAction::SendToTerminal];
-        if a.fold_act().is_some() || on_file.contains(&a) {
-            return self.focused_file().is_some();
-        }
-        if self.file_target(top).is_some() {
-            return a == RepoAction::CopyPath;
-        }
-        if !self.diff_shown() {
-            return false;
-        }
-        let allowed = self.allowed();
-        let idle = self.pending.is_none();
-        match a {
-            RepoAction::Stage => {
-                idle && matches!(self.selected_path(), Some((s, _)) if s != Section::Staged)
-                    && allowed.contains(&Op::Stage)
-            }
-            RepoAction::Unstage => {
-                idle && matches!(self.selected_path(), Some((Section::Staged, _)))
-                    && allowed.contains(&Op::Unstage)
-            }
-            RepoAction::StageHunk => self
-                .diff
-                .get()
-                .is_some_and(|d| self.hunk_allowed(d, HunkOp::Stage)),
-            RepoAction::UnstageHunk => self
-                .diff
-                .get()
-                .is_some_and(|d| self.hunk_allowed(d, HunkOp::Unstage)),
-            RepoAction::CopyPath => self.edit_target(top).is_some(),
-            RepoAction::OpenHere => {
-                matches!(self.selection, Some(DiffKey::Path { .. })) && self.target(top).is_some()
-            }
-            RepoAction::ToggleDiffMode => self.diff.get().is_some(),
-            RepoAction::OpenDiffFile => self
-                .selected_file(top)
-                .is_some_and(|f| self.open_file_refusal(f).is_none()),
-            RepoAction::ToggleCiJobs
-            | RepoAction::FoldAtCursor
-            | RepoAction::UnfoldAtCursor
-            | RepoAction::FoldAll
-            | RepoAction::UnfoldAll
-            | RepoAction::ToggleSoftWrap
-            | RepoAction::PreviewMarkdown
-            | RepoAction::SavePreview
-            | RepoAction::LintNow
-            | RepoAction::ToggleTerminal
-            | RepoAction::SendToTerminal => false,
-        }
     }
 
     fn op(&self, req: OpRequest) -> Vec<Effect> {
@@ -971,87 +809,7 @@ impl RepoModel {
         }
     }
 
-    fn action(&mut self, a: RepoAction, top: usize) -> Vec<Effect> {
-        if !self.available(a, top) {
-            return Vec::new();
-        }
-        match a {
-            RepoAction::Stage | RepoAction::Unstage => {
-                let Some((_, path)) = self.selected_path() else {
-                    return Vec::new();
-                };
-                let paths = vec![path.to_owned()];
-                self.file_op(if a == RepoAction::Stage {
-                    OpRequest::Stage { paths }
-                } else {
-                    OpRequest::Unstage { paths }
-                })
-            }
-            RepoAction::StageHunk | RepoAction::UnstageHunk => self
-                .current_hunk(top)
-                .map(|(f, h)| self.hunk(f, h))
-                .unwrap_or_default(),
-            RepoAction::CopyPath => self
-                .edit_target(top)
-                .map(|(p, _)| vec![Effect::Copy(p)])
-                .unwrap_or_default(),
-            RepoAction::OpenHere => match self.target(top) {
-                Some((rel, line)) if self.diff_live() => self.open_at(&rel, line),
-                Some(_) => {
-                    self.set_notice("the diff changed underneath: look again");
-                    Vec::new()
-                }
-                None => Vec::new(),
-            },
-            RepoAction::ToggleCiJobs => {
-                self.toggle_ci();
-                Vec::new()
-            }
-            RepoAction::PreviewMarkdown => match self.focused_markdown() {
-                Some((group, rel, false)) => self.preview_msg(PreviewMsg::Open {
-                    rel,
-                    group,
-                    split: false,
-                }),
-                Some((group, rel, true)) => self.preview_msg(PreviewMsg::Source {
-                    rel,
-                    group,
-                    split: false,
-                }),
-                None => Vec::new(),
-            },
-            RepoAction::SavePreview => self.save_preview(),
-            RepoAction::LintNow => self.lint_trigger(Trigger::Palette),
-            RepoAction::ToggleTerminal | RepoAction::SendToTerminal => Vec::new(),
-            RepoAction::FoldAtCursor
-            | RepoAction::UnfoldAtCursor
-            | RepoAction::FoldAll
-            | RepoAction::UnfoldAll
-            | RepoAction::ToggleSoftWrap => {
-                let Some((group, rel)) = self.focused_file() else {
-                    return Vec::new();
-                };
-                let input = match a.fold_act() {
-                    Some(act) => Input::Fold(act),
-                    None => Input::ToggleWrap,
-                };
-                let view = self.editors.view(group, &rel);
-                let input = EditorInput {
-                    input,
-                    rows: view.rows,
-                    cols: view.cols,
-                };
-                self.edit(group, &rel, input)
-            }
-            RepoAction::ToggleDiffMode => self.set_layout(self.mode().other(), top),
-            RepoAction::OpenDiffFile => match self.selected_file(top) {
-                Some(f) => self.open_card(f, top),
-                None => Vec::new(),
-            },
-        }
-    }
-
-    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+    pub(crate) fn update(&mut self, msg: Msg) -> Vec<Effect> {
         let before = self.tabs.layout().clone();
         let mut fx = self.apply(msg);
         fx.extend(self.previews_pass());
@@ -1372,6 +1130,7 @@ impl RepoModel {
                 self.explorer.focused = false;
                 Vec::new()
             }
+            #[cfg(test)]
             Msg::OpenAt(rel, line) => self.open_at(&rel, line),
             Msg::OpenFromDiff {
                 generation,
@@ -1424,10 +1183,6 @@ impl RepoModel {
             Msg::LintDone(end) => self.lint_done(end),
             Msg::Diagnostics(entry) => {
                 self.set_diagnostics(entry.map(|b| *b));
-                Vec::new()
-            }
-            Msg::ToggleProblems => {
-                self.toggle_problems();
                 Vec::new()
             }
             Msg::OpenProblem {
@@ -1656,7 +1411,7 @@ impl RepoModel {
         }
     }
 
-    pub fn head_text(&self) -> Option<String> {
+    pub(crate) fn head_text(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
         let names = self.branches.get().map(|b| &b.names);
         Some(head_words(&snap.head, |oid| {
@@ -1664,7 +1419,7 @@ impl RepoModel {
         }))
     }
 
-    pub fn status_branch(&self) -> String {
+    pub(crate) fn status_branch(&self) -> String {
         let Some(snap) = &self.snapshot else {
             let text = if self.start_failed {
                 "not a repository"
@@ -1677,11 +1432,11 @@ impl RepoModel {
         words::branch_words(&snap.head, |oid| names.and_then(|n| n.get(oid).cloned()))
     }
 
-    pub fn status_sync(&self) -> Option<String> {
+    pub(crate) fn status_sync(&self) -> Option<String> {
         self.snapshot.as_deref().and_then(words::sync_words)
     }
 
-    pub fn status_sync_act(&self) -> Option<(Primary, String)> {
+    pub(crate) fn status_sync_act(&self) -> Option<(Primary, String)> {
         let s = self.snapshot.as_deref()?;
         if s.upstream_gone || self.pending.is_some() {
             return None;
@@ -1693,7 +1448,7 @@ impl RepoModel {
         })
     }
 
-    pub fn branch_chip(&self) -> Option<String> {
+    pub(crate) fn branch_chip(&self) -> Option<String> {
         self.snapshot.as_ref().map(|s| words::chip_words(&s.head))
     }
 }
@@ -1952,78 +1707,6 @@ mod tests {
         assert_eq!(m.errors.len(), 1);
     }
 
-    fn act(m: &mut RepoModel, action: RepoAction) -> Vec<Effect> {
-        m.update(Msg::Action { action, top: 0 })
-    }
-
-    #[test]
-    fn msg_action_stage_and_unstage_follow_the_section() {
-        let mut m = loaded();
-        match act(&mut m, RepoAction::Stage).as_slice() {
-            [Effect::PanelOp(_, _, OpRequest::Stage { paths })] => {
-                assert_eq!(paths, &["letters.txt"]);
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(act(&mut m, RepoAction::Unstage).is_empty());
-        m.pending = None;
-        m.update(Msg::Select(staged_key()));
-        match act(&mut m, RepoAction::Unstage).as_slice() {
-            [Effect::PanelOp(_, _, OpRequest::Unstage { paths })] => {
-                assert_eq!(paths, &["src/a.rs"]);
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(act(&mut m, RepoAction::Stage).is_empty());
-    }
-
-    #[test]
-    fn msg_action_hunks() {
-        let mut m = loaded();
-        assert_eq!(m.hunk_label(), Some("Stage hunk"));
-        assert_eq!(kinds(&act(&mut m, RepoAction::StageHunk)), ["hunk"]);
-        assert!(act(&mut m, RepoAction::UnstageHunk).is_empty());
-        m.update(Msg::Select(staged_key()));
-        m.update(Msg::Diff(
-            1,
-            staged_key(),
-            Ok(doc(staged_key(), CACHED, HunkOp::Unstage)),
-        ));
-        assert_eq!(m.hunk_label(), Some("Unstage hunk"));
-        assert_eq!(kinds(&act(&mut m, RepoAction::UnstageHunk)), ["hunk"]);
-        assert!(act(&mut m, RepoAction::StageHunk).is_empty());
-    }
-
-    #[test]
-    fn msg_action_copy_uses_the_top_row() {
-        let mut m = loaded();
-        match act(&mut m, RepoAction::CopyPath).as_slice() {
-            [Effect::Copy(p)] => assert_eq!(p, "letters.txt"),
-            other => panic!("{other:?}"),
-        }
-        let mut empty = RepoModel::default();
-        assert!(act(&mut empty, RepoAction::CopyPath).is_empty());
-    }
-
-    #[test]
-    fn msg_action_toggles() {
-        use super::super::diff::Mode;
-        let mut m = loaded();
-        assert_eq!(m.mode(), Mode::Mirror, "mirror by default");
-        assert_eq!(kinds(&act(&mut m, RepoAction::ToggleDiffMode)), ["scroll"]);
-        assert_eq!(m.mode(), Mode::Stacked);
-        act(&mut m, RepoAction::ToggleDiffMode);
-        assert_eq!(m.mode(), Mode::Mirror);
-        let mut empty = RepoModel::default();
-        assert!(act(&mut empty, RepoAction::ToggleDiffMode).is_empty());
-    }
-
-    #[test]
-    fn every_action_has_a_distinct_title() {
-        let titles: HashSet<&str> = RepoAction::ALL.iter().map(|a| a.title()).collect();
-        assert_eq!(titles.len(), RepoAction::ALL.len());
-    }
-
     #[test]
     fn allowed_follows_the_policy_and_the_snapshot() {
         assert!(RepoModel::default().allowed().is_empty());
@@ -2279,36 +1962,6 @@ mod tests {
         assert_eq!(m.tabs.active(), Some(&Tab::Diff(staged_key())));
         assert_eq!(m.selection, Some(staged_key()), "the shown tab is selected");
         assert!(kinds(&fx).contains(&"diff"), "and its diff is read");
-    }
-
-    #[test]
-    fn file_actions_need_the_selection_on_screen() {
-        let mut m = loaded();
-        assert!(m.available(RepoAction::Stage, 0));
-        m.tabs.open(Tab::File("README.md".into()));
-        for a in [
-            RepoAction::Stage,
-            RepoAction::StageHunk,
-            RepoAction::ToggleDiffMode,
-        ] {
-            assert!(!m.available(a, 0), "{a:?}");
-            assert!(
-                m.update(Msg::Action { action: a, top: 0 }).is_empty(),
-                "{a:?}"
-            );
-        }
-        assert!(m.available(RepoAction::CopyPath, 4));
-        let fx = m.update(Msg::Action {
-            action: RepoAction::CopyPath,
-            top: 0,
-        });
-        assert!(matches!(&fx[..], [Effect::Copy(p)] if p == "README.md"));
-        assert!(m.update(Msg::Hunk(0, 0, 0)).is_empty());
-        m.update(Msg::FocusTab(Tab::Diff(unstaged_key())));
-        assert!(m.available(RepoAction::Stage, 0));
-        m.update(Msg::CloseTab(Tab::Diff(unstaged_key())));
-        assert_eq!(m.selection, None);
-        assert!(!m.available(RepoAction::Stage, 0));
     }
 
     #[test]

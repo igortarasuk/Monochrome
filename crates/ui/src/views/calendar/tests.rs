@@ -27,9 +27,9 @@ fn page(look: Look) -> (CalendarView, tokio::runtime::Runtime) {
         .build()
         .unwrap();
     let mut v = CalendarView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     )
     .with_search_path(no_browser());
     v.follow(look);
@@ -613,9 +613,9 @@ fn the_page_says_what_it_waits_for() {
         .build()
         .unwrap();
     let mut v = CalendarView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     );
     sees(&v, &["No cycle read yet. Press Refresh.", "Sprint"]);
     let _ = v.open();
@@ -914,7 +914,7 @@ fn a_long_description_is_summed_up_until_shown_in_full() {
     let (mut v, _rt) = calendar();
     let rebuilt = |sprint| {
         let s = SprintSettings { target: 40 };
-        build_doc(sprint, &[], s, time::UtcOffset::UTC, NOW)
+        build_doc(sprint, &[], s, &mono_core::zone::LocalZone::utc(), NOW)
     };
     let mut sprint = sample_sprint();
     let long = "one\ntwo\nthree\nfour\nfive\n![shot](a.png)";
@@ -1174,7 +1174,7 @@ fn crowded() -> Arc<super::model::doc::SprintDoc> {
         sprint,
         &[label("l1", "ui", None)],
         base.settings.clone(),
-        base.offset,
+        &base.zone,
         base.now,
     ))
 }
@@ -1292,7 +1292,7 @@ fn the_page_with_cards_and_the_panel_draws() {
 #[test]
 fn the_captured_cycle_draws_on_the_page() {
     let (mut v, _rt) = calendar();
-    let doc = super::captured::doc(time::UtcOffset::UTC).unwrap();
+    let doc = super::captured::doc(&mono_core::zone::LocalZone::utc()).unwrap();
     model(&mut v, M::Action(CalendarAction::Refresh));
     model(
         &mut v,
@@ -1382,9 +1382,10 @@ fn a_pool_that_is_gone_ends_every_effect_with_its_own_words() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
-    let mut v = CalendarView::new(pool, None, time::UtcOffset::UTC).with_search_path(no_browser());
+    let mut v = CalendarView::new(pool, None, mono_core::zone::LocalZone::utc())
+        .with_search_path(no_browser());
     let doc = Arc::new(sample_doc());
     for e in every_effect(&doc) {
         let seen = drain(v.effect(e));
@@ -1404,8 +1405,12 @@ fn a_view_without_a_store_starts_no_read_and_blames_no_token() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let mut v = CalendarView::new(Pool(rt.handle().clone()), None, time::UtcOffset::UTC)
-        .with_search_path(no_browser());
+    let mut v = CalendarView::new(
+        Pool::new(rt.handle().clone()),
+        None,
+        mono_core::zone::LocalZone::utc(),
+    )
+    .with_search_path(no_browser());
     let _ = v.open();
     assert!(!v.model.loading, "no read was scheduled");
     let text = v.model.notice.as_ref().map(|n| n.text.clone());
@@ -1440,7 +1445,7 @@ fn an_empty_monday_still_reports_its_width_and_cards_get_measured() {
         .issues
         .retain(|i| i.due != Some(date!(2026 - 10 - 12)));
     let s = SprintSettings { target: 40 };
-    let doc = build_doc(sprint, &[], s, time::UtcOffset::UTC, NOW);
+    let doc = build_doc(sprint, &[], s, &mono_core::zone::LocalZone::utc(), NOW);
     assert!(doc.plan.days[0].issues.is_empty(), "an empty Monday");
     model(&mut v, M::Action(CalendarAction::Refresh));
     model(
@@ -1485,7 +1490,7 @@ fn without_a_plan_the_time_panel_shows_no_gap() {
         sprint,
         &[],
         SprintSettings { target: 40 },
-        time::UtcOffset::UTC,
+        &mono_core::zone::LocalZone::utc(),
         NOW,
     );
     let hours = HoursDoc {
@@ -1756,7 +1761,7 @@ fn an_issue_without_a_link_refuses_open_in_linear_and_says_why() {
     let (mut v, _rt) = calendar();
     let rebuilt = |sprint| {
         let s = SprintSettings { target: 40 };
-        build_doc(sprint, &[], s, time::UtcOffset::UTC, NOW)
+        build_doc(sprint, &[], s, &mono_core::zone::LocalZone::utc(), NOW)
     };
     let mut sprint = sample_sprint();
     sprint.issues[3].url.clear();
@@ -1784,7 +1789,11 @@ fn the_hours_effect_reads_the_time_store_and_adds_the_figures() {
         .worker_threads(1)
         .build()
         .unwrap();
-    let mut v = CalendarView::new(Pool(rt.handle().clone()), Some(db), time::UtcOffset::UTC);
+    let mut v = CalendarView::new(
+        Pool::new(rt.handle().clone()),
+        Some(db),
+        mono_core::zone::LocalZone::utc(),
+    );
     let doc = Arc::new(sample_doc());
     let fx = Effect::LoadHours { ask: 7, doc };
     let said = format!("{:?}", drain(v.effect(fx)));

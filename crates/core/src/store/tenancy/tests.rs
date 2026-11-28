@@ -3,6 +3,7 @@ use time::macros::datetime;
 use super::*;
 use crate::domain::{Repo, RepoMeta, Skill};
 use crate::memory::Kind;
+use crate::redact::Redacted;
 use crate::store::shares::{InRecord, Incoming, import_note, import_record, import_skill};
 use crate::store::{Store, repos};
 
@@ -44,11 +45,23 @@ fn imported_rows_carry_their_tenant_and_origin_and_local_rows_none() {
             clock: 3,
         },
         kind: Kind::Gotcha,
-        text: "worktrees stay inside".into(),
+        text: Redacted::archive("worktrees stay inside"),
         paths: Vec::new(),
     };
     assert!(import_record(c, &incoming(1, "team:acme"), r, &rec).unwrap());
-    assert!(import_note(c, &incoming(2, "personal:a"), r, ("note", "t", "b")).unwrap());
+    assert!(
+        import_note(
+            c,
+            &incoming(2, "personal:a"),
+            r,
+            (
+                &Redacted::archive("note"),
+                &Redacted::archive("t"),
+                &Redacted::archive("b")
+            )
+        )
+        .unwrap()
+    );
     let k = Skill {
         id: crate::domain::SkillId::new(),
         repo: Some(r),

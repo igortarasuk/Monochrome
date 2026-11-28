@@ -6,12 +6,12 @@ use mono_core::diagnostics::{Diagnostic, DiagnosticsCache, Severity, Tool};
 use mono_core::domain::RepoId;
 use mono_core::events::Bus;
 
-use super::super::jobs::Pool;
 use super::super::jobs::lint_testing::{Replay, bin_dir, fixtures};
 use super::super::model::fixtures::loaded;
 use super::super::model::{LintEnd, ToolStatus, Trigger};
 use super::super::tests::pump;
 use super::*;
+use crate::pool::Pool;
 
 const L: Look = Look::DEFAULT;
 
@@ -24,8 +24,9 @@ fn view_with(m: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = m;
     (v, rt)
@@ -279,8 +280,9 @@ fn wired(
         "repo".into(),
         dir.join("repo"),
         Some(dir.join("m.db")),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     )
     .with_lint(cache.clone(), Arc::new(AtomicBool::new(false)))
     .with_lint_runner(runner.clone())
@@ -432,7 +434,7 @@ const ROLE_TEXT: &str =
 
 fn git(dir: &std::path::Path, argv: &[&str]) {
     let git = crate::testing::isolated_git(&dir.join("home"));
-    let run = git.run(&dir.join("repo"), argv, std::time::Duration::from_secs(30));
+    let run = git.raw(&dir.join("repo"), argv, std::time::Duration::from_secs(30));
     if let Err(e) = run {
         panic!("{argv:?}: {e}");
     }

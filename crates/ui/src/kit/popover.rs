@@ -4,9 +4,9 @@ use iced::{Border, Element, Length, Padding, Point};
 use crate::theme::{Look, color};
 use crate::widgets::virtual_list::{px, rows_in};
 
-pub(crate) const PAD: f32 = 8.0;
+pub(crate) const PAD: f32 = crate::theme::MAX_PAD;
 pub(crate) const MAX_SHARE: f32 = 0.6;
-const MARGIN: f32 = 8.0;
+const MARGIN: f32 = crate::theme::MAX_PAD;
 
 pub(crate) fn card_style(l: Look) -> container::Style {
     container::Style {

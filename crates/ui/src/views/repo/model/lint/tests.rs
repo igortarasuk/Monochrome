@@ -147,7 +147,7 @@ fn a_folded_header_shows_the_worst_mark_inside() {
 }
 
 #[test]
-fn findings_become_marks_and_counts_per_file() {
+fn findings_become_marks_per_file_and_counts_in_total() {
     let mut m = loaded();
     delivered(
         &mut m,
@@ -157,10 +157,6 @@ fn findings_become_marks_and_counts_per_file() {
     assert_eq!(m.lint_marks("a.tf").len(), 1);
     assert_eq!(m.lint_marks("src/b.go").len(), 2);
     assert!(m.lint_marks("none.rs").is_empty());
-    let c = m.lint_counts("src/b.go");
-    assert_eq!((c.errors, c.warnings), (1, 1));
-    let c = m.lint_counts("none.rs");
-    assert_eq!((c.errors, c.warnings), (0, 0));
     let c = m.lint_totals();
     assert_eq!((c.errors, c.warnings), (1, 2));
     assert_eq!(m.problems_generation(), 4);
@@ -451,16 +447,6 @@ fn a_rule_link_opens_only_a_url_the_latest_findings_hold() {
     assert!(open(&mut m, 6, "https://elsewhere.example.com/").is_empty());
     let fx = open(&mut m, 6, "https://docs.example.com/rule");
     assert_eq!(kinds(&fx), ["open-url"]);
-}
-
-#[test]
-fn the_problems_section_folds_and_unfolds() {
-    let mut m = loaded();
-    assert!(m.problems_open());
-    m.update(Msg::ToggleProblems);
-    assert!(!m.problems_open());
-    m.update(Msg::ToggleProblems);
-    assert!(m.problems_open());
 }
 
 #[test]

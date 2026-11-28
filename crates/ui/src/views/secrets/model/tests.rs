@@ -106,7 +106,7 @@ fn rows_carry_name_place_delivery_approval_missing_and_the_selection() {
         stored: Some(false),
     };
     let c = catalog(vec![a.clone(), b, plain_rec("LOG")], VaultState::Open);
-    let got = rows(&c, &projects, Some(&a.key), UtcOffset::UTC);
+    let got = rows(&c, &projects, Some(&a.key), &LocalZone::utc());
     assert_eq!(got.len(), 3);
     assert_eq!(got[0].place, "acme");
     assert_eq!(got[0].delivery, "broker");
@@ -136,9 +136,9 @@ fn places_scopes_and_stamps_read_as_words() {
     assert_eq!(scope_label(&Scope::Repo(p), &projects), "acme");
     assert_eq!(scope_label(&Scope::Global, &projects), "Global");
     let at = datetime!(2026-10-20 23:30 UTC);
-    assert_eq!(stamp(at, UtcOffset::UTC), "10-20 23:30");
-    let plus3 = UtcOffset::from_hms(3, 0, 0).unwrap();
-    assert_eq!(stamp(at, plus3), "10-21 02:30");
+    assert_eq!(stamp(at, &LocalZone::utc()), "10-20 23:30");
+    let plus3 = LocalZone::fixed(time::UtcOffset::from_hms(3, 0, 0).unwrap());
+    assert_eq!(stamp(at, &plus3), "10-21 02:30");
 }
 
 #[test]
@@ -791,7 +791,7 @@ fn the_history_reads_as_when_what_and_how_it_ended() {
         reason: Some("failed".into()),
     };
     assert_eq!(
-        history_line(&a, UtcOffset::UTC),
+        history_line(&a, &LocalZone::utc()),
         "10-20 09:05 · run · exit 2 · failed · curl https://example.com"
     );
     let b = SecretAudit {
@@ -801,7 +801,7 @@ fn the_history_reads_as_when_what_and_how_it_ended() {
         reason: None,
         ..a
     };
-    assert_eq!(history_line(&b, UtcOffset::UTC), "10-20 09:05 · copy");
+    assert_eq!(history_line(&b, &LocalZone::utc()), "10-20 09:05 · copy");
     for (action, word) in [
         (SecretAction::Reveal, "reveal"),
         (SecretAction::Denied, "denied"),
@@ -812,7 +812,7 @@ fn the_history_reads_as_when_what_and_how_it_ended() {
             action,
             ..b.clone()
         };
-        assert!(history_line(&c, UtcOffset::UTC).ends_with(word));
+        assert!(history_line(&c, &LocalZone::utc()).ends_with(word));
     }
 }
 
@@ -1026,7 +1026,7 @@ fn twins_show_one_name_and_the_filter_keeps_a_project_s_and_global_ones() {
         },
     ];
     let names = |f: &Filter| {
-        rows_where(&c, &projects, None, UtcOffset::UTC, f)
+        rows_where(&c, &projects, None, &LocalZone::utc(), f)
             .into_iter()
             .map(|r| (r.name, r.place))
             .collect::<Vec<_>>()
@@ -1075,4 +1075,11 @@ fn the_filter_messages_set_the_project_and_the_text() {
             text: "tok".into()
         }
     );
+}
+
+#[test]
+fn a_stamp_wears_the_offset_of_its_own_side_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    assert_eq!(stamp(datetime!(2026-07-15 12:00 UTC), &kyiv), "07-15 15:00");
+    assert_eq!(stamp(datetime!(2026-01-15 12:00 UTC), &kyiv), "01-15 14:00");
 }

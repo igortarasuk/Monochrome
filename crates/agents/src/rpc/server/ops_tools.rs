@@ -3,14 +3,16 @@ use std::time::Duration;
 
 use mono_core::domain::{Mono, RepoId, SessionId, Tool, ToolKind};
 use mono_core::events::Event;
+use mono_core::redact::Redacted;
 use mono_core::store::mono_runs::OPEN_RUNS_MAX;
 use mono_core::store::{Store, mono_runs, monos, notes, sessions, tools};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
+use super::caller::Caller;
 use super::{State, blocking, broker_error, field, resolve_caller, resolve_repo, with_store};
-use crate::broker::Caller;
+use crate::broker;
 use crate::broker::http::CallRequest;
 use crate::ops;
 use crate::rpc::proto::RpcError;
@@ -83,11 +85,8 @@ pub(super) fn listed(t: &Tool) -> Listed {
     }
 }
 
-pub(super) async fn infra_tools(
-    state: &Arc<State>,
-    p: &Map<String, Value>,
-) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+pub(super) async fn infra_tools(state: &Arc<State>, who: Caller) -> Result<Value, RpcError> {
+    let session = who.session();
     with_store(state, move |s| {
         let sc = scope(s, session)?;
         let all = tools::enabled(s.conn(), &sc.repos)?;
@@ -98,9 +97,10 @@ pub(super) async fn infra_tools(
 
 pub(super) async fn infra_call(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let name: String = field(p, "tool")?;
     let broker = state
         .broker
@@ -120,7 +120,7 @@ pub(super) async fn infra_call(
             let caller = resolve_caller(&s, session)?;
             (tool, caller)
         };
-        let caller = Caller {
+        let caller = broker::Caller {
             repo: Some(tool.repo),
             ..caller
         };
@@ -147,9 +147,10 @@ fn text_of(text: &str, what: &str) -> Result<String, RpcError> {
 
 pub(super) async fn session_start(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let repo: String = field(p, "repo")?;
     let prompt = text_of(&field::<String>(p, "prompt")?, "prompt")?;
     let bus = state.bus.clone();
@@ -294,9 +295,10 @@ pub(super) fn wake(
 
 pub(super) async fn session_wait(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let id: i64 = field(p, "id")?;
     let secs = field::<Option<u64>>(p, "timeout")?.unwrap_or(WAIT_MAX);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(secs.min(WAIT_MAX));
@@ -323,9 +325,10 @@ pub(super) async fn session_wait(
 
 pub(super) async fn session_result(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let id: i64 = field(p, "id")?;
     let (mut now, path) = progress_now(state, session, id).await?;
     if let Some(path) = path {
@@ -387,9 +390,10 @@ pub(super) fn pick_tool(s: &Store, repos: &[RepoId], name: &str) -> Result<Tool,
 
 pub(super) async fn report_append(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let repo: String = field(p, "repo")?;
     let text = text_of(&field::<String>(p, "text")?, "text")?;
     with_store(state, move |s| {
@@ -401,7 +405,14 @@ pub(super) async fn report_append(
             ));
         }
         let at = time::OffsetDateTime::now_utc();
-        let id = notes::append(s.conn(), repo.id, Some(sc.session), "report", &text, at)?;
+        let id = notes::append(
+            s.conn(),
+            repo.id,
+            Some(sc.session),
+            "report",
+            &Redacted::archive(&text),
+            at,
+        )?;
         Ok(json!({"id": id, "project": repo.id}))
     })
     .await

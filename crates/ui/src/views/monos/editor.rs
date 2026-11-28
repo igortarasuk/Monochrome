@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, row, text_editor};
+use iced::widget::{column, container, row, text_editor};
 use iced::{Element, Length, Task};
 use mono_core::domain::{Mono, MonoId, RepoId};
 use mono_core::settings::Settings;
@@ -11,8 +11,8 @@ use mono_core::settings::Settings;
 use super::jobs::{self, Catalog};
 use crate::kit;
 use crate::kit::row::RowState;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList, px};
 
 const LIST: &str = "settings-monos";
@@ -448,11 +448,8 @@ impl Editor {
         }
         let item = |ix: usize| -> Element<'a, Msg> {
             let (id, name) = (c.repos[ix].0, c.repos[ix].1.as_str());
-            checkbox(d.projects.contains(&id))
+            kit::input::check(l, d.projects.contains(&id))
                 .label(name)
-                .text_size(l.ui)
-                .font(theme::ui_font())
-                .style(move |_, status| kit::input::check_style(l, status))
                 .on_toggle(move |on| Msg::Project(id, on))
                 .into()
         };

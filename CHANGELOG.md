@@ -8,6 +8,81 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Agents prove their session to the app for every tool call that names it (secrets, memory, notes,
+  reports, skills, Mono sessions, infra and Linear tools); a session id alone is no longer enough.
+- A database written by a newer Monochrome is refused instead of opened: the main and audit
+  databases, and in `mono-sync` the server database, tenant logs and queue.
+- `mono-sync`: an actor name stays with the person who enrolled it first, and a team admin's code
+  cannot reuse it for someone else.
+- Replace all is refused when the search stopped at its match cap, and rewrites only files with
+  shown matches.
+- In the editor on macOS, Cmd+Alt+F opens Replace only; Fetch stays on the palette and toolbar.
+
+### Fixed
+
+- Secrets in task and session titles, prompts, review comments, skills and infrastructure notes
+  are masked again where only the dropped heuristics used to catch them: `--private-key 0x…` and
+  other secret flags followed by a space, keys such as `SIGNING_KEY`, `VALIDATOR_KEY`, `MNEMONIC`,
+  `AccountKey` or `secret_id`, a BIP-39 mnemonic under such a name, `password: …` in the middle of
+  a line, and PGP private key blocks; hashes, ids, addresses and `cache_key`-style names stay whole.
+- Two tasks whose titles differ only by a long token (a 64-hex transaction hash, a UUID, a long
+  identifier) no longer get the same branch name: an over-long word is cut to its head instead of
+  dropped, and a name that had to cut the title ends in a short digest of it. Names of titles that
+  fit in 60 characters are unchanged; a task whose title was cut gets a new proposed name.
+- A tab strip with more tabs than fit no longer jitters left and right after a tab opens.
+- Times are shown in the offset they had at that moment, not today's: a summer audit event no
+  longer appears an hour off in winter, and "today", "7 days", the calendar day and "mute until
+  tomorrow" follow the daylight saving switch, also in a session that stays open across one. The
+  log file's day rotates at local midnight on both sides of a switch.
+- A large message sent while the agent streams no longer freezes the session, and the session can
+  be ended while the message is still being delivered.
+- Infrastructure nodes and stage notes written by an agent are recorded as the agent's and its
+  session's, not the engineer's.
+- Toggle Comment on an empty `<!-- -->` or `{# #}` line no longer crashes.
+- Text typed while a branch check runs is kept, and the message goes out as it was submitted.
+- Stopping and re-sending while a session resumes no longer loses the second message.
+- Cut and paste in the explorer takes open tabs and unsaved edits to the new path.
+- Shortcuts with modifiers no longer both type into the editor and run an app action.
+- A merge request or pipeline refresher that failed to start is retried.
+- The merge request and pipeline refreshers restart when the git binary changes in Settings, and
+  use the new one.
+- An open tab of an ignored file (`.env`, build output, a log) shows the new text when an agent or a
+  build rewrites it, not only after the file shows up in the changes.
+- A diff, commit or blame over 32 MiB (16 MiB for blame) is no longer read whole into memory: the diff view says "diff too large to display" and the review names the limit. When one file is the cause, only that file is marked "file too large to display (over 8 MiB)" and every other file, the commit card and the review still show; an untracked file over 8 MiB gets the same mark instead of passing for binary.
+- Closing an agent tab drops everything the session view kept for it: a late start error no longer
+  brings back its composer, and a pasted image or branch check that arrives after the close is ignored.
+- A copied secret is wiped from the clipboard on quit.
+- App-internal secrets cannot be run or revealed by agents, and a run without a card executes the
+  binary that was checked.
+- Secret files left by a crash are removed at the next start.
+- A permission request too large to read is denied instead of leaving the agent waiting.
+- Memory clean-up never replaces a record written by the engineer.
+- Retiring a shadow directory keeps a skill whose name is already taken as a note.
+- Re-masking continues past an unreadable transcript and no longer loses lines of open sessions.
+- A git command that times out is asked to stop first, so it can remove its lock files.
+- URLs with `@` in the query are no longer mangled by masking.
+- `mono-sync`: only the sharer can retract a share; a teammate cannot overwrite another member's
+  shared skill or record; log sync recovers after sleep; calls to a stalled server time out; rows
+  reach the server in order; store files are private to the user.
+- Text stored without masking is masked now. Task titles and purposes (Linear sync, agents and the
+  board), session titles, infrastructure locations, access notes and check commands, secret notes,
+  time-entry notes, review comments, Mono souls, queued Mono prompts and their errors, skills and
+  skill proposals lose credentials in a known format (provider keys, private keys, passwords in
+  URLs, `Authorization` values, `password=` and `--token` values) and vault values, while the
+  hashes, ids, addresses and names in them stay whole, so a Mono prompt, a task's branch name, a
+  review comment and a Linear title still say what the engineer wrote. Notes, memory records and
+  the transcript are masked with every rule, as before, including those imported from another
+  device or from a shadow directory. A secret that follows its flag in a recorded command line
+  (`deploy --token ...`) is masked in the secret audit.
+- The error a helper subcommand prints when it fails keeps the session ids and hashes it names;
+  credentials in it are still masked.
+- Adding a rule or a vault value re-masks every table that holds free text (events, the secret
+  audit, tasks, infrastructure, skills, Mono prompts and the rest), not only notes and memory.
+- The redaction rule list can only be changed through the locked rule editor; a plain settings
+  write is refused.
+
 ## [0.1.0] - 2026-11-27
 
 First public preview.

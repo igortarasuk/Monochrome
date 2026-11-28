@@ -1,13 +1,16 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use iced::futures::{Stream, stream};
 use mono_agents::approver::{Inbox, Note};
 use mono_agents::audit::AuditStore;
 use mono_agents::harness::models::ModelChoices;
 use mono_agents::policy::Gatekeeper;
+use mono_core::domain::SessionId;
 use mono_core::events::{Bus, Event};
 
+use crate::pool::Pool;
 use crate::views::session::Shared;
 
 pub(crate) type ModelCache = Arc<Mutex<Option<Result<ModelChoices, String>>>>;
@@ -28,6 +31,7 @@ pub struct AgentWiring {
     pub(crate) vectors: Option<mono_agents::embed::index::IndexHandle>,
     pub(crate) db: Option<PathBuf>,
     pub(crate) diagnostics: Option<Arc<mono_core::diagnostics::DiagnosticsCache>>,
+    pub(crate) launch: mono_core::environment::Launch,
 }
 
 impl AgentWiring {
@@ -47,6 +51,7 @@ impl AgentWiring {
             vectors: None,
             db: None,
             diagnostics: None,
+            launch: mono_core::environment::Launch::default(),
         }
     }
 
@@ -77,6 +82,12 @@ impl AgentWiring {
         cache: Arc<mono_core::diagnostics::DiagnosticsCache>,
     ) -> Self {
         self.diagnostics = Some(cache);
+        self
+    }
+
+    #[must_use]
+    pub fn with_launch(mut self, launch: mono_core::environment::Launch) -> Self {
+        self.launch = launch;
         self
     }
 
@@ -121,8 +132,8 @@ impl AgentWiring {
     }
 }
 
-pub(crate) fn approval_notes() -> impl Stream<Item = Shared<Note>> {
-    notes(current().take_approvals())
+pub(crate) fn approval_notes(wiring: &AgentWiring) -> impl Stream<Item = Shared<Note>> + use<> {
+    notes(wiring.take_approvals())
 }
 
 fn notes(inbox: Option<Inbox>) -> impl Stream<Item = Shared<Note>> {
@@ -133,66 +144,73 @@ fn notes(inbox: Option<Inbox>) -> impl Stream<Item = Shared<Note>> {
     })
 }
 
-static WIRING: OnceLock<AgentWiring> = OnceLock::new();
-static BUS: OnceLock<Bus> = OnceLock::new();
-
-pub(crate) fn install_bus(bus: Bus) {
-    if BUS.set(bus).is_err() {
-        tracing::warn!("bus installed twice; the first is kept");
-    }
+/// What a job that shares records reaches besides the store: the gate whose vault masks values,
+/// the audit trail and the `PATH` it finds git on.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Trust {
+    pub(crate) gate: Option<Arc<Gatekeeper>>,
+    pub(crate) audit: Option<Arc<AuditStore>>,
+    pub(crate) git_path: OsString,
 }
 
 #[cfg(test)]
-pub(crate) fn test_bus() -> Bus {
-    BUS.get_or_init(Bus::new).clone()
-}
-
-#[cfg(test)]
-pub(crate) fn heard(
-    rx: &mut tokio::sync::broadcast::Receiver<Event>,
-    want: impl Fn(&Event) -> bool,
-) -> bool {
-    use tokio::sync::broadcast::error::TryRecvError;
-    loop {
-        match rx.try_recv() {
-            Ok(e) if want(&e) => return true,
-            Ok(_) | Err(TryRecvError::Lagged(_)) => {}
-            Err(_) => return false,
+impl Trust {
+    pub(crate) fn audited(audit: Option<Arc<AuditStore>>) -> Self {
+        Self {
+            audit,
+            ..Self::default()
         }
     }
 }
 
-pub(crate) fn announce(e: Event) {
-    if let Some(b) = BUS.get() {
-        b.publish(e);
+impl AgentWiring {
+    pub(crate) fn trust(&self) -> Trust {
+        Trust {
+            gate: self.gate.clone(),
+            audit: self.audit.clone(),
+            git_path: self.launch.search_path(),
+        }
+    }
+
+    pub(crate) fn index_vectors(&self) {
+        if let Some(h) = &self.vectors {
+            h.wake();
+        }
+    }
+
+    pub(crate) fn publish_team(&self, pool: &Pool) {
+        let Some(db) = self.db.clone() else {
+            return;
+        };
+        let trust = self.trust();
+        pool.detach(
+            move || match crate::views::share::publish_team(Some(&db), &trust) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(n, "published to the team"),
+                Err(e) => tracing::debug!("team publish skipped: {e}"),
+            },
+        );
     }
 }
 
-pub(crate) fn install(w: AgentWiring) {
-    if WIRING.set(w).is_err() {
-        tracing::warn!("agent wiring installed twice; the first is kept");
+/// What a session that ended or learned tells the rest of the process.
+#[derive(Clone)]
+pub(crate) struct Ties {
+    pub(crate) wiring: AgentWiring,
+    pub(crate) bus: Bus,
+    pub(crate) pool: Pool,
+}
+
+impl Ties {
+    pub(crate) fn ended(&self, id: SessionId) {
+        self.bus.publish(Event::SessionEnded(id));
+        self.learned();
     }
-}
 
-pub(crate) fn index_vectors() {
-    if let Some(h) = current().vectors {
-        h.wake();
+    pub(crate) fn learned(&self) {
+        self.wiring.index_vectors();
+        self.wiring.publish_team(&self.pool);
     }
-}
-
-pub(crate) fn publish_team() {
-    let Some(db) = current().db else {
-        return;
-    };
-    std::thread::spawn(move || match crate::views::share::publish_team(Some(&db)) {
-        Ok(0) => {}
-        Ok(n) => tracing::info!(n, "published to the team"),
-        Err(e) => tracing::debug!("team publish skipped: {e}"),
-    });
-}
-
-pub(crate) fn current() -> AgentWiring {
-    WIRING.get().cloned().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -200,13 +218,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn announce_reaches_the_installed_bus_and_needs_none() {
-        announce(Event::MonoRun(1));
-        let mut rx = test_bus().subscribe();
-        install_bus(Bus::new());
-        let id = mono_core::domain::SessionId::new();
-        announce(Event::SessionEnded(id));
-        assert!(heard(
+    fn an_ended_session_is_announced_on_the_bus_it_was_given() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let bus = Bus::new();
+        let mut rx = bus.subscribe();
+        let ties = Ties {
+            wiring: AgentWiring::default(),
+            bus,
+            pool: Pool::new(rt.handle().clone()),
+        };
+        let id = SessionId::new();
+        ties.ended(id);
+        assert!(crate::testing::heard(
             &mut rx,
             |e| matches!(e, Event::SessionEnded(s) if *s == id)
         ));
@@ -222,7 +247,6 @@ mod tests {
             w.cached_models(),
             Some(Err("claude not found on PATH".into()))
         );
-        assert!(current().gate.is_none(), "tests run without the app");
     }
 
     #[test]
@@ -277,13 +301,5 @@ mod tests {
         assert!(iced::futures::executor::block_on(notes.next()).is_none());
         let none = iced::futures::executor::block_on(Box::pin(super::notes(None)).next());
         assert!(none.is_none(), "no inbox, no notes");
-    }
-
-    #[test]
-    fn the_wiring_is_installed_once_and_a_second_install_keeps_the_first() {
-        install(AgentWiring::default());
-        let second = AgentWiring::new(None, None, Some("/run/acme.sock".into()));
-        install(second);
-        assert_eq!(current().socket, None, "the first stays");
     }
 }

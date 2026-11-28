@@ -2,10 +2,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mono_core::diagnostics::{Diagnostic, Severity};
-use mono_core::domain::SessionId;
 use mono_core::store::sessions;
 use serde_json::{Map, Value, json};
 
+use super::caller::Caller;
 use super::{State, field, with_store};
 use crate::rpc::proto::RpcError;
 
@@ -13,10 +13,15 @@ pub(super) const SHOWN_MAX: usize = 200;
 pub(super) const NOT_LINTED: &str = "Monochrome has not linted this project yet in this run; \
      linters run from the project page (tflint, ansible-lint, golangci-lint, govulncheck)";
 
-pub(super) async fn report(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+pub(super) async fn report(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
     let paths: Vec<String> = field::<Option<Vec<String>>>(p, "paths")?.unwrap_or_default();
-    let session = session.ok_or_else(|| RpcError::refused("lint_report needs a session"))?;
+    let session = who
+        .session()
+        .ok_or_else(|| RpcError::refused("lint_report needs a session"))?;
     let cache = state
         .diagnostics
         .clone()

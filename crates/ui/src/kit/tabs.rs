@@ -1,34 +1,26 @@
+use iced::Element;
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, container, row};
-use iced::{Border, Element};
 
-use crate::theme::{self, Look, color};
+use crate::kit::button::{flat, hot};
+use crate::theme::{self, Look};
 
 pub(crate) const PAD: f32 = 5.0;
 pub(crate) const GAP: f32 = 2.0;
 pub(crate) const EXTRA: f32 = PAD * 2.0 + GAP;
 
-fn style(l: Look, on: bool, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+pub(crate) fn pill_style(l: Look, on: bool, status: button::Status) -> button::Style {
     let (fill, text) = if on {
         (Some(l.selected()), theme::TEXT_STRONG)
     } else if status == button::Status::Disabled {
         (None, theme::TEXT_FAINT)
-    } else if hot {
+    } else if hot(status) {
         (Some(l.raised()), theme::TEXT)
     } else {
         (None, theme::TEXT_MUTED)
     };
-    button::Style {
-        background: fill.map(|f| color(f).into()),
-        text_color: color(text),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
+    flat(l, fill, text)
 }
 
 pub(crate) fn pill_tabs<'a, M: Clone + 'a>(
@@ -77,7 +69,7 @@ pub(crate) fn pill<'a, M: Clone + 'a>(
     .padding(0)
     .height(l.pill())
     .on_press_maybe(press)
-    .style(move |_, status| style(l, on, status))
+    .style(move |_, status| pill_style(l, on, status))
 }
 
 #[cfg(test)]
@@ -86,6 +78,7 @@ mod tests {
 
     use super::*;
     use crate::testing::simulator;
+    use crate::theme::color;
 
     fn three(l: Look, active: usize) -> Element<'static, u8> {
         let items = ["Sessions", "Explorer", "Changes"]
@@ -127,7 +120,7 @@ mod tests {
         ui.click("Off").unwrap();
         ui.click("On").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [1]);
-        let faint = style(l, false, button::Status::Disabled);
+        let faint = pill_style(l, false, button::Status::Disabled);
         assert_eq!(faint.text_color, color(theme::TEXT_FAINT));
         assert!(faint.background.is_none());
     }
@@ -176,7 +169,7 @@ mod tests {
                 (false, Hovered, Some(l.raised()), theme::TEXT),
                 (false, Pressed, Some(l.raised()), theme::TEXT),
             ] {
-                let s = style(l, on, status);
+                let s = pill_style(l, on, status);
                 assert_eq!(
                     s.background,
                     fill.map(|f| color(f).into()),

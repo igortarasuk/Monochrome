@@ -596,3 +596,67 @@ fn a_second_lost_parse_keeps_the_newest_failed_version() {
     assert!(!m.errors.is_empty());
     assert!(jobs(m.update(lost(job.version))).is_empty(), "an old loss");
 }
+
+fn two_open() -> RepoModel {
+    let mut m = opened(MD, "# T\n");
+    m.update(Msg::OpenAt("docs/c.md".into(), 1));
+    let model = Arc::new(crate::testing::editor_model("docs/c.md", "c\n"));
+    m.update(Msg::DocLoaded("docs/c.md".into(), Ok(model)));
+    m
+}
+
+fn cut_both() -> FsOp {
+    FsOp::Paste {
+        paths: vec![MD.into(), "docs/c.md".into()],
+        into: String::new(),
+        mode: crate::views::repo::model::explorer_ops::ClipMode::Cut,
+    }
+}
+
+#[test]
+fn a_cut_paste_takes_open_files_to_their_new_paths() {
+    use crate::views::repo::model::explorer_ops::ClipMode;
+    let mut m = two_open();
+    m.explorer.clipboard = Some((ClipMode::Cut, vec![MD.into(), "docs/c.md".into()]));
+    m.update(Msg::FsDone(
+        cut_both(),
+        Ok(FsDone {
+            made: Some("c.md".into()),
+            open: false,
+        }),
+    ));
+    let tabs = slots(&m);
+    assert!(
+        tabs.contains(&file("a.md")) && tabs.contains(&file("c.md")),
+        "{tabs:?}"
+    );
+    assert!(!tabs.contains(&file(MD)) && !tabs.contains(&file("docs/c.md")));
+    for old in [MD, "docs/c.md"] {
+        assert!(m.editors.model(old).is_none(), "{old} is re-keyed");
+    }
+    assert!(m.editors.model("a.md").is_some() && m.editors.model("c.md").is_some());
+    assert_eq!(m.explorer.clipboard, None);
+}
+
+#[test]
+fn a_cut_paste_that_stopped_halfway_follows_only_what_moved() {
+    use crate::views::repo::model::explorer_ops::{ClipMode, FsError};
+    let mut m = two_open();
+    m.explorer.clipboard = Some((ClipMode::Cut, vec![MD.into(), "docs/c.md".into()]));
+    let err = FsError::Partway {
+        moved: 1,
+        cause: Box::new(FsError::Exists("c.md".into())),
+    };
+    m.update(Msg::FsDone(cut_both(), Err(err)));
+    assert!(m.editors.model("a.md").is_some() && m.editors.model(MD).is_none());
+    assert!(
+        m.editors.model("docs/c.md").is_some(),
+        "the unmoved file stays"
+    );
+    assert_eq!(m.explorer.notice.as_deref(), Some("c.md already exists"));
+    assert_eq!(
+        m.explorer.clipboard,
+        Some((ClipMode::Cut, vec!["docs/c.md".into()])),
+        "only the rest is left to paste"
+    );
+}

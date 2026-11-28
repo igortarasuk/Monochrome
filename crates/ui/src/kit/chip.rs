@@ -4,6 +4,7 @@ use iced::widget::{button, row};
 use iced::{Border, Color, Element, Length};
 
 use crate::icons::ui::{self, Ui};
+use crate::kit::button::{flat, hot};
 use crate::theme::{self, Look, color};
 use crate::widgets::menu;
 
@@ -11,30 +12,17 @@ const GAP: f32 = 4.0;
 const DISABLED: f32 = theme::DISABLED;
 
 fn style(l: Look, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let fill = if hot { l.selected() } else { l.raised() };
-    button::Style {
-        background: Some(color(fill).into()),
-        text_color: color(theme::TEXT),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
+    let fill = if hot(status) {
+        l.selected()
+    } else {
+        l.raised()
+    };
+    flat(l, Some(fill), theme::TEXT)
 }
 
 fn choice_style(l: Look, on: bool, status: button::Status) -> button::Style {
     let mut s = if on {
-        button::Style {
-            background: Some(color(l.selected()).into()),
-            text_color: color(theme::TEXT_STRONG),
-            border: Border {
-                radius: l.radius_row().into(),
-                ..Border::default()
-            },
-            ..button::Style::default()
-        }
+        flat(l, Some(l.selected()), theme::TEXT_STRONG)
     } else {
         style(l, status)
     };
@@ -71,7 +59,7 @@ pub(crate) fn choice_or<'a, M: Clone + 'a>(
         .style(move |_, status| choice_style(l, on, status));
     match why {
         Some(why) => {
-            crate::kit::button::with_tip(l, face, why, iced::widget::tooltip::Position::Bottom)
+            crate::kit::tip::with_tip(l, face, why, iced::widget::tooltip::Position::Bottom)
         }
         None => face.into(),
     }

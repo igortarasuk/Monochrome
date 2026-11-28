@@ -7,12 +7,13 @@ use iced::widget::{button, column, container, opaque, responsive, row, space, st
 use iced::{Border, Element, Length, Padding};
 use mono_agents::limits::{self, Level, Limits, Window};
 use mono_core::domain::SessionId;
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 use super::{Msg, RepoView};
 use crate::icons::ui::Ui;
 use crate::kit::bar::bar;
-use crate::kit::button as kit_button;
+use crate::kit::button::small_tool;
 use crate::kit::line::HAIRLINE;
 use crate::kit::popover;
 use crate::kit::status::{self, Part};
@@ -26,7 +27,7 @@ pub(crate) const CHIP_BAR: f32 = 40.0;
 const CHIP_BAR_H: f32 = 6.0;
 const BAR_H: f32 = 8.0;
 const WIDTH_AT_13: f32 = 320.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = theme::MAX_PAD;
 const INNER: f32 = 6.0;
 pub(crate) const BAR_IDS: [&str; 6] = [
     "repo-usage-bar-0",
@@ -113,11 +114,11 @@ fn older(new: &Seen, old: &Seen) -> bool {
     matches!((new.at, old.at), (Some(n), Some(o)) if n < o)
 }
 
-pub(crate) fn clock(at: i64, now: i64, offset: UtcOffset) -> String {
+pub(crate) fn clock(at: i64, now: i64, zone: &LocalZone) -> String {
     let local = |s: i64| {
         OffsetDateTime::from_unix_timestamp(s)
             .ok()
-            .map(|t| t.to_offset(offset))
+            .map(|t| zone.to_local(t))
     };
     let Some(t) = local(at) else {
         return NONE.to_owned();
@@ -130,11 +131,11 @@ pub(crate) fn clock(at: i64, now: i64, offset: UtcOffset) -> String {
     }
 }
 
-pub(crate) fn updated_text(at: Option<i64>, now: i64, offset: UtcOffset) -> String {
+pub(crate) fn updated_text(at: Option<i64>, now: i64, zone: &LocalZone) -> String {
     match at {
         Some(at) => {
             let age = u64::try_from(now - at).unwrap_or(0);
-            format!("Updated {} · {}", clock(at, now, offset), limits::ago(age))
+            format!("Updated {} · {}", clock(at, now, zone), limits::ago(age))
         }
         None => "Updated: time unknown".to_owned(),
     }
@@ -416,7 +417,7 @@ impl RepoView {
             let age = i64::try_from(at_time.elapsed().as_secs()).unwrap_or(0);
             shown.at = Some(now - age);
         }
-        let (offset, refresh) = (self.offset, self.usage.status.clone());
+        let (zone, refresh) = (self.zone.clone(), self.usage.status.clone());
         let at = self.usage_chip_x(l);
         let wide = width(l);
         Some(opaque(responsive(move |window| {
@@ -425,7 +426,7 @@ impl RepoView {
             let w = wide.min(window.width);
             let x = popover::left(window.width, at, w);
             let close = Msg::ToggleUsage;
-            let face = body(l, &shown, (now, offset), &refresh, &close);
+            let face = body(l, &shown, (now, &zone), &refresh, &close);
             let card = popover::card(l, CARD_ID, face, w, cap);
             let placed = container(opaque(card))
                 .width(Length::Fill)
@@ -529,7 +530,7 @@ pub(crate) const REFRESHING: &str = "Refreshing…";
 pub(crate) fn body<'a>(
     l: Look,
     seen: &Seen,
-    (now, offset): (i64, UtcOffset),
+    (now, zone): (i64, &LocalZone),
     refresh: &Status,
     close: &Msg,
 ) -> Element<'a, Msg> {
@@ -544,15 +545,11 @@ pub(crate) fn body<'a>(
             .color(color(theme::TEXT_STRONG))
             .wrapping(Wrapping::None),
         space::horizontal(),
-        kit_button::with_tip(
+        small_tool(
             l,
-            kit_button::icon_button_small(
-                l,
-                Ui::ArrowsClockwise,
-                (refresh.state != Refresh::Running).then_some(Msg::RefreshUsage),
-            ),
+            Ui::ArrowsClockwise,
             "Refresh".to_owned(),
-            iced::widget::tooltip::Position::Bottom,
+            (refresh.state != Refresh::Running).then_some(Msg::RefreshUsage),
         ),
         button(l.text("×").color(color(theme::TEXT_MUTED)))
             .padding([0, 4])
@@ -562,7 +559,7 @@ pub(crate) fn body<'a>(
     .spacing(2)
     .align_y(Vertical::Center);
     let mut facts = column![
-        muted(updated_text(seen.at, now, offset)),
+        muted(updated_text(seen.at, now, zone)),
         l.text(source_text(seen))
             .size(l.meta())
             .color(color(theme::TEXT_MUTED)),
@@ -575,7 +572,7 @@ pub(crate) fn body<'a>(
         Refresh::Idle => {}
         Refresh::Running => facts = facts.push(muted(REFRESHING.to_owned())),
         Refresh::Checked(at) => {
-            let line = format!("Checked {} · nothing newer", clock(*at, now, offset));
+            let line = format!("Checked {} · nothing newer", clock(*at, now, zone));
             facts = facts.push(muted(line));
         }
         Refresh::Failed(e) => {
@@ -591,7 +588,7 @@ pub(crate) fn body<'a>(
     let mut cards = column![].spacing(GAP);
     for (i, w) in seen.limits.windows.iter().enumerate() {
         let refused = refused_name.as_deref() == Some(w.name.as_str());
-        cards = cards.push(window_card(l, i, w, (now, offset), refused));
+        cards = cards.push(window_card(l, i, w, (now, zone), refused));
     }
     column![head, facts, cards].spacing(GAP).into()
 }
@@ -600,7 +597,7 @@ fn window_card<'a>(
     l: Look,
     i: usize,
     w: &Window,
-    (now, offset): (i64, UtcOffset),
+    (now, zone): (i64, &LocalZone),
     refused: bool,
 ) -> Element<'a, Msg> {
     let old = stale(w, now);
@@ -634,7 +631,7 @@ fn window_card<'a>(
     let (left, right) = match w.resets_at.filter(|_| old) {
         Some(r) => (
             Some(OUTDATED.to_owned()),
-            Some(format!("Reset at {}", clock(r, now, offset))),
+            Some(format!("Reset at {}", clock(r, now, zone))),
         ),
         None => (remaining_text(w), w.resets_text(now)),
     };

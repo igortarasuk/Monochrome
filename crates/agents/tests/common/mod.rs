@@ -50,7 +50,7 @@ pub(crate) fn isolated_git(home: &Path) -> Git {
 
 pub(crate) fn g(git: &Git, dir: &Path, argv: &[&str]) -> String {
     let out = git
-        .run(dir, argv, Duration::from_secs(60))
+        .raw(dir, argv, Duration::from_secs(60))
         .unwrap_or_else(|e| panic!("{e}"));
     String::from_utf8(out.stdout)
         .unwrap_or_else(|e| panic!("{e}"))

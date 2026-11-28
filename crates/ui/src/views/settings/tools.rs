@@ -9,12 +9,13 @@ use mono_core::settings::Settings;
 
 use super::sync::note;
 use crate::kit;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
+use crate::wiring::AgentWiring;
 
-pub(crate) const REFRESH: &str = "Check again";
-pub(crate) const CHECKING: &str = "checking…";
-pub(crate) const MONOCHROME: &str = "Monochrome";
+const REFRESH: &str = "Check again";
+const CHECKING: &str = "checking…";
+const MONOCHROME: &str = "Monochrome";
 
 #[derive(Clone, Debug)]
 pub(crate) enum Msg {
@@ -23,13 +24,14 @@ pub(crate) enum Msg {
 }
 
 #[derive(Debug)]
-pub(crate) struct ToolsView {
+pub(super) struct ToolsView {
     pool: Pool,
+    wiring: AgentWiring,
     asked: u64,
-    pub(crate) checks: Option<Vec<Check>>,
+    checks: Option<Vec<Check>>,
 }
 
-pub(crate) const INDEX: &str = "vector index";
+const INDEX: &str = "vector index";
 pub(crate) const LIGHT: &str = "memory";
 
 pub(crate) fn vector_state(p: Option<&mono_agents::embed::index::Progress>) -> State {
@@ -57,8 +59,7 @@ pub(crate) fn vector_state(p: Option<&mono_agents::embed::index::Progress>) -> S
     ))
 }
 
-fn own() -> Vec<Check> {
-    let w = crate::wiring::current();
+fn own(w: &AgentWiring) -> Vec<Check> {
     let index = Check {
         group: mono_agents::status::VECTORS,
         name: INDEX.to_owned(),
@@ -106,15 +107,16 @@ fn own() -> Vec<Check> {
 }
 
 impl ToolsView {
-    pub(crate) fn new(pool: Pool) -> Self {
+    pub(super) fn new(pool: Pool, wiring: AgentWiring) -> Self {
         Self {
             pool,
+            wiring,
             asked: 0,
             checks: None,
         }
     }
 
-    pub(crate) fn update(
+    pub(super) fn update(
         &mut self,
         msg: Msg,
         settings: Option<Arc<Settings>>,
@@ -125,9 +127,10 @@ impl ToolsView {
                 self.asked += 1;
                 self.checks = None;
                 let asked = self.asked;
+                let wiring = self.wiring.clone();
                 self.pool.task(
                     move || {
-                        let mut all = own();
+                        let mut all = own(&wiring);
                         all.extend(mono_agents::status::binaries(&path));
                         let e = super::embed::read(settings.as_deref()).unwrap_or_default();
                         let host = super::embed::host_of(&e);

@@ -42,7 +42,7 @@ pub(super) fn spark_line<'a>(l: Look, spark: Spark<'_>) -> Option<Element<'a, Ms
 
 const MAX_ROWS: f32 = 6.0;
 
-const GAP: f32 = 8.0;
+const GAP: f32 = theme::MAX_PAD;
 
 fn faint<'a>(l: Look, text: &str) -> Element<'a, Msg> {
     l.text(text.to_owned())

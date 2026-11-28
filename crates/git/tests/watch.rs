@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::Path;
@@ -97,7 +98,7 @@ fn rebase_conflict_is_reported() {
     );
 
     assert!(
-        git.run(p, &["rebase", "main"], Duration::from_secs(60))
+        git.raw(p, &["rebase", "main"], Duration::from_secs(60))
             .is_err()
     );
     let s = wait_for(&h, "rebasing", |s| {
@@ -155,7 +156,7 @@ fn linked_worktree_sees_commits_on_the_common_dir() {
         ],
     );
     g(&git, &wt, &["branch", "-q", "--set-upstream-to=main", "wt"]);
-    let h = RepoHandle::open(RepoId::new(), wt.clone(), &git).unwrap();
+    let h = RepoHandle::open(RepoId::new(), wt, &git).unwrap();
     assert_eq!(h.latest().behind, 0);
     let _w = Watcher::start(h.clone(), git.clone(), Bus::new()).unwrap();
 
@@ -228,7 +229,7 @@ fn slow_a_storm_inside_a_session_worktree_takes_no_snapshot_of_main() {
             "main",
         ],
     );
-    let _w = Watcher::start(h.clone(), git.clone(), Bus::new()).unwrap();
+    let _w = Watcher::start(h.clone(), git, Bus::new()).unwrap();
     std::thread::sleep(Duration::from_millis(600));
     let quiet = h.latest().generation;
     for d in 0..400 {

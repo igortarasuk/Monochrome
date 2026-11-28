@@ -1,42 +1,13 @@
 use std::collections::HashMap;
-use std::path::Path;
-use std::time::Duration;
 
 use mono_core::domain::{Repo, RepoId, Skill, SkillId};
 use mono_core::events::{Bus, Event};
 use mono_core::store::{Store, skills};
-use mono_git::run::{Git, GitError, redact};
+use mono_git::parse::cat_file::Entry;
+use mono_git::read;
+use mono_git::run::Git;
 
 use super::Result;
-
-const TIMEOUT: Duration = Duration::from_secs(30);
-const OUTPUT_LIMIT: usize = 8 << 20;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Entry {
-    Found { id: String, kind: String },
-    Missing,
-}
-
-pub(crate) fn parse_batch_check(output: &str) -> Vec<Entry> {
-    output
-        .lines()
-        .map(|line| {
-            let mut w = line.split(' ');
-            match (w.next(), w.next(), w.next(), w.next()) {
-                (Some(id), Some(kind), Some(size), None)
-                    if size.bytes().all(|b| b.is_ascii_digit()) && !size.is_empty() =>
-                {
-                    Entry::Found {
-                        id: id.to_owned(),
-                        kind: kind.to_owned(),
-                    }
-                }
-                _ => Entry::Missing,
-            }
-        })
-        .collect()
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StaleReport {
@@ -63,50 +34,6 @@ pub(crate) fn skill_is_stale(
     seen.then_some(stale)
 }
 
-pub(crate) fn batch_check(
-    git: &Git,
-    cwd: &Path,
-    paths: &[&str],
-    timeout: Duration,
-    limit: usize,
-) -> Result<Vec<Entry>> {
-    let sendable: Vec<&str> = paths
-        .iter()
-        .copied()
-        .filter(|p| !p.contains(['\n', '\r']))
-        .collect();
-    if sendable.is_empty() {
-        return Ok(vec![Entry::Missing; paths.len()]);
-    }
-    let mut input = String::new();
-    for p in &sendable {
-        input.push_str("HEAD:");
-        input.push_str(p);
-        input.push('\n');
-    }
-    let argv = ["cat-file", "--batch-check"];
-    let out = git.run_stdin(cwd, &argv, input.as_bytes(), timeout, Some(limit))?;
-    if !out.status.success() {
-        return Err(GitError::Failed {
-            argv: argv.iter().map(|s| (*s).to_owned()).collect(),
-            code: out.status.code(),
-            stderr: redact(String::from_utf8_lossy(&out.stderr).trim()),
-        }
-        .into());
-    }
-    let mut parsed = parse_batch_check(&String::from_utf8_lossy(&out.stdout)).into_iter();
-    Ok(paths
-        .iter()
-        .map(|p| {
-            if p.contains(['\n', '\r']) {
-                Entry::Missing
-            } else {
-                parsed.next().unwrap_or(Entry::Missing)
-            }
-        })
-        .collect())
-}
-
 pub fn check(
     git: &Git,
     store: &Store,
@@ -127,7 +54,7 @@ pub fn check(
     let entries = if paths.is_empty() {
         Vec::new()
     } else {
-        batch_check(git, &repo.path, &paths, TIMEOUT, OUTPUT_LIMIT)?
+        read::blobs_at_head(git, &repo.path, &paths)?
     };
     let current: HashMap<&str, &Entry> = paths.iter().copied().zip(&entries).collect();
     let mut stale = Vec::new();
@@ -161,41 +88,11 @@ mod tests {
     use super::*;
     use mono_core::domain::SkillSource;
 
-    fn fixture() -> String {
-        let p = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/fixtures/git/cat-file-batch-check.txt"
-        );
-        std::fs::read_to_string(p).unwrap()
-    }
-
     fn found(id: &str, kind: &str) -> Entry {
         Entry::Found {
             id: id.into(),
             kind: kind.into(),
         }
-    }
-
-    #[test]
-    fn parses_the_captured_batch_check_output() {
-        let e = parse_batch_check(&fixture());
-        assert_eq!(e.len(), 5);
-        assert_eq!(
-            e[0],
-            found("dde9005121695441b4b584bedf2c87317e3128d7", "blob")
-        );
-        assert_eq!(e[3], Entry::Missing);
-        assert_eq!(
-            e[4],
-            found("6e07f2bf3b9a40e1f2b7cd691a8ae33e37d9bb37", "tree")
-        );
-    }
-
-    #[test]
-    fn odd_and_empty_output_parse_safely() {
-        assert!(parse_batch_check("").is_empty());
-        let e = parse_batch_check("HEAD:x ambiguous\nnonsense\nabc blob 1x\n");
-        assert_eq!(e, vec![Entry::Missing; 3]);
     }
 
     fn skill(repo: RepoId, sources: &[(RepoId, &str, &str)]) -> Skill {

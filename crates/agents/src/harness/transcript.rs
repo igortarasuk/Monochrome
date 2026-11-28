@@ -1,14 +1,13 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use mono_core::domain::{Session, SessionId, WorkstreamId};
-use mono_core::redact::{Ctx, Named, Rules, builtin_rules};
-use mono_core::store::{Store, sessions};
+use mono_core::redact::{Named, Redacted, Rules, Surface, builtin_rules};
+use mono_core::store::Store;
+use mono_core::store::sessions::{self, TRANSCRIPTS, transcript_path};
 use time::OffsetDateTime;
-
-const DIR: &str = "sessions";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
@@ -35,8 +34,20 @@ impl std::fmt::Debug for Recorder {
     }
 }
 
+type Handle = Arc<Mutex<File>>;
+
+static OPEN: Mutex<Vec<(PathBuf, Weak<Mutex<File>>)>> = Mutex::new(Vec::new());
+
+fn open_recorded(path: &Path) -> std::io::Result<Handle> {
+    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = Arc::new(Mutex::new(open_private(path)?));
+    open.retain(|(_, w)| w.strong_count() > 0);
+    open.push((path.to_owned(), Arc::downgrade(&file)));
+    Ok(file)
+}
+
 pub fn transcripts(store_dir: &Path) -> std::io::Result<Vec<(Option<i64>, PathBuf)>> {
-    let entries = match std::fs::read_dir(store_dir.join(DIR)) {
+    let entries = match std::fs::read_dir(store_dir.join(TRANSCRIPTS)) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -61,10 +72,6 @@ pub fn transcripts(store_dir: &Path) -> std::io::Result<Vec<(Option<i64>, PathBu
         }
     }
     Ok(files)
-}
-
-pub fn transcript_path(store_dir: &Path, id: SessionId) -> PathBuf {
-    store_dir.join(DIR).join(format!("{}.jsonl", id.0))
 }
 
 fn open_private(path: &Path) -> std::io::Result<File> {
@@ -123,17 +130,14 @@ fn conversation_of(line: &str) -> Option<String> {
     super::is_conversation_id(id).then(|| id.to_owned())
 }
 
-fn clean_line(line: &str) -> String {
+fn clean_line(line: &str) -> Redacted {
     clean_with(Rules::builtin(), line)
 }
 
-fn clean_with(rules: &Rules, line: &str) -> String {
-    let mut out = rules
-        .apply(line.trim_end_matches(['\n', '\r']), &Ctx::archive())
-        .text;
-    out = out.replace(['\n', '\r'], " ");
-    out.push('\n');
-    out
+fn clean_with(rules: &Rules, line: &str) -> Redacted {
+    rules
+        .mask(line.trim_end_matches(['\n', '\r']), Surface::Archive)
+        .flatten()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -141,6 +145,7 @@ pub struct RemaskedFiles {
     pub files: usize,
     pub changed: usize,
     pub skipped: usize,
+    pub failed: usize,
 }
 
 pub fn remask_transcripts(
@@ -156,7 +161,7 @@ pub fn remask_transcripts(
         });
     let rules = own.as_ref().unwrap_or_else(|| Rules::builtin());
     let mut out = RemaskedFiles::default();
-    let dir = store_dir.join(DIR);
+    let dir = store_dir.join(TRANSCRIPTS);
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -164,12 +169,15 @@ pub fn remask_transcripts(
     };
     let skip: Vec<String> = running.iter().map(|id| format!("{}.jsonl", id.0)).collect();
     for entry in entries {
-        let entry = entry?;
+        let Ok(entry) = entry else {
+            out.failed += 1;
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         let jsonl = Path::new(&name)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"));
-        if !jsonl || !entry.file_type()?.is_file() {
+        if !jsonl || !entry.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
         if skip.contains(&name) {
@@ -177,31 +185,60 @@ pub fn remask_transcripts(
             continue;
         }
         out.files += 1;
-        let path = entry.path();
-        let text = std::fs::read_to_string(&path)?;
-        let mut clean = String::with_capacity(text.len());
-        for line in text.lines() {
-            if picks_of(line).is_some() || conversation_of(line).is_some() {
-                clean.push_str(line);
-                clean.push('\n');
-            } else {
-                clean.push_str(&clean_with(rules, line));
+        match remask_file(&dir, &name, rules) {
+            Ok(true) => out.changed += 1,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!("transcript not re-masked: {name}: {:?}", e.kind());
+                out.failed += 1;
             }
         }
-        if clean == text {
-            continue;
-        }
-        let tmp = dir.join(format!(".{name}.remask"));
-        {
-            let mut f = open_private(&tmp)?;
-            f.set_len(0)?;
-            f.write_all(clean.as_bytes())?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, &path)?;
-        out.changed += 1;
     }
     Ok(out)
+}
+
+fn remask_file(dir: &Path, name: &str, rules: &Rules) -> std::io::Result<bool> {
+    let path = dir.join(name);
+    let open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let live: Vec<Handle> = open
+        .iter()
+        .filter(|(p, _)| *p == path)
+        .filter_map(|(_, w)| w.upgrade())
+        .collect();
+    let mut guards: Vec<_> = live
+        .iter()
+        .map(|h| h.lock().unwrap_or_else(PoisonError::into_inner))
+        .collect();
+    let text = std::fs::read_to_string(&path)?;
+    let mut clean = String::with_capacity(text.len());
+    for line in text.lines() {
+        if picks_of(line).is_some() || conversation_of(line).is_some() {
+            clean.push_str(line);
+            clean.push('\n');
+        } else {
+            clean.push_str(&clean_with(rules, line));
+            clean.push('\n');
+        }
+    }
+    if clean == text {
+        return Ok(false);
+    }
+    let tmp = dir.join(format!(".{name}.remask"));
+    let written = (|| {
+        let mut f = open_private(&tmp)?;
+        f.set_len(0)?;
+        f.write_all(clean.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    for g in &mut guards {
+        **g = open_private(&path)?;
+    }
+    Ok(true)
 }
 
 impl Recorder {
@@ -215,7 +252,7 @@ impl Recorder {
     ) -> Result<Self, RecordError> {
         let id = SessionId::new();
         let path = transcript_path(store_dir, id);
-        let file = open_private(&path)?;
+        let file = open_recorded(&path)?;
         let row = Session {
             id,
             workstream,
@@ -232,7 +269,7 @@ impl Recorder {
         Ok(Self {
             id,
             path,
-            file: Arc::new(Mutex::new(file)),
+            file,
             lines: Arc::default(),
             events: None,
         })
@@ -252,7 +289,7 @@ impl Recorder {
         if row.transcript_path != path {
             return Err(std::io::Error::other("the transcript lies outside sessions").into());
         }
-        let file = open_private(&path)?;
+        let file = open_recorded(&path)?;
         row.ended_at = None;
         sessions::update(conn, &row)?;
         let lines =
@@ -260,7 +297,7 @@ impl Recorder {
         Ok(Self {
             id,
             path,
-            file: Arc::new(Mutex::new(file)),
+            file,
             lines: Arc::new(u64::try_from(lines).unwrap_or(u64::MAX).into()),
             events: None,
         })
@@ -289,7 +326,7 @@ impl Recorder {
         if let Some(log) = &self.events {
             log.write(self.id, n, &text, OffsetDateTime::now_utc());
         }
-        file.write_all(text.as_bytes())?;
+        file.write_all(format!("{text}\n").as_bytes())?;
         file.flush()
     }
 
@@ -393,7 +430,7 @@ pub const SKIPPED_HEAD: &str = "The start of this long transcript is not shown";
 
 pub fn replay(store_dir: &Path, path: &Path, cap: u64) -> std::io::Result<Vec<Replayed>> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -507,7 +544,7 @@ fn context_text(line: &str) -> Option<String> {
 
 pub fn launch_context(store_dir: &Path, path: &Path, cap: u64) -> std::io::Result<Option<String>> {
     use std::io::{BufRead, Read};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -529,7 +566,7 @@ pub fn first_sent(
     n: usize,
 ) -> std::io::Result<Vec<String>> {
     use std::io::{BufRead, Read};
-    let root = store_dir.join(DIR).canonicalize()?;
+    let root = store_dir.join(TRANSCRIPTS).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&root) {
         return Err(std::io::Error::other(
@@ -571,8 +608,17 @@ mod tests {
             RemaskedFiles {
                 files: 1,
                 changed: 1,
-                skipped: 1
+                skipped: 1,
+                failed: 0
             }
+        );
+        old.append("{\"type\":\"raw\",\"text\":\"after the swap\"}")
+            .unwrap();
+        assert!(
+            std::fs::read_to_string(old.path())
+                .unwrap()
+                .contains("after the swap"),
+            "an open recorder keeps writing to the swapped-in file"
         );
         let text = std::fs::read_to_string(old.path()).unwrap();
         assert!(!text.contains("Kxtw"), "{text}");
@@ -589,6 +635,24 @@ mod tests {
         assert_eq!(again.changed, 0, "idempotent");
         let none = remask_transcripts(&dir.path().join("nowhere"), &[], &[]).unwrap();
         assert_eq!(none, RemaskedFiles::default());
+    }
+
+    #[test]
+    fn one_unreadable_transcript_does_not_stop_the_others_from_being_masked() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join(TRANSCRIPTS);
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(sessions.join("a-bad.jsonl"), [0xff, 0xfe, b'\n']).unwrap();
+        let leaked = "{\"type\":\"raw\",\"text\":\"- `TOKEN=qmzr&*Kxtwplo4ve;u31%*`\"}\n";
+        for n in 0..5 {
+            std::fs::write(sessions.join(format!("{n}.jsonl")), leaked).unwrap();
+        }
+        let done = remask_transcripts(dir.path(), &[], &[]).unwrap();
+        assert_eq!((done.files, done.changed, done.failed), (6, 5, 1));
+        for n in 0..5 {
+            let t = std::fs::read_to_string(sessions.join(format!("{n}.jsonl"))).unwrap();
+            assert!(!t.contains("Kxtw"), "{t}");
+        }
     }
 
     #[test]
@@ -829,16 +893,6 @@ mod tests {
 
     fn read(rec: &Recorder) -> String {
         std::fs::read_to_string(rec.path()).unwrap()
-    }
-
-    #[test]
-    fn path_is_under_sessions_by_id() {
-        let id = SessionId::new();
-        let p = transcript_path(Path::new("/data"), id);
-        assert_eq!(
-            p,
-            Path::new("/data/sessions").join(format!("{}.jsonl", id.0))
-        );
     }
 
     #[test]

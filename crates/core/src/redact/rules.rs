@@ -41,11 +41,19 @@ pub enum Scope {
     All,
 }
 
+/// Where masked text goes, which decides how far the built-in rules reach.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Surface {
+    /// Traffic to a model: code in a request is not taken for a secret.
     Wire,
+    /// Transcripts, logs, audit rows, notes and memory: every built-in rule, heuristics included,
+    /// because a wrong mask there costs nothing.
     #[default]
     Archive,
+    /// Text the product executes, compares or shows as the engineer's own words: only what is
+    /// certainly a secret (vault values, the engineer's rules, credential formats), never the
+    /// length and entropy heuristics that also match hashes, ids and names.
+    Precise,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -419,6 +427,13 @@ impl Ctx<'_> {
             ..Self::default()
         }
     }
+
+    pub fn precise() -> Self {
+        Self {
+            surface: Surface::Precise,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -701,7 +716,7 @@ impl Rules {
                 let family = Catalogue::get();
                 let on = active.get_or_insert_with(|| family.active(text));
                 if on.get(*ix).copied().unwrap_or(false) {
-                    plain(family.find(*ix, text, ctx.path))
+                    plain(family.find(*ix, text, ctx.path, ctx.surface))
                 } else {
                     Vec::new()
                 }
@@ -719,6 +734,9 @@ impl Rules {
                 min_len,
                 globs,
             } => {
+                if ctx.surface == Surface::Precise {
+                    return Vec::new();
+                }
                 let inside = globs
                     .as_ref()
                     .is_none_or(|g| ctx.path.is_some_and(|p| g.is_match(p)));

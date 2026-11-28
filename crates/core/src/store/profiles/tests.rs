@@ -6,6 +6,7 @@ use time::macros::datetime;
 use super::*;
 use crate::domain::{Repo, RepoMeta, Session, Skill, SkillId};
 use crate::memory::{Draft, Kind, Source};
+use crate::redact::Redacted;
 use crate::store::events::{self, NewEvent};
 use crate::store::{Store, memory, notes, repos, sessions, skills};
 
@@ -72,9 +73,9 @@ fn record(f: &Fx, session: Option<SessionId>, text: &str) -> crate::memory::Reco
 
 fn note(f: &Fx, session: Option<SessionId>, body: &str) {
     let n = notes::NewNote {
-        title: String::new(),
-        body: body.into(),
-        kind: "note".into(),
+        title: Redacted::default(),
+        body: Redacted::archive(body),
+        kind: Redacted::archive("note"),
         source: notes::Source::Agent,
         session,
         event: None,
@@ -149,7 +150,7 @@ fn the_journal_and_events_take_their_sessions_profile() {
     set_session(conn, work, Some(WORK)).unwrap();
     set_session(conn, home, Some(HOME)).unwrap();
     for s in [work, home] {
-        memory::apply_pass(conn, f.repo, s, T0, (&[], &[]), "[]").unwrap();
+        memory::apply_pass(conn, f.repo, s, T0, (&[], &[]), &Redacted::archive("[]")).unwrap();
     }
     let mine = memory::passes_as(conn, f.repo, &only(WORK), 10).unwrap();
     assert_eq!(mine.len(), 1);
@@ -161,7 +162,7 @@ fn the_journal_and_events_take_their_sessions_profile() {
         parent: None,
         kind: "user/message".into(),
         at: T0,
-        body: "{}".into(),
+        body: Redacted::archive("{}"),
         request_id: None,
     };
     events::append(conn, &e).unwrap().unwrap();
@@ -221,7 +222,7 @@ fn old_rows_take_their_sessions_profile_else_the_default_once() {
     record(&f, Some(plain), "from plain");
     record(&f, None, "from the engineer");
     note(&f, Some(work), "work note");
-    memory::apply_pass(conn, f.repo, work, T0, (&[], &[]), "[]").unwrap();
+    memory::apply_pass(conn, f.repo, work, T0, (&[], &[]), &Redacted::archive("[]")).unwrap();
     let named = [
         ("work".to_owned(), WORK.to_owned()),
         ("own".to_owned(), HOME.to_owned()),

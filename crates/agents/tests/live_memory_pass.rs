@@ -91,10 +91,10 @@ mod live {
     fn init(git: &Git, dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         let t = Duration::from_secs(20);
-        git.run(dir, &["init", "-q", "-b", "main"], t).unwrap();
+        git.raw(dir, &["init", "-q", "-b", "main"], t).unwrap();
         std::fs::write(dir.join("README.md"), "# memcheck\n").unwrap();
-        git.run(dir, &["add", "README.md"], t).unwrap();
-        git.run(
+        git.raw(dir, &["add", "README.md"], t).unwrap();
+        git.raw(
             dir,
             &[
                 "-c",
@@ -218,7 +218,6 @@ mod live {
         let harness = Sandboxed(Sandbox {
             monochrome: exec_clean(&data),
             socket: None,
-            git: Some(git.clone()),
             gate: Some(gate.clone()),
             home: home(),
             scan: true,

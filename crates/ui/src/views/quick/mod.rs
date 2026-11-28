@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use iced::{Element, Task};
 
 use self::model::{Effect, Model};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 
 pub(crate) const INPUT_ID: &str = "quick-input";
 

@@ -112,8 +112,221 @@ fn a_code_for_one_profile_is_refused_by_another_and_stays_unspent() {
     d.invite("c1", "dana/work", None, later).unwrap();
     assert!(matches!(
         d.enroll("c1", ("actor-d", "personal"), now),
-        Err(StoreError::Refused(OTHER_PROFILE))
+        Err(StoreError::Declined(Reason::OtherProfile))
     ));
     let dev = d.enroll("c1", ("actor-d", "work"), now).unwrap();
     assert_eq!(dev.user, "dana/work");
+}
+
+#[test]
+fn an_actor_stays_with_the_person_who_enrolled_it_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Directory::open(&dir.path().join("s.db")).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let later = now + Duration::hours(1);
+    d.create_team("team:acme", "Acme", "bob/work").unwrap();
+    d.invite("a1", "alice/work", None, later).unwrap();
+    d.enroll("a1", ("actor-a", "work"), now).unwrap();
+    d.invite("a2", "alice/work", None, later).unwrap();
+    d.enroll("a2", ("actor-a", "work"), now).unwrap();
+    d.invite("a3", "alice/home", None, later).unwrap();
+    let home = d.enroll("a3", ("actor-a", "home"), now).unwrap();
+    assert_eq!(home.actor, "actor-a", "one store, another profile");
+    d.invite("b1", "bob/work", None, later).unwrap();
+    assert!(matches!(
+        d.enroll("b1", ("actor-a", "work"), now),
+        Err(StoreError::Declined(Reason::OtherActor))
+    ));
+    d.invite_by(
+        "m1",
+        ("alice/team", Some("team:acme")),
+        Some("bob/work"),
+        later,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            d.enroll("m1", ("actor-a", "team"), now),
+            Err(StoreError::Declined(Reason::OtherActor))
+        ),
+        "a team admin's code cannot take over a person's actor"
+    );
+    for bad in ["", "a:1", "a/b", "a b"] {
+        assert!(matches!(
+            d.enroll("b1", (bad, "work"), now),
+            Err(StoreError::Declined(Reason::BadActor))
+        ));
+    }
+    let bob = d.enroll("b1", ("actor-b", "work"), now).unwrap();
+    assert_eq!(bob.actor, "actor-b", "the refusals spent nothing");
+}
+
+const OLD_DIRECTORY: &str = "
+CREATE TABLE IF NOT EXISTS device (
+  id TEXT PRIMARY KEY,
+  user TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  enrolled_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS tenant (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('personal', 'team')),
+  name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS member (
+  tenant TEXT NOT NULL REFERENCES tenant(id),
+  user TEXT NOT NULL,
+  admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
+  PRIMARY KEY (tenant, user)
+);
+CREATE TABLE IF NOT EXISTS lease (
+  tenant TEXT NOT NULL,
+  session TEXT NOT NULL,
+  device TEXT NOT NULL,
+  fencing INTEGER NOT NULL CHECK (fencing > 0),
+  expires_at TEXT NOT NULL,
+  released INTEGER NOT NULL DEFAULT 0 CHECK (released IN (0, 1)),
+  PRIMARY KEY (tenant, session)
+);
+CREATE TABLE IF NOT EXISTS invite (
+  code_hash TEXT PRIMARY KEY,
+  user TEXT NOT NULL,
+  tenant TEXT REFERENCES tenant(id),
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS allow (
+  net TEXT PRIMARY KEY,
+  at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tenant_ban (
+  tenant TEXT NOT NULL REFERENCES tenant(id),
+  device TEXT NOT NULL REFERENCES device(id),
+  at TEXT NOT NULL,
+  PRIMARY KEY (tenant, device)
+);
+";
+
+const OLD_LOG: &str = "
+CREATE TABLE IF NOT EXISTS row (
+  seq INTEGER PRIMARY KEY,
+  actor TEXT NOT NULL,
+  clock INTEGER NOT NULL CHECK (clock >= 0),
+  kind TEXT NOT NULL,
+  body TEXT NOT NULL,
+  by_device TEXT NOT NULL,
+  at TEXT NOT NULL,
+  UNIQUE (actor, clock)
+);
+";
+
+const OLD_UPGRADE: &str = "ALTER TABLE invite ADD COLUMN by_user TEXT;";
+
+fn layout(path: &Path) -> Vec<(String, String, Option<String>)> {
+    let conn = Connection::open(path).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn version(path: &Path) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_server_database_built_the_old_way_opens_as_a_fresh_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = dir.path().join("fresh.db");
+    drop(Directory::open(&fresh).unwrap());
+    assert_eq!(version(&fresh), 1);
+    for upgraded in [true, false] {
+        let old = dir.path().join(format!("old-{upgraded}.db"));
+        {
+            let conn = Connection::open(&old).unwrap();
+            conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
+                .unwrap();
+            conn.execute_batch(OLD_DIRECTORY).unwrap();
+            if upgraded {
+                conn.execute_batch(OLD_UPGRADE).unwrap();
+            }
+            conn.execute(
+                "INSERT INTO tenant (id, kind, name) VALUES ('team:acme', 'team', 'Acme')",
+                [],
+            )
+            .unwrap();
+        }
+        let d = Directory::open(&old).unwrap();
+        d.invite_by(
+            "c1",
+            ("alice/home", Some("team:acme")),
+            Some("bob/work"),
+            OffsetDateTime::now_utc() + Duration::hours(1),
+        )
+        .unwrap();
+        drop(d);
+        assert_eq!(version(&old), 1, "upgraded {upgraded}");
+        assert_eq!(layout(&old), layout(&fresh), "upgraded {upgraded}");
+        drop(Directory::open(&old).unwrap());
+        assert_eq!(layout(&old), layout(&fresh), "a second open is a no-op");
+    }
+}
+
+#[test]
+fn a_tenant_log_built_the_old_way_opens_as_a_fresh_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = OffsetDateTime::now_utc();
+    let fresh = tempfile::tempdir().unwrap();
+    SqliteLogs::new(fresh.path())
+        .unwrap()
+        .append("t1", "dev", &[row("a", 1)], now)
+        .unwrap();
+    let file = format!("{}.db", hash("t1"));
+    let old = dir.path().join(&file);
+    {
+        let conn = Connection::open(&old).unwrap();
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
+            .unwrap();
+        conn.execute_batch(OLD_LOG).unwrap();
+        conn.execute(
+            "INSERT INTO row (actor, clock, kind, body, by_device, at) \
+             VALUES ('a', 1, 'event', '{}', 'dev', 'then')",
+            [],
+        )
+        .unwrap();
+    }
+    let logs = SqliteLogs::new(dir.path()).unwrap();
+    assert_eq!(
+        logs.append("t1", "dev", &[row("a", 1), row("a", 2)], now)
+            .unwrap(),
+        1
+    );
+    drop(logs);
+    assert_eq!(version(&old), 1);
+    assert_eq!(layout(&old), layout(&fresh.path().join(&file)));
+}
+
+#[test]
+fn a_server_database_from_a_newer_build_is_refused_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    drop(Directory::open(&path).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 2)
+        .unwrap();
+    let said = Directory::open(&path).unwrap_err().to_string();
+    assert_eq!(
+        said,
+        "the sync server database is at schema 2, newer than this build understands (1); \
+         update Monochrome before opening it"
+    );
+    assert_eq!(version(&path), 2);
 }

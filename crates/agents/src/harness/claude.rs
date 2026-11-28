@@ -6,21 +6,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use mono_core::process::Program;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::profiles::{CONFIG_ENV, Home};
+use super::profiles::{BASE_URL_ENV, CONFIG_ENV, Home};
 use super::pty::{self, Pty};
 use super::{
     Attachment, Change, Ended, EventKind, Harness, Hunk, Input, Permission, PermissionAsk, Session,
     SessionEvent, SpawnError, SpawnSpec, Task, TaskChange, TaskStatus, Usage, pump_masked,
 };
+use crate::rpc::proto;
 
 const BINARY: &str = "claude";
 const CHANNEL: usize = 256;
 pub const FALLBACK_MODE: &str = "auto";
 pub const BROKEN_ASK: &str = "Denied by Monochrome: the permission request could not be read.";
 pub const DENIED: &str = "Denied by the engineer in Monochrome.";
+pub const UNDELIVERED: &str = "input not delivered to claude";
 const READ_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -37,15 +40,15 @@ impl Harness for ClaudeHarness {
 }
 
 pub fn locate(path_env: &OsStr) -> Option<PathBuf> {
-    crate::forge::find_in(path_env, BINARY)
+    mono_core::process::find_on_path(path_env, BINARY)
 }
 
-pub fn one_shot(path_env: &OsStr, config_dir: &Path) -> Option<mono_git::run::Git> {
+pub fn one_shot(path_env: &OsStr, config_dir: &Path) -> Option<Program> {
     if !config_dir.is_absolute() {
         return None;
     }
     Some(
-        mono_git::run::Git::new(locate(path_env)?)
+        mono_git::run::git_environment(Program::new(locate(path_env)?))
             .with_env("PATH", path_env.to_owned())
             .with_env(CONFIG_ENV, config_dir.as_os_str().to_owned()),
     )
@@ -270,18 +273,49 @@ impl Asks {
     }
 }
 
-fn deny_broken(lines: &pty::Lines, recorder: Option<&super::Recorder>, id: &str) {
+fn deny_broken(stdin: &pty::Stdin, recorder: Option<&super::Recorder>, id: &str) {
     let deny = Permission::Deny {
         message: BROKEN_ASK.to_owned(),
     };
     let line = permission_line(id, &deny, &Value::Null);
-    if let Err(e) = lines.write_line(&line) {
+    if let Err(e) = stdin.queue_line(&line) {
         tracing::warn!("a broken permission ask not denied: {:?}", e.kind());
     }
     if let Some(r) = recorder
         && let Err(e) = r.append(&line)
     {
         tracing::warn!("a broken ask's denial not recorded: {:?}", e.kind());
+    }
+}
+
+fn overlong_ask_id(prefix: &str) -> Option<String> {
+    const KEY: &str = "\"request_id\":\"";
+    if !prefix.contains("\"can_use_tool\"") {
+        return None;
+    }
+    let rest = &prefix[prefix.find(KEY)? + KEY.len() - 1..];
+    let mut end = 1;
+    let bytes = rest.as_bytes();
+    while *bytes.get(end)? != b'"' {
+        end += if bytes[end] == b'\\' { 2 } else { 1 };
+    }
+    serde_json::from_str(rest.get(..=end)?).ok()
+}
+
+fn answer_overlong(stdin: &pty::Stdin, recorder: Option<&super::Recorder>, prefix: &str) {
+    if !prefix.contains("\"can_use_tool\"") {
+        return;
+    }
+    match overlong_ask_id(prefix) {
+        Some(id) => deny_broken(stdin, recorder, &id),
+        None => {
+            if let Err(e) = stdin.queue_line(&interrupt_line(0)) {
+                tracing::warn!(
+                    "an unreadable permission ask not interrupted: {:?}",
+                    e.kind()
+                );
+            }
+        }
     }
 }
 
@@ -344,7 +378,6 @@ fn profile_outside(spec: &SpawnSpec<'_>) -> Result<(), SpawnError> {
 pub struct Sandbox {
     pub monochrome: PathBuf,
     pub socket: Option<PathBuf>,
-    pub git: Option<mono_git::run::Git>,
     pub gate: Option<Arc<crate::policy::Gatekeeper>>,
     pub home: Home,
     pub scan: bool,
@@ -392,11 +425,15 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
         gate: None,
         proxy: None,
     };
-    let bypass = sb
+    let settings = sb
         .gate
         .as_ref()
-        .and_then(|g| g.proxy()?.settings(spec.project).ok())
+        .and_then(|g| g.proxy()?.settings(spec.project).ok());
+    let bypass = settings
+        .as_ref()
         .is_some_and(|(_, audit)| audit.allow_bypass);
+    let span = mono_core::logging::session_span(&id, settings.and_then(|(repo, _)| repo));
+    let _in_session = span.enter();
     let mut notes = Notes::default();
     if sb.scan {
         let name = spec.profile.as_ref().map_or("", |p| p.name.as_str());
@@ -407,7 +444,7 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
     }
     let config = sb.home.dir_for(spec.profile.as_ref());
     let who = config.as_ref().map(|d| d.to_string_lossy().into_owned());
-    let mut env: Vec<(OsString, OsString)> = vec![("MONOCHROME_SESSION".into(), id.clone().into())];
+    let mut env: Vec<(OsString, OsString)> = vec![(proto::SESSION_ENV.into(), id.clone().into())];
     if let Some(gate) = &sb.gate {
         guard.gate = Some((gate.clone(), id.clone()));
         let (running, notice, injected) = egress(
@@ -440,11 +477,14 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
             .collect();
     }
     if let Some(p) = &guard.proxy {
-        env.push(("ANTHROPIC_BASE_URL".into(), p.base_url().into()));
+        env.push((BASE_URL_ENV.into(), p.base_url().into()));
         notes.requests = Some(p.requests());
     }
     if let Some(s) = &sb.socket {
-        env.push(("MONOCHROME_SOCKET".into(), s.clone().into_os_string()));
+        env.push((proto::SOCKET_ENV.into(), s.clone().into_os_string()));
+        if let Some(proof) = crate::broker::proof::mint(&id) {
+            env.push((crate::broker::proof::ENV.into(), proof.expose().into()));
+        }
     }
     notes.env.extend(env);
     let mut argv: Vec<OsString> = vec![super::clean::SUBCOMMAND.into(), "--".into()];
@@ -571,14 +611,25 @@ fn launch(
     if let Some(who) = spec.profile.as_ref().and_then(|p| p.git.as_ref()) {
         env.extend(who.env().map(|(k, v)| (k.into(), v.into())));
     }
-    let started =
-        pty::start(binary, argv, spec.cwd, path_env, &env).map_err(|reason| SpawnError::Start {
-            harness: BINARY,
-            reason,
-        })?;
     let (tx, rx) = mpsc::channel(CHANNEL);
     let shared: Shared = Arc::new(Mutex::new(Some(tx)));
     let killed = Arc::new(AtomicBool::new(false));
+    let undelivered = {
+        let (tx, killed) = (shared.clone(), killed.clone());
+        Box::new(move |kind: std::io::ErrorKind| {
+            if !killed.load(Ordering::SeqCst) {
+                let message = format!("{UNDELIVERED}: {kind:?}");
+                send_event(&tx, SessionEvent::Error { message });
+            }
+        })
+    };
+    let started =
+        pty::start(binary, argv, spec.cwd, path_env, &env, undelivered).map_err(|reason| {
+            SpawnError::Start {
+                harness: BINARY,
+                reason,
+            }
+        })?;
     let done_seen = Arc::new(AtomicBool::new(false));
     let (end_tx, end_rx) = std::sync::mpsc::channel::<bool>();
     let group = started.pty.group();
@@ -593,11 +644,11 @@ fn launch(
     let reader = BufReader::new(started.reader);
     let recorder = spec.recorder.clone();
     let asks = Arc::new(Asks::default());
-    let lines = started.pty.lines();
+    let stdin = started.pty.stdin();
     let (tx, seen, held) = (shared.clone(), done_seen.clone(), asks.clone());
     std::thread::Builder::new()
         .name("harness-reader".into())
-        .spawn(move || {
+        .spawn(mono_core::logging::inherit(move || {
             let mask = notes.mask.take();
             let files = notes.files.take();
             for message in std::mem::take(&mut notes.first) {
@@ -629,21 +680,22 @@ fn launch(
                     files: files.as_deref(),
                     raw: Some(&|l: &str| {
                         if let Some(id) = held.raw_line(l) {
-                            deny_broken(&lines, recorder.as_ref(), &id);
+                            deny_broken(&stdin, recorder.as_ref(), &id);
                         }
                     }),
+                    overlong: Some(&|p: &str| answer_overlong(&stdin, recorder.as_ref(), p)),
                 },
                 &mut emit,
             );
             let _ = end_tx.send(pumped.ended == Ended::Dropped);
-        })
+        }))
         .map_err(|e| fail("reader", e))?;
 
     let mut child = started.child;
     let (tx, flag, seen, group) = (shared, killed.clone(), done_seen, group.clone());
     std::thread::Builder::new()
         .name("harness-waiter".into())
-        .spawn(move || {
+        .spawn(mono_core::logging::inherit(move || {
             let _ = group.wait_exit();
             group.mark_gone();
             let status = child.wait();
@@ -659,7 +711,7 @@ fn launch(
                 }
             }
             tx.lock().unwrap_or_else(PoisonError::into_inner).take();
-        })
+        }))
         .map_err(|e| fail("waiter", e))?;
 
     let input = ClaudeInput {
@@ -692,27 +744,27 @@ struct ClaudeInput {
 
 impl Input for ClaudeInput {
     fn send(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<String> {
-        self.pty.write_line(&user_message(text, images))?;
+        self.pty.queue_line(&user_message(text, images))?;
         Ok(marked_message(text, images))
     }
 
     fn control(&mut self, change: &Change) -> std::io::Result<String> {
         self.asked += 1;
         let line = control_line(self.asked, change);
-        self.pty.write_line(&line)?;
+        self.pty.queue_line(&line)?;
         Ok(line)
     }
 
     fn interrupt(&mut self) -> std::io::Result<String> {
         self.asked += 1;
         let line = interrupt_line(self.asked);
-        self.pty.write_line(&line)?;
+        self.pty.queue_line(&line)?;
         Ok(line)
     }
 
     fn answer(&mut self, request_id: &str, answer: &Permission) -> std::io::Result<String> {
         let (wire, record) = self.asks.answer(request_id, answer)?;
-        self.pty.write_line(&wire)?;
+        self.pty.queue_line(&wire)?;
         Ok(record)
     }
 

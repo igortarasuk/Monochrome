@@ -440,8 +440,9 @@ pub(super) fn view_over(m: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        super::super::jobs::Pool(rt.handle().clone()),
+        crate::pool::Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = m;
     (v, rt)
@@ -478,7 +479,7 @@ fn a_pane_with_find_hits_marks_its_rows_and_the_popup_is_drawn() {
     let theme = Look::DEFAULT.iced_theme();
     assert!(ui.snapshot(&theme).is_ok());
     assert!(
-        simulator(kit::button::tip_box::<Msg>(Look::DEFAULT, "why".into()))
+        simulator(kit::tip::tip_box::<Msg>(Look::DEFAULT, "why".into()))
             .snapshot(&theme)
             .is_ok()
     );

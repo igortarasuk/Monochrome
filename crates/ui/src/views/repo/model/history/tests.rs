@@ -498,9 +498,9 @@ fn the_detail_document_has_totals_a_tree_and_knows_a_list() {
     ];
     let want: Vec<(String, usize)> = want.iter().map(|(n, d)| ((*n).to_owned(), *d)).collect();
     assert_eq!(names, want);
-    assert_eq!(marker_of(&d.detail.files[0].kind), "R");
-    assert_eq!(marker_of(&FileStatus::Added), "A");
-    assert_eq!(marker_of(&FileStatus::Copied { similarity: None }), "C");
+    assert_eq!(marker_of(d.detail.files[0].kind), "R");
+    assert_eq!(marker_of(FileStatus::Added), "A");
+    assert_eq!(marker_of(FileStatus::Copied { similarity: None }), "C");
     let lines = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     assert!(listy(&lines(&["1. first", "2) second"])));
     assert!(listy(&lines(&["  * star"])));

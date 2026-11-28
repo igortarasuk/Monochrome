@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mono_core::domain::SessionId;
-use mono_core::memory::{Audience, Draft, Evidence, Kind, Link, Record, RecordId, Source};
-use mono_core::redact::Rules;
+use mono_core::memory::{Audience, Draft, Evidence, Link, Record, RecordId, Source};
+use mono_core::redact::{Redacted, Rules, Surface};
 use mono_core::store::events::{self as log, Event};
 use mono_core::store::{Store, memory, sessions};
 use mono_git::run::Git;
@@ -111,7 +111,7 @@ pub fn window(store: &Store, session: SessionId) -> Result<(bool, Vec<Event>), T
 fn causes(fresh: &[Event]) -> Vec<Evidence> {
     let said: Vec<&Event> = fresh
         .iter()
-        .filter(|e| e.kind == crate::harness::delta::MESSAGE)
+        .filter(|e| e.kind == mono_core::store::events::lines::MESSAGE)
         .collect();
     let picked = if said.is_empty() {
         fresh.last().into_iter().collect()
@@ -161,7 +161,11 @@ pub fn apply(
         let blobs = tools::hash_note(git, &c).unwrap_or_default();
         let mut d = tools::draft(&c, &blobs, EVENT, rules, Source::Reducer);
         d.evidence.extend(cause.iter().cloned());
-        if let Some(old) = l.replaces.and_then(|n| of(known, n)) {
+        if let Some(old) = l
+            .replaces
+            .and_then(|n| of(known, n))
+            .filter(|r| r.source != Source::Engineer)
+        {
             d.parent = Some(old.id.clone());
             gone.push(old.id.clone());
         }
@@ -200,7 +204,7 @@ pub fn apply(
         session,
         now,
         (&drafts, &gone),
-        &removed_json,
+        &Redacted::json(&removed_json, &["text"], Surface::Archive),
     )?;
     for (id, said) in pass.added.iter().zip(&said) {
         let kept = memory::audience(store.conn(), id)?;
@@ -215,30 +219,13 @@ pub fn apply(
     Ok(pass)
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Gone {
-    #[serde(default)]
-    pub id: String,
-    pub kind: Kind,
-    pub text: String,
-    #[serde(default)]
-    pub paths: Vec<String>,
-    #[serde(default)]
-    pub pinned: bool,
-    pub source: Source,
-}
-
-pub fn gone(pass: &memory::Pass) -> Vec<Gone> {
-    serde_json::from_str(&pass.removed).unwrap_or_default()
-}
-
 pub fn undo(
     store: &Store,
     repo: mono_core::domain::RepoId,
     pass: &memory::Pass,
     now: OffsetDateTime,
 ) -> Result<bool, ToolError> {
-    let back = gone(pass);
+    let back = pass.gone();
     let drafts: Vec<Draft> = back
         .iter()
         .map(|g| Draft {
@@ -290,7 +277,9 @@ pub fn run(session: &mut Session, prompt: &str, wait: Duration) -> Result<String
                 let no = Permission::Deny {
                     message: NO_TOOLS.into(),
                 };
-                let _ = session.answer_permission(&ask.request_id, &no);
+                if let Err(e) = session.answer_permission(&ask.request_id, &no) {
+                    tracing::warn!("permission request of the fork not refused: {e}");
+                }
             }
             Ok(_) => {}
             Err(TryRecvError::Empty) if Instant::now() >= deadline => {

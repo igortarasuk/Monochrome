@@ -2,12 +2,14 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use mono_core::domain::{Repo, RepoId, SessionId, Stage, Task, TaskId, Workstream, WorkstreamId};
+use mono_core::settings::State;
 use mono_core::store::{Store, sessions, workstreams};
 use mono_git::base::{Memo, Notice};
 use mono_git::run::Git;
 use mono_git::service::workstreams as workstreams_git;
 use mono_git::state::HeadState;
 use mono_git::worktree::{self, Branch, Worktree, WorktreeError};
+use mono_git::{ops, read, sync};
 
 use crate::policy::{Gatekeeper, Ran};
 
@@ -346,11 +348,10 @@ fn read_start(store: &Store, req: &Request<'_>) -> Result<Read, Refusal> {
     })
 }
 
-const MEMO_KEY: &str = "base_refresh_memo";
-
 fn load_memo(store: &Store, repo: RepoId) -> Memo {
     let scope = mono_core::settings::Scope::Repo(repo).text();
-    mono_core::store::settings::get_text(store.conn(), &scope, MEMO_KEY)
+    State::BaseRefreshMemo
+        .read(store.conn(), &scope)
         .ok()
         .flatten()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -362,7 +363,8 @@ fn save_memo(store: &Store, repo: RepoId, memo: &Memo) {
     let saved = serde_json::to_string(memo)
         .map_err(mono_core::err::text)
         .and_then(|json| {
-            mono_core::store::settings::set_text(store.conn(), &scope, MEMO_KEY, &json)
+            State::BaseRefreshMemo
+                .write(store.conn(), &scope, &json)
                 .map_err(mono_core::err::text)
         });
     if let Err(e) = saved {
@@ -685,14 +687,10 @@ fn name_free(
     let Branch::New { name, from } = what else {
         return what;
     };
-    let wait = std::time::Duration::from_secs(10);
     let prefix = SESSION_BRANCH.trim_end_matches('/');
-    let taken = [format!("refs/heads/{name}"), format!("refs/heads/{prefix}")]
+    let taken = [name.as_str(), prefix]
         .iter()
-        .any(|r| {
-            git.run(project, &["rev-parse", "--verify", "--quiet", r], wait)
-                .is_ok()
-        });
+        .any(|b| sync::branch_tip(git, project, b).is_some());
     if !taken {
         return Branch::New { name, from };
     }
@@ -1016,25 +1014,20 @@ fn remove<A: Access>(
 }
 
 fn drop_session_branch(git: &Git, o: &Owned<'_>, steps: &mut Vec<Step>) {
-    let refname = format!("refs/heads/{}", session_branch(o.session));
-    let wait = std::time::Duration::from_secs(10);
-    let text = |argv: &[&str]| {
-        let out = git.run(o.project, argv, wait).ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    let Some(tip) = text(&["rev-parse", "--verify", "--quiet", refname.as_str()]) else {
+    let name = session_branch(o.session);
+    let refname = format!("refs/heads/{name}");
+    let Some(tip) = sync::branch_tip(git, o.project, &name) else {
         return;
     };
-    let log = text(&["reflog", "show", "--format=%H", refname.as_str()]).unwrap_or_default();
+    let log = read::reflog(git, o.project, &refname).unwrap_or_default();
     let argv = ["update-ref", "-d", refname.as_str(), tip.as_str()];
-    let name = session_branch(o.session);
     let held = worktree::list(git, o.project).map_or(true, |l| {
         l.iter()
             .any(|w| w.prunable.is_none() && w.branch.as_deref() == Some(name.as_str()))
     });
     let why = if held {
         Some("branch kept: a worktree has it checked out")
-    } else if log.lines().collect::<Vec<_>>() != [tip.as_str()] {
+    } else if log != [tip.as_str()] {
         Some("branch kept: it moved since it was made")
     } else {
         None
@@ -1043,10 +1036,10 @@ fn drop_session_branch(git: &Git, o: &Owned<'_>, steps: &mut Vec<Step>) {
         steps.push(Step::new(&argv, o.project, false, note));
         return;
     }
-    let r = git.run(o.project, &argv, wait);
+    let r = ops::delete_branch(git, o.project, &name, &tip);
     let outcome = r.as_ref().map_or_else(
         |e| format!("branch not deleted: {e}"),
-        |_| UNUSED_DELETED.to_owned(),
+        |()| UNUSED_DELETED.to_owned(),
     );
     steps.push(Step::new(&argv, o.project, r.is_ok(), outcome));
 }

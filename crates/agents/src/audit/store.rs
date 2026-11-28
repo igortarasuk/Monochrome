@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use mono_core::events::{Bus, Event};
 use mono_core::redact::redact_text;
+use mono_core::store::migration::{self, Ladder, Step};
 use rusqlite::{Connection, Transaction, params};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -91,7 +92,17 @@ ALTER TABLE audit_event ADD COLUMN model TEXT;
 ALTER TABLE audit_event ADD COLUMN tokens INTEGER;
 ";
 
-const MIGRATIONS: [&str; 5] = [SCHEMA, ADD_SOURCE, ADD_LINKS, ADD_MARKS, ADD_USAGE];
+const LADDER: Ladder = Ladder {
+    name: "the audit database",
+    base: 1,
+    steps: &[
+        Step::Sql(SCHEMA),
+        Step::Sql(ADD_SOURCE),
+        Step::Sql(ADD_LINKS),
+        Step::Sql(ADD_MARKS),
+        Step::Sql(ADD_USAGE),
+    ],
+};
 
 pub const TRACE_MAX: u32 = 20_000;
 
@@ -113,6 +124,8 @@ pub enum AuditError {
     Dropped,
     #[error("audit store: {0}")]
     Io(String),
+    #[error("audit store: {0}")]
+    Schema(#[from] migration::Error),
 }
 
 impl AuditError {
@@ -185,19 +198,8 @@ fn bound(text: Option<&str>) -> Result<Option<String>, AuditError> {
     .transpose()
 }
 
-pub(crate) fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        let step = i64::try_from(i).unwrap_or(i64::MAX);
-        if version > step {
-            continue;
-        }
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", step + 1)?;
-        tx.commit()?;
-    }
-    Ok(())
+pub(crate) fn migrate(conn: &mut Connection) -> Result<(), AuditError> {
+    Ok(LADDER.apply(conn)?)
 }
 
 fn connect(path: &Path) -> Result<Connection, AuditError> {

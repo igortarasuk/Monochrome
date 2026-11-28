@@ -1,6 +1,6 @@
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, row, tooltip};
+use iced::widget::{column, container, row, tooltip};
 use iced::{Element, Length, Padding};
 
 use mono_core::redact::Action;
@@ -10,13 +10,14 @@ use super::rules::{self, ACTIONS, Matcher, action_label, match_text};
 use super::view::{project_choices, widths};
 use super::{AuditView, Msg};
 use crate::icons::ui::Ui;
-use crate::kit::button::{ghost, primary, small_tool, with_tip};
+use crate::kit::button::{ghost, primary, small_tool};
 use crate::kit::chip::{choice, tag_in, tag_width};
-use crate::kit::input::{check_style, field, input, select};
+use crate::kit::input::{check, field, input, select};
 use crate::kit::line::{hline, vline};
 use crate::kit::notice::empty;
 use crate::kit::row::{GAP, PAD, RowState, SCROLLBAR, fit_meta, text_room, two_line_text};
 use crate::kit::section::{GAP as NEAR, label_text, label_width, section_label};
+use crate::kit::tip::with_tip;
 use crate::layout::elide_to;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
@@ -133,9 +134,8 @@ impl AuditView {
         let editable = page.editable(ix);
         let editing = page.form().editing.as_deref() == Some(r.id.as_str());
         let room = text_room(width - SCROLLBAR);
-        let switch = checkbox(r.enabled)
-            .on_toggle_maybe(editable.then_some(move |_| msg(rules::Msg::Toggle(ix))))
-            .style(move |_, status| check_style(l, status));
+        let switch = check(l, r.enabled)
+            .on_toggle_maybe(editable.then_some(move |_| msg(rules::Msg::Toggle(ix))));
         let action = action_label(r.action);
         let scope = rules::RulesPage::scope_label(r.scope);
         let mut tail = vec![

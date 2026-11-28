@@ -3,7 +3,16 @@ use std::time::Duration;
 use super::super::agent::Cmd;
 use super::super::grid::Exit;
 use super::super::term::Note;
+use super::about::ABOUT_MAX;
+use super::approval::{ARM, CARD_CHARS, CARD_LINES, DENY_MESSAGE, SUGGEST_CHARS, suggestion_text};
 use super::*;
+use crate::kit::activity::Mark;
+use crate::views::session::agent::Out;
+use crate::views::session::grid::{Cells, GridSnap};
+use crate::views::session::term::TermHandle;
+use crate::views::session::transcript::{Gate, Laid};
+use mono_agents::harness::{Permission, PermissionAsk};
+use std::time::Instant;
 
 fn model() -> SessionModel {
     SessionModel::new("acme", "zsh")

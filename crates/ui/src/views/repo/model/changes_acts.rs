@@ -7,14 +7,14 @@ use super::words::head_words;
 use super::{Effect, RepoModel, Tab, WorkspaceTab};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileAct {
+pub(crate) enum FileAct {
     Stage,
     Unstage,
     Discard,
 }
 
 impl FileAct {
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             FileAct::Stage => "Stage",
             FileAct::Unstage => "Unstage",
@@ -30,7 +30,7 @@ impl FileAct {
         }
     }
 
-    pub fn toggle(section: Section) -> Self {
+    pub(crate) fn toggle(section: Section) -> Self {
         if section == Section::Staged {
             FileAct::Unstage
         } else {
@@ -40,13 +40,13 @@ impl FileAct {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AllAct {
+pub(crate) enum AllAct {
     Stage,
     Discard,
 }
 
 impl AllAct {
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             AllAct::Stage => "Stage All Changes",
             AllAct::Discard => "Discard All Changes",
@@ -62,14 +62,14 @@ impl AllAct {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChangesKey {
+pub(crate) enum ChangesKey {
     Toggle,
     Discard,
     Open,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscardAsk {
+pub(crate) struct DiscardAsk {
     pub generation: u64,
     pub paths: Vec<String>,
     pub text: String,
@@ -132,7 +132,7 @@ impl RepoModel {
         self.run_primary(generation, req)
     }
 
-    pub fn file_refusal(&self, section: Section, act: FileAct) -> Option<String> {
+    pub(crate) fn file_refusal(&self, section: Section, act: FileAct) -> Option<String> {
         let what = act.title();
         let Some(snap) = &self.snapshot else {
             return Some(format!("{what}: reading status…"));
@@ -158,7 +158,7 @@ impl RepoModel {
         }
     }
 
-    pub fn all_paths(&self) -> Vec<String> {
+    pub(crate) fn all_paths(&self) -> Vec<String> {
         let Some(s) = &self.snapshot else {
             return Vec::new();
         };
@@ -171,7 +171,7 @@ impl RepoModel {
             .collect()
     }
 
-    pub fn all_refusal(&self, act: AllAct) -> Option<String> {
+    pub(crate) fn all_refusal(&self, act: AllAct) -> Option<String> {
         let what = act.title();
         let file = act.file();
         if let Some(why) = self.file_refusal(Section::Unstaged, file) {
@@ -297,7 +297,7 @@ impl RepoModel {
         }
     }
 
-    pub fn changes_takes_keys(&self) -> bool {
+    pub(crate) fn changes_takes_keys(&self) -> bool {
         self.workspace == WorkspaceTab::Changes
             && self.changes_focused
             && self.changes_menu.is_none()

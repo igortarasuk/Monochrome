@@ -16,7 +16,7 @@ mod tflint;
 pub use modules::go_modules;
 pub use mono_core::diagnostics::{Diagnostic, Severity, Tool};
 pub(crate) use runner::run_tool;
-pub use runner::{GitRunner, MissingTool, Outcome, Raw, ToolRun};
+pub use runner::{MissingTool, Outcome, ProgramRunner, Raw, ToolRun};
 pub(crate) use runner::{launcher, run_with};
 pub use scan::{Cover, Report, Target, scan, scan_target};
 pub use stamps::Stamps;
@@ -80,7 +80,7 @@ fn on() -> bool {
 pub fn installed(path_env: &std::ffi::OsStr) -> Vec<Tool> {
     Tool::ALL
         .into_iter()
-        .filter(|t| crate::forge::find_in(path_env, t.binary()).is_some())
+        .filter(|t| mono_core::process::find_on_path(path_env, t.binary()).is_some())
         .collect()
 }
 

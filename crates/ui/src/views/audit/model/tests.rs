@@ -56,9 +56,9 @@ fn ids(m: &AuditModel) -> Vec<i64> {
 #[test]
 fn the_filters_name_every_chosen_value_and_nothing_else() {
     let now = datetime!(2026-10-20 10:30 UTC);
-    let kyiv = UtcOffset::from_hms(3, 0, 0).unwrap();
+    let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(3, 0, 0).unwrap());
     assert_eq!(
-        Query::default().filters(now, kyiv),
+        Query::default().filters(now, &kyiv),
         Filters {
             limit: Some(READ),
             kinds: Section::Command
@@ -82,7 +82,7 @@ fn the_filters_name_every_chosen_value_and_nothing_else() {
         path: None,
         section: Section::Gateway,
     };
-    let f = q.filters(now, kyiv);
+    let f = q.filters(now, &kyiv);
     assert!(f.kinds.is_empty() && f.has_hits, "one kind asked");
     assert_eq!(f.session.as_deref(), Some("s-1"));
     assert_eq!(f.repo, Some(repo.0.to_string()));
@@ -97,10 +97,10 @@ fn the_filters_name_every_chosen_value_and_nothing_else() {
         "local midnight"
     );
     assert_eq!(
-        Since::Week.bound(now, UtcOffset::UTC).as_deref(),
+        Since::Week.bound(now, &LocalZone::utc()).as_deref(),
         Some("2026-10-13T10:30:00Z")
     );
-    assert_eq!(Since::All.bound(now, kyiv), None);
+    assert_eq!(Since::All.bound(now, &kyiv), None);
     let words: Vec<&str> = Outcome::ALL.iter().map(|o| o.label()).collect();
     assert_eq!(words, ["Any", "Allowed", "Denied", "Exited", "Error"]);
     let who: Vec<&str> = Actor::ALL.iter().map(|a| a.label()).collect();
@@ -546,9 +546,9 @@ fn lines_times_tones_and_the_meta_parts() {
         [(0, LINE_MAX - 1), (LINE_MAX - 1, long.len())],
         "cut before é"
     );
-    let kyiv = UtcOffset::from_hms(3, 0, 0).unwrap();
-    assert_eq!(when("2026-10-20T22:07:08.500Z", kyiv), "10-21 01:07:08");
-    assert_eq!(when("not a time", kyiv), "not a time");
+    let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(3, 0, 0).unwrap());
+    assert_eq!(when("2026-10-20T22:07:08.500Z", &kyiv), "10-21 01:07:08");
+    assert_eq!(when("not a time", &kyiv), "not a time");
     assert_eq!(outcome_tone("denied"), theme::REMOVED);
     assert_eq!(outcome_tone("error"), theme::REMOVED);
     assert_eq!(outcome_tone("exit:2"), theme::MODIFIED);
@@ -556,12 +556,12 @@ fn lines_times_tones_and_the_meta_parts() {
     assert_eq!(outcome_tone("allowed"), theme::TEXT_MUTED);
     let h = hit(1, "ls");
     assert_eq!(
-        meta_parts(&h, Some("acme"), UtcOffset::UTC),
+        meta_parts(&h, Some("acme"), &LocalZone::utc()),
         ["command", "agent", "acme", "0192f0a0", "10-20 06:07:08"]
     );
     let mut bare = hit(2, "x");
     bare.repo = Some("r-1".into());
-    assert_eq!(meta_parts(&bare, None, UtcOffset::UTC)[2], "r-1");
+    assert_eq!(meta_parts(&bare, None, &LocalZone::utc())[2], "r-1");
 }
 
 fn facts_with(sent: &str) -> Facts {
@@ -604,7 +604,7 @@ fn a_nav_row_lists_its_kinds_and_rules_read_their_list_instead() {
     let [Effect::Query { query, .. }] = fx.as_slice() else {
         panic!("{fx:?}")
     };
-    let f = query.filters(datetime!(2026-10-20 10:30 UTC), UtcOffset::UTC);
+    let f = query.filters(datetime!(2026-10-20 10:30 UTC), &LocalZone::utc());
     assert_eq!(f.kinds, ["request", "response"]);
     assert!(m.update(Msg::Section(Section::Gateway)).is_empty());
     let fx = m.update(Msg::Session("s-1".into()));
@@ -877,7 +877,7 @@ fn the_agent_actor_and_every_outcome_word_reach_the_archive_filters() {
             outcome,
             ..Query::default()
         };
-        let f = q.filters(now, UtcOffset::UTC);
+        let f = q.filters(now, &LocalZone::utc());
         (f.actor, f.outcome)
     };
     assert_eq!(
@@ -1044,4 +1044,42 @@ fn rows_and_picks_of_another_profile_s_sessions_are_hidden() {
     assert_eq!(ids(&m), [3, 1]);
     let picks: Vec<&str> = m.picks().iter().map(|p| p.id.as_str()).collect();
     assert_eq!(picks, ["work"]);
+}
+
+#[test]
+fn audit_times_and_bounds_carry_the_offset_of_their_own_instant() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    assert_eq!(
+        when("2026-07-15T12:00:00Z", &kyiv),
+        "07-15 15:00:00",
+        "summer event"
+    );
+    assert_eq!(
+        when("2026-01-15T12:00:00Z", &kyiv),
+        "01-15 14:00:00",
+        "winter event"
+    );
+    let today = |now| Since::Today.bound(now, &kyiv);
+    assert_eq!(
+        today(datetime!(2026-01-15 21:59 UTC)).as_deref(),
+        Some("2026-01-15T00:00:00+02:00")
+    );
+    assert_eq!(
+        today(datetime!(2026-01-15 22:01 UTC)).as_deref(),
+        Some("2026-01-16T00:00:00+02:00")
+    );
+    assert_eq!(
+        today(datetime!(2026-07-15 20:59 UTC)).as_deref(),
+        Some("2026-07-15T00:00:00+03:00")
+    );
+    assert_eq!(
+        today(datetime!(2026-07-15 21:01 UTC)).as_deref(),
+        Some("2026-07-16T00:00:00+03:00")
+    );
+    let week = Since::Week.bound(datetime!(2026-03-30 10:00 UTC), &kyiv);
+    assert_eq!(
+        week.as_deref(),
+        Some("2026-03-23T12:00:00+02:00"),
+        "seven days back is the same instant, shown in winter time"
+    );
 }

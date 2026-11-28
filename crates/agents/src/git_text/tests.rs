@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use super::*;
 use crate::harness::fake::FakeHarness;
@@ -47,7 +48,7 @@ impl Rig {
 
     fn at(&self, dir: &Path, argv: &[&str]) {
         self.git
-            .run(dir, argv, LOCAL)
+            .raw(dir, argv, Duration::from_secs(30))
             .unwrap_or_else(|e| panic!("{e}"));
     }
 
@@ -207,4 +208,25 @@ fn the_merge_request_text_is_asked_of_the_fork_from_the_branch_range() {
     assert_eq!(said, Ok(("Add b".into(), "## Summary\n- b".into())));
     let sent = h.sent.lock().unwrap().join("\n");
     assert!(sent.contains("Head branch: feat") && sent.contains("add b"));
+}
+
+#[test]
+fn a_patch_is_cut_to_a_window_before_masking_and_a_secret_on_the_cut_is_masked() {
+    let line = "+ unchanged context line of a long patch\n";
+    let pad = line.repeat(40_000 / line.len());
+    let secret = ["AKIA", "FAKEFAKEFAKE0123"].concat();
+    let patch = format!("{pad}+the key {secret}\n{}", line.repeat(20_000));
+    let at = patch.find(&secret).unwrap();
+    assert!(
+        at < 40_000 && at + secret.len() > 40_000,
+        "straddles the cut"
+    );
+    assert!(window(&patch, 40_000).len() <= 160_000);
+    assert!(window(&patch, 40_000).ends_with("patch"));
+    let out = masked_section(Rules::builtin(), &patch, 40_000);
+    assert!(!out.contains("FAKEFAKE"), "no part of the secret");
+    assert!(out.ends_with("\n\n[truncated]"));
+    assert!(units(&out) <= 40_000 + "\n\n[truncated]".len());
+    let short = masked_section(Rules::builtin(), &format!("+key {secret}\n"), 40_000);
+    assert_eq!(short, format!("+key {}\n", "*".repeat(32)));
 }

@@ -16,6 +16,8 @@ use iced_test::runtime::{Action, task};
 
 use super::*;
 
+mod strip;
+
 const WINDOW: Size = Size::new(1200.0, 700.0);
 const REDRAWS: usize = 3;
 
@@ -136,7 +138,17 @@ fn build<'a>(
     cache: Cache,
     ops: Vec<Box<dyn Operation>>,
 ) -> UserInterface<'a, Message, iced::Theme, iced::Renderer> {
-    let mut ui = UserInterface::build(app.view(), WINDOW, cache, r);
+    build_in(app, r, cache, ops, WINDOW)
+}
+
+fn build_in<'a>(
+    app: &'a App,
+    r: &mut iced::Renderer,
+    cache: Cache,
+    ops: Vec<Box<dyn Operation>>,
+    window: Size,
+) -> UserInterface<'a, Message, iced::Theme, iced::Renderer> {
+    let mut ui = UserInterface::build(app.view(), window, cache, r);
     for op in ops {
         let mut next = Some(op);
         while let Some(mut op) = next.take() {

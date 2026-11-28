@@ -291,11 +291,15 @@ fn next_wait_is_the_shortest_time_to_a_dirty_repository_being_due() {
 
 #[test]
 fn tip_key_keeps_only_the_workstream_branches() {
-    let out = "main 111\nada 222\nbob 333\nada-2 444\n";
+    let tips = ["main 111", "ada 222", "bob 333", "ada-2 444"].map(|l| {
+        l.split_once(' ')
+            .map(|(n, o)| (n.to_owned(), o.to_owned()))
+            .unwrap()
+    });
     let branches = vec!["ada".to_owned(), "bob".to_owned()];
-    assert_eq!(tip_key(out, &branches), "ada 222\nbob 333");
-    assert_eq!(tip_key(out, &[]), "");
-    assert_eq!(tip_key("", &branches), "");
+    assert_eq!(tip_key(&tips, &branches), "ada 222\nbob 333");
+    assert_eq!(tip_key(&tips, &[]), "");
+    assert_eq!(tip_key(&[], &branches), "");
 }
 
 #[test]
@@ -324,7 +328,7 @@ fn a_repository_without_a_remote_refreshes_quietly() {
         .with_env("GIT_CONFIG_NOSYSTEM", "1")
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let dir = tempfile::tempdir().unwrap();
-    git.run(dir.path(), &["init", "-q"], Duration::from_secs(10))
+    git.raw(dir.path(), &["init", "-q"], Duration::from_secs(10))
         .unwrap();
     let s = seed();
     let repo = Repo {
@@ -392,9 +396,9 @@ fn the_refresh_reads_the_mode_and_stores_a_flip_to_merge_requests() {
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let work = tempfile::tempdir().unwrap();
     let wait = Duration::from_secs(10);
-    git.run(work.path(), &["init", "-q", "-b", "main"], wait)
+    git.raw(work.path(), &["init", "-q", "-b", "main"], wait)
         .unwrap();
-    git.run(
+    git.raw(
         work.path(),
         &[
             "remote",

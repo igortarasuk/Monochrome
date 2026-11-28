@@ -35,7 +35,7 @@ fn test_git() -> Git {
 }
 
 fn g(rig_git: &Git, dir: &Path, argv: &[&str]) {
-    rig_git.run(dir, argv, WAIT).unwrap();
+    rig_git.raw(dir, argv, WAIT).unwrap();
 }
 
 fn db(dir: &Path) -> PathBuf {

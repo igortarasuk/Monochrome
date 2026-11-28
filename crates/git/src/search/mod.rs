@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn binary_large_missing_and_escaping_paths_are_skipped() {
-        let big = vec![b'x'; (MAX_FILE_BYTES + 1) as usize];
+        let big = vec![b'x'; usize::try_from(MAX_FILE_BYTES + 1).unwrap()];
         let (dir, mut rels) = tree(&[
             ("bin", b"x\0x"),
             ("big", &big),

@@ -17,13 +17,13 @@ use tokio::sync::watch;
 use super::grid::{Cells, Exit, GridSnap, snapshot};
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ShellSpec {
-    pub(crate) program: PathBuf,
-    pub(crate) args: Vec<String>,
-    pub(crate) cwd: PathBuf,
-    pub(crate) env: Vec<(String, String)>,
-    pub(crate) cells: Cells,
-    pub(crate) cell: (f32, f32),
+pub(super) struct ShellSpec {
+    pub(super) program: PathBuf,
+    pub(super) args: Vec<String>,
+    pub(super) cwd: PathBuf,
+    pub(super) env: Vec<(String, String)>,
+    pub(super) cells: Cells,
+    pub(super) cell: (f32, f32),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,32 +74,32 @@ pub(crate) struct TermHandle {
 }
 
 impl TermHandle {
-    pub(crate) fn input(&self, bytes: Vec<u8>) {
+    pub(super) fn input(&self, bytes: Vec<u8>) {
         let _ = self.tx.send(Note::Input(bytes));
     }
 
-    pub(crate) fn scroll(&self, lines: i32) {
+    pub(super) fn scroll(&self, lines: i32) {
         let _ = self.tx.send(Note::Scroll(lines));
     }
 
-    pub(crate) fn scroll_to(&self, offset: usize) {
+    pub(super) fn scroll_to(&self, offset: usize) {
         let _ = self.tx.send(Note::ScrollTo(offset));
     }
 
-    pub(crate) fn resize(&self, cells: Cells) {
+    pub(super) fn resize(&self, cells: Cells) {
         let _ = self.tx.send(Note::Resize(cells));
     }
 
-    pub(crate) fn kill(&self) {
+    pub(super) fn kill(&self) {
         let _ = self.tx.send(Note::Shutdown);
     }
 
-    pub(crate) fn ended(&self) -> Arc<Ended> {
+    pub(super) fn ended(&self) -> Arc<Ended> {
         self.ended.clone()
     }
 
     #[cfg(test)]
-    pub(crate) fn pid(&self) -> Option<u32> {
+    pub(super) fn pid(&self) -> Option<u32> {
         self.pid
     }
 
@@ -162,8 +162,8 @@ fn window_size(cells: Cells, cell: (f32, f32)) -> WindowSize {
 
 #[derive(Debug)]
 pub(crate) struct Started {
-    pub(crate) handle: TermHandle,
-    pub(crate) frames: watch::Receiver<Arc<GridSnap>>,
+    pub(super) handle: TermHandle,
+    pub(super) frames: watch::Receiver<Arc<GridSnap>>,
 }
 
 fn refuse(spec: &ShellSpec) -> Option<String> {
@@ -179,7 +179,7 @@ fn refuse(spec: &ShellSpec) -> Option<String> {
     None
 }
 
-pub(crate) fn start(spec: &ShellSpec, id: u64) -> Result<Started, String> {
+pub(super) fn start(spec: &ShellSpec, id: u64) -> Result<Started, String> {
     if let Some(why) = refuse(spec) {
         return Err(why);
     }
@@ -350,7 +350,7 @@ impl End {
     }
 }
 
-pub(crate) fn frames(
+pub(super) fn frames(
     rx: watch::Receiver<Arc<GridSnap>>,
 ) -> impl Stream<Item = Arc<GridSnap>> + Send + 'static {
     stream::unfold(rx, |mut rx| async move {

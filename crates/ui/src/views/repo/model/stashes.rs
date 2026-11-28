@@ -7,7 +7,7 @@ use super::panels::OpEnd;
 use super::words::{age, head_words};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StashRow {
+pub(crate) struct StashRow {
     pub index: u32,
     pub oid: String,
     pub message: String,
@@ -15,11 +15,11 @@ pub struct StashRow {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StashDoc {
+pub(crate) struct StashDoc {
     pub rows: Vec<StashRow>,
 }
 
-pub fn stash_row(s: &Stash, now_unix: i64) -> StashRow {
+pub(crate) fn stash_row(s: &Stash, now_unix: i64) -> StashRow {
     StashRow {
         index: s.index,
         oid: s.oid.clone(),
@@ -29,7 +29,7 @@ pub fn stash_row(s: &Stash, now_unix: i64) -> StashRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Stat {
+pub(crate) enum Stat {
     Loading,
     Ready(String),
     Failed(String),
@@ -38,7 +38,7 @@ pub enum Stat {
 pub(super) const STAT_LINES: usize = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StashLine {
+pub(crate) enum StashLine {
     Row(usize),
     Note { text: String, error: bool },
 }
@@ -80,7 +80,7 @@ pub(super) fn stash_lines(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StashVerb {
+pub(crate) enum StashVerb {
     Push,
     Apply,
     Pop,
@@ -88,7 +88,7 @@ pub enum StashVerb {
 }
 
 impl StashVerb {
-    pub fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             StashVerb::Push => "stash",
             StashVerb::Apply => "apply",
@@ -99,7 +99,7 @@ impl StashVerb {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StashJob {
+pub(crate) enum StashJob {
     Push { message: String, untracked: bool },
     Apply { index: u32, oid: String },
     Pop { index: u32, oid: String },
@@ -107,7 +107,7 @@ pub enum StashJob {
 }
 
 impl StashJob {
-    pub fn verb(&self) -> StashVerb {
+    pub(crate) fn verb(&self) -> StashVerb {
         match self {
             StashJob::Push { .. } => StashVerb::Push,
             StashJob::Apply { .. } => StashVerb::Apply,
@@ -118,7 +118,7 @@ impl StashJob {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StashEnd {
+pub(crate) enum StashEnd {
     Nothing,
     Ended(OpEnd, Option<u64>),
 }
@@ -135,7 +135,7 @@ pub(super) fn stash_refusal(snapshot: &Snapshot, allowed: &[Op]) -> Option<Strin
     }
 }
 
-pub fn push_refusal(snapshot: &Snapshot, allowed: &[Op], untracked: bool) -> Option<String> {
+pub(crate) fn push_refusal(snapshot: &Snapshot, allowed: &[Op], untracked: bool) -> Option<String> {
     if let Some(why) = stash_refusal(snapshot, allowed) {
         return Some(why);
     }

@@ -166,13 +166,13 @@ impl RepoView {
             }
         };
         let pos = iced::widget::tooltip::Position::Bottom;
-        row![kit::button::with_tip(l, face, tip, pos)].into()
+        row![kit::tip::with_tip(l, face, tip, pos)].into()
     }
 
     pub(super) fn review_effect(&mut self, fx: ReviewFx) -> Task<Msg> {
         use model::Msg as M;
         match fx {
-            ReviewFx::Watch { session, path } => self.with_session(
+            ReviewFx::Watch { session, path } => self.jobs().with_session(
                 move |s| jobs::watch(s, &path).map(Arc::new),
                 move |r| Msg::Watched(session, r.unwrap_or_else(died)),
             ),
@@ -198,7 +198,7 @@ impl RepoView {
                 written,
             } => {
                 let pair = (main.generation, worktree.generation);
-                self.with_session(
+                self.jobs().with_session(
                     move |s| {
                         let snaps = (&*main, &*worktree);
                         jobs::review(s, session, &path, snaps, draft).map(Arc::new)
@@ -226,7 +226,7 @@ impl RepoView {
                 let Some(w) = self.watched.get(&session).cloned() else {
                     return Task::none();
                 };
-                self.with_session(
+                self.jobs().with_session(
                     move |s| jobs::review_hunk(s, &w, (&worktree, &policy), &doc, (file, hunk)),
                     move |r| {
                         let out = r.unwrap_or_else(died);
@@ -242,7 +242,7 @@ impl RepoView {
                 tip,
             } => {
                 let gate = self.wiring.gate.clone();
-                self.with_session(
+                self.jobs().with_session(
                     move |s| {
                         let at = (&*main, &policy);
                         jobs::run_sync(s, gate.as_deref(), session, at, (&plan, &tip))

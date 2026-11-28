@@ -1,9 +1,9 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use mono_sync::cli::{self as device, Flags};
 use time::{Duration, OffsetDateTime};
 
-use crate::proto::Target;
 use crate::server::{self, Config, State};
 
 pub const INVITE_HOURS: i64 = 24;
@@ -38,46 +38,7 @@ pub enum Command {
         add: Vec<String>,
         remove: Vec<String>,
     },
-    Join {
-        dir: PathBuf,
-        server: String,
-        name: String,
-        ca: PathBuf,
-        code: String,
-        actor: String,
-        profile: Option<String>,
-        label: String,
-    },
-    Client {
-        dir: PathBuf,
-        db: Option<PathBuf>,
-        tick: u64,
-    },
-    Stop {
-        dir: PathBuf,
-    },
-    Status {
-        dir: PathBuf,
-    },
-    TenantInvite {
-        dir: PathBuf,
-        tenant: String,
-        user: String,
-        hours: u64,
-    },
-    Members {
-        dir: PathBuf,
-        tenant: String,
-    },
-    TenantJoin {
-        dir: PathBuf,
-        code: String,
-    },
-    TenantRevoke {
-        dir: PathBuf,
-        tenant: String,
-        target: Target,
-    },
+    Device(device::Command),
 }
 
 const USAGE: &str = "usage: mono-sync serve --data DIR --listen ADDR --host NAME...
@@ -96,45 +57,12 @@ const USAGE: &str = "usage: mono-sync serve --data DIR --listen ADDR --host NAME
        mono-sync tenant-join --dir DIR --code CODE
        mono-sync tenant-revoke --dir DIR --tenant TENANT (--user USER | --device DEVICE)";
 
-struct Flags(Vec<(String, String)>);
-
-impl Flags {
-    fn parse(args: &[String]) -> Result<Self, String> {
-        let mut out = Vec::new();
-        let mut it = args.iter();
-        while let Some(flag) = it.next() {
-            let name = flag
-                .strip_prefix("--")
-                .ok_or_else(|| format!("unexpected {flag}\n{USAGE}"))?;
-            let value = it
-                .next()
-                .ok_or_else(|| format!("--{name} needs a value\n{USAGE}"))?;
-            out.push((name.to_owned(), value.clone()));
-        }
-        Ok(Self(out))
-    }
-
-    fn all(&self, name: &str) -> Vec<String> {
-        self.0
-            .iter()
-            .filter(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .collect()
-    }
-
-    fn one(&self, name: &str) -> Option<String> {
-        self.all(name).pop()
-    }
-
-    fn need(&self, name: &str) -> Result<String, String> {
-        self.one(name)
-            .ok_or_else(|| format!("--{name} is required\n{USAGE}"))
-    }
-}
-
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let (verb, rest) = args.split_first().ok_or_else(|| USAGE.to_owned())?;
-    let f = Flags::parse(rest)?;
+    let f = Flags::parse(rest, USAGE)?;
+    if let Some(cmd) = device::parse(verb, &f) {
+        return cmd.map(Command::Device);
+    }
     let data = || f.need("data").map(PathBuf::from);
     Ok(match verb.as_str() {
         "serve" => {
@@ -182,64 +110,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             add: f.all("add"),
             remove: f.all("remove"),
         },
-        "join" => Command::Join {
-            dir: f.need("dir")?.into(),
-            server: f.need("server")?,
-            name: f.need("name")?,
-            ca: f.need("ca")?.into(),
-            code: f.need("code")?,
-            actor: f.need("actor")?,
-            profile: f.one("profile"),
-            label: f.need("label")?,
-        },
-        "client" => Command::Client {
-            dir: f.need("dir")?.into(),
-            db: f.one("db").map(PathBuf::from),
-            tick: f
-                .one("tick")
-                .map(|t| {
-                    t.parse::<u64>()
-                        .map_err(|_| "--tick is a number of seconds".to_owned())
-                })
-                .transpose()?
-                .unwrap_or(5),
-        },
-        "client-stop" => Command::Stop {
-            dir: f.need("dir")?.into(),
-        },
-        "status" => Command::Status {
-            dir: f.need("dir")?.into(),
-        },
-        "tenant-invite" => Command::TenantInvite {
-            dir: f.need("dir")?.into(),
-            tenant: f.need("tenant")?,
-            user: f.need("user")?,
-            hours: f
-                .one("hours")
-                .map(|h| {
-                    h.parse::<u64>()
-                        .map_err(|_| "--hours is a number".to_owned())
-                })
-                .transpose()?
-                .unwrap_or(0),
-        },
-        "members" => Command::Members {
-            dir: f.need("dir")?.into(),
-            tenant: f.need("tenant")?,
-        },
-        "tenant-join" => Command::TenantJoin {
-            dir: f.need("dir")?.into(),
-            code: f.need("code")?,
-        },
-        "tenant-revoke" => Command::TenantRevoke {
-            dir: f.need("dir")?.into(),
-            tenant: f.need("tenant")?,
-            target: match (f.one("user"), f.one("device")) {
-                (Some(u), None) => Target::User(u),
-                (None, Some(d)) => Target::Device(d),
-                _ => return Err(format!("give one of --user or --device\n{USAGE}")),
-            },
-        },
         other => return Err(format!("unknown command {other}\n{USAGE}")),
     })
 }
@@ -255,24 +125,7 @@ pub fn new_code() -> String {
 pub fn admin(cmd: &Command, now: OffsetDateTime) -> anyhow::Result<String> {
     let open = |d: &PathBuf| State::open(d, now);
     Ok(match cmd {
-        Command::Serve(_)
-        | Command::Join { .. }
-        | Command::Client { .. }
-        | Command::TenantInvite { .. }
-        | Command::Members { .. }
-        | Command::TenantJoin { .. }
-        | Command::TenantRevoke { .. } => anyhow::bail!("not an admin command"),
-        Command::Stop { dir } => {
-            if crate::daemon::stop(dir)? {
-                "stop asked".to_owned()
-            } else {
-                "no sync client runs there".to_owned()
-            }
-        }
-        Command::Status { dir } => {
-            let st = crate::queue::Queue::open(dir)?.status()?;
-            serde_json::to_string_pretty(&st)?
-        }
+        Command::Serve(_) | Command::Device(_) => anyhow::bail!("not an admin command"),
         Command::Invite {
             data,
             user,
@@ -339,68 +192,6 @@ pub fn admin(cmd: &Command, now: OffsetDateTime) -> anyhow::Result<String> {
             }
         }
     })
-}
-
-pub async fn join(cmd: &Command) -> anyhow::Result<String> {
-    let Command::Join {
-        dir,
-        server,
-        name,
-        ca,
-        code,
-        actor,
-        profile,
-        label,
-    } = cmd
-    else {
-        anyhow::bail!("not a join command")
-    };
-    let ep = crate::client::Endpoint {
-        addr: server.clone(),
-        name: name.clone(),
-        ca_pem: std::fs::read_to_string(ca)?,
-    };
-    let id = crate::client::enroll(&ep, code, (actor, label)).await?;
-    crate::daemon::save(dir, &ep, &id, profile.as_deref())?;
-    Ok(format!("joined as device {} of {}", id.device, id.user))
-}
-
-pub async fn tenant(cmd: &Command) -> anyhow::Result<String> {
-    let text = match cmd {
-        Command::TenantInvite {
-            dir,
-            tenant,
-            user,
-            hours,
-        } => {
-            let got = crate::tenant::invite(dir, tenant, user, *hours).await?;
-            format!(
-                "{}\ncode for {} to join {}, valid until {}",
-                got.code, got.user, got.tenant, got.expires_at
-            )
-        }
-        Command::Members { dir, tenant } => {
-            serde_json::to_string_pretty(&crate::tenant::members(dir, tenant).await?)?
-        }
-        Command::TenantJoin { dir, code } => {
-            let got = crate::tenant::join(dir, code).await?;
-            format!("joined {}", got.tenant)
-        }
-        Command::TenantRevoke {
-            dir,
-            tenant,
-            target,
-        } => {
-            let got = crate::tenant::revoke(dir, tenant, target.clone()).await?;
-            if got.changed {
-                format!("revoked in {}", got.tenant)
-            } else {
-                format!("nothing to revoke in {}", got.tenant)
-            }
-        }
-        _ => anyhow::bail!("not a tenant command"),
-    };
-    Ok(text)
 }
 
 pub async fn serve(cfg: Config) -> anyhow::Result<()> {

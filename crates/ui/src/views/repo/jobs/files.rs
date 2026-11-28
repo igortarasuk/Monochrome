@@ -2,8 +2,8 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
+use mono_git::read::ReadError;
 use mono_git::run::Git;
 
 use super::super::file::inside;
@@ -13,12 +13,12 @@ use super::super::model::explorer_ops::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrashPlace {
+pub(crate) struct TrashPlace {
     pub dir: Option<PathBuf>,
     pub date: String,
 }
 
-pub fn trash_place(
+pub(crate) fn trash_place(
     xdg_data_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
     now: time::OffsetDateTime,
@@ -91,7 +91,12 @@ fn free_copy(root: &Path, dir: &str, rel: &str, is_dir: bool) -> Result<String, 
     Err(FsError::Exists(join(dir, &copy_name(name, 1, is_dir))))
 }
 
-pub fn run(root: &Path, git: &Git, op: &FsOp, trash: &TrashPlace) -> Result<FsDone, FsError> {
+pub(crate) fn run(
+    root: &Path,
+    git: &Git,
+    op: &FsOp,
+    trash: &TrashPlace,
+) -> Result<FsDone, FsError> {
     match op {
         FsOp::NewFile { dir, name } | FsOp::NewFolder { dir, name } => {
             let file = matches!(op, FsOp::NewFile { .. });
@@ -174,17 +179,14 @@ pub fn run(root: &Path, git: &Git, op: &FsOp, trash: &TrashPlace) -> Result<FsDo
 }
 
 fn exclude_file(git: &Git, root: &Path) -> Result<PathBuf, FsError> {
-    let argv = ["rev-parse", "--git-path", "info/exclude"];
-    let out = git
-        .run(root, &argv, Duration::from_secs(10))
-        .map_err(|e| FsError::NoIgnoreFile(e.to_string()))?;
-    let text = String::from_utf8(out.stdout)
-        .map_err(|_| FsError::NoIgnoreFile("its path is not UTF-8".into()))?;
-    let path = text.trim_end_matches(['\n', '\r']);
-    if path.is_empty() {
-        return Err(FsError::NoIgnoreFile("git named no path".into()));
-    }
-    Ok(root.join(path))
+    use mono_git::parse::ParseError;
+    mono_git::read::info_exclude(git, root).map_err(|e| {
+        FsError::NoIgnoreFile(match e {
+            ReadError::Parse(ParseError::Invalid { .. }) => "its path is not UTF-8".into(),
+            ReadError::Parse(ParseError::Truncated { .. }) => "git named no path".into(),
+            other => other.to_string(),
+        })
+    })
 }
 
 fn append_line(target: &Path, line: &str) -> Result<(), FsError> {
@@ -211,35 +213,49 @@ fn paste(root: &Path, paths: &[String], into: &str, mode: ClipMode) -> Result<Fs
         return Err(FsError::Missing(into.to_owned()));
     }
     let mut last = None;
-    for path in paths {
-        let src = abs(root, path)?;
-        let meta = src.symlink_metadata().map_err(|e| io(path, &e))?;
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if meta.is_dir() && within(into, path) {
-            return Err(FsError::IntoItself(path.clone()));
-        }
-        let mut to = join(into, name);
-        match mode {
-            ClipMode::Cut if to == *path => {}
-            ClipMode::Cut => {
-                if exists(&abs(root, &to)?) {
-                    return Err(FsError::Exists(to));
-                }
-                fs::rename(&src, abs(root, &to)?).map_err(|e| io(path, &e))?;
+    for (n, path) in paths.iter().enumerate() {
+        match paste_one(root, path, into, mode) {
+            Ok(to) => last = Some(to),
+            // Paths already moved stay moved; say how many so the editor can follow.
+            Err(e) if mode == ClipMode::Cut && n > 0 => {
+                return Err(FsError::Partway {
+                    moved: n,
+                    cause: Box::new(e),
+                });
             }
-            ClipMode::Copy => {
-                if exists(&abs(root, &to)?) {
-                    to = free_copy(root, into, path, meta.is_dir())?;
-                }
-                copy_tree(&src, &abs(root, &to)?).map_err(|e| io(&to, &e))?;
-            }
+            Err(e) => return Err(e),
         }
-        last = Some(to);
     }
     Ok(FsDone {
         made: last,
         open: false,
     })
+}
+
+fn paste_one(root: &Path, path: &str, into: &str, mode: ClipMode) -> Result<String, FsError> {
+    let src = abs(root, path)?;
+    let meta = src.symlink_metadata().map_err(|e| io(path, &e))?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if meta.is_dir() && within(into, path) {
+        return Err(FsError::IntoItself(path.to_owned()));
+    }
+    let mut to = join(into, name);
+    match mode {
+        ClipMode::Cut if to == *path => {}
+        ClipMode::Cut => {
+            if exists(&abs(root, &to)?) {
+                return Err(FsError::Exists(to));
+            }
+            fs::rename(&src, abs(root, &to)?).map_err(|e| io(path, &e))?;
+        }
+        ClipMode::Copy => {
+            if exists(&abs(root, &to)?) {
+                to = free_copy(root, into, path, meta.is_dir())?;
+            }
+            copy_tree(&src, &abs(root, &to)?).map_err(|e| io(&to, &e))?;
+        }
+    }
+    Ok(to)
 }
 
 fn to_trash(root: &Path, rel: &str, place: &TrashPlace) -> Result<FsDone, FsError> {
@@ -302,6 +318,8 @@ fn to_trash(root: &Path, rel: &str, place: &TrashPlace) -> Result<FsDone, FsErro
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn tree() -> tempfile::TempDir {
@@ -448,6 +466,30 @@ mod tests {
             fs::read_link(root.join("src/link copy")).unwrap(),
             Path::new("a.rs")
         );
+    }
+
+    #[test]
+    fn a_cut_that_fails_after_moving_some_paths_says_how_many_moved() {
+        let d = tree();
+        let root = d.path();
+        let cut = |paths: &[&str]| FsOp::Paste {
+            paths: paths.iter().map(|p| s(p)).collect(),
+            into: s("src"),
+            mode: ClipMode::Cut,
+        };
+        // top.txt moves into src, then src/a.rs exists there already.
+        fs::write(root.join("src/dup.txt"), "x").unwrap();
+        fs::write(root.join("dup.txt"), "y").unwrap();
+        let r = run(root, &git(), &cut(&["top.txt", "dup.txt"]), &nowhere());
+        assert_eq!(
+            r,
+            Err(FsError::Partway {
+                moved: 1,
+                cause: Box::new(FsError::Exists(s("src/dup.txt"))),
+            })
+        );
+        assert!(root.join("src/top.txt").exists() && !root.join("top.txt").exists());
+        assert_eq!(r.unwrap_err().to_string(), "src/dup.txt already exists");
     }
 
     #[test]
@@ -629,12 +671,12 @@ mod tests {
         let wt = d.path().join("wt");
         let wt_arg = wt.display().to_string();
         let argv = ["worktree", "add", "-q", wt_arg.as_str(), "feat"];
-        git.run(&repo, &argv, Duration::from_secs(30)).unwrap();
+        git.raw(&repo, &argv, Duration::from_secs(30)).unwrap();
         assert!(wt.join(".git").is_file());
         run(&wt, &git, &ex("other.txt"), &nowhere()).unwrap();
         assert!(text(&exclude).ends_with("/new.txt\n/other.txt\n"));
         let seen = git
-            .run(&wt, &["check-ignore", "other.txt"], Duration::from_secs(10))
+            .raw(&wt, &["check-ignore", "other.txt"], Duration::from_secs(10))
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&seen.stdout).trim(), "other.txt");
     }

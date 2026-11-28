@@ -232,7 +232,7 @@ mod tests {
         std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).unwrap();
         let r = replace(dir.path(), &rels, &q("foo"), "bar").unwrap();
         std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o700)).unwrap();
-        if is_root() {
+        if owned_by_root(dir.path()) {
             return;
         }
         assert_eq!(r.files, [PathBuf::from("a/f")]);
@@ -301,8 +301,9 @@ mod tests {
         assert_eq!(read(&dir, "a"), b"ba.X\n");
     }
 
-    fn is_root() -> bool {
-        unsafe { libc::geteuid() == 0 }
+    fn owned_by_root(own_dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(own_dir).is_ok_and(|m| m.uid() == 0)
     }
 
     #[test]

@@ -3,7 +3,7 @@ use mono_git::ops::{self, OpOutcome};
 use super::super::model::{ErrorCard, OpEnd, StashDoc, StashEnd, StashJob, StashVerb, stash_row};
 use super::{Session, now_unix, refreshed_at};
 
-pub fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
+pub(crate) fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
     let list = ops::stash_list(&s.git, &s.root)
         .map_err(|e| ErrorCard::op("Cannot read the stashes", &e))?;
     let now = now_unix();
@@ -12,7 +12,7 @@ pub fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
     })
 }
 
-pub fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
+pub(crate) fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
     let title = "Cannot read the stash";
     let list = ops::stash_list(&s.git, &s.root).map_err(|e| ErrorCard::op(title, &e))?;
     let Some(found) = list.iter().find(|x| x.oid == oid) else {
@@ -21,7 +21,7 @@ pub fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
     ops::stash_show_stat(&s.git, &s.root, found.index).map_err(|e| ErrorCard::op(title, &e))
 }
 
-pub fn run(s: &Session, job: &StashJob) -> StashEnd {
+pub(crate) fn run(s: &Session, job: &StashJob) -> StashEnd {
     let what = match job.verb() {
         StashVerb::Push => "changes",
         other => other.word(),
@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(a(), "one\n2\nthree\nfour\n");
         assert_eq!(stashes(&s).unwrap().rows.len(), 2, "apply keeps it");
         let git = isolated_git(&dir.path().join("home"));
-        git.run(&repo, &["checkout", "--", "a.txt"], Duration::from_secs(10))
+        git.raw(&repo, &["checkout", "--", "a.txt"], Duration::from_secs(10))
             .unwrap();
         assert!(done(&run(
             &s,
@@ -235,7 +235,7 @@ mod tests {
         let repo = dir.path().join("repo");
         put(repo.join("a.txt"), "one\ntheirs\nthree\n");
         let git = isolated_git(&dir.path().join("home"));
-        let g = |argv: &[&str]| git.run(&repo, argv, Duration::from_secs(10)).unwrap();
+        let g = |argv: &[&str]| git.raw(&repo, argv, Duration::from_secs(10)).unwrap();
         g(&["commit", "-q", "-am", "other"]);
         let row = stashes(&s).unwrap().rows.remove(0);
         let pop = StashJob::Pop {

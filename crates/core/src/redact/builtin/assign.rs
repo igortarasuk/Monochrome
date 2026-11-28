@@ -1,47 +1,5 @@
-use super::{Surface, entropy, mixed};
-
-const SECRET_NAMES: [&str; 20] = [
-    "pass",
-    "passwd",
-    "password",
-    "pwd",
-    "passphrase",
-    "secret",
-    "token",
-    "api_key",
-    "apikey",
-    "access_key",
-    "private_key",
-    "client_secret",
-    "auth",
-    "credential",
-    "credentials",
-    "cert",
-    "pem",
-    "dsn",
-    "connection_string",
-    "connstr",
-];
-
-const ABOUT: [&str; 32] = [
-    "path", "file", "filename", "dir", "url", "uri", "endpoint", "host", "port", "type", "mode",
-    "id", "name", "ttl", "timeout", "expiry", "expires", "length", "len", "size", "count",
-    "enabled", "required", "header", "env", "format", "kind", "version", "user", "username",
-    "method", "scope",
-];
-
-const ENDINGS: [&str; 10] = [
-    "password",
-    "passwd",
-    "secret",
-    "token",
-    "api_key",
-    "apikey",
-    "api-key",
-    "authorization",
-    "private_key",
-    "bearer",
-];
+use super::named::{Tier, holds_words, key_material, parts, rank};
+use super::{Surface, entropy, mixed, mnemonic};
 
 const PLAIN: [&str; 12] = [
     "true",
@@ -84,53 +42,10 @@ const VALUE_MAX: usize = 4096;
 pub(crate) const ENTROPY_MIN: usize = 16;
 pub(crate) const ENTROPY_BITS: f64 = 3.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tier {
-    Name,
-    Ending,
-    Other,
-}
-
-fn parts(key: &str) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut prev_lower = false;
-    for c in key.chars() {
-        if matches!(c, '_' | '-' | '.') {
-            out.push(String::new());
-            prev_lower = false;
-            continue;
-        }
-        if c.is_ascii_uppercase() && prev_lower {
-            out.push(String::new());
-        }
-        prev_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
-        if let Some(last) = out.last_mut() {
-            last.push(c.to_ascii_lowercase());
-        }
-    }
-    out.retain(|p| !p.is_empty());
-    out
-}
-
+/// How a key ranks on the archive surface.
+#[cfg(test)]
 pub(crate) fn tier(key: &str) -> Tier {
-    if matches!(key, "PWD" | "OLDPWD") {
-        return Tier::Other;
-    }
-    let ps = parts(key);
-    let joined = format!("_{}_", ps.join("_"));
-    let named = SECRET_NAMES
-        .iter()
-        .any(|n| joined.contains(&format!("_{n}_")));
-    let about = ps.last().is_some_and(|l| ABOUT.contains(&l.as_str()));
-    if named && !about {
-        return Tier::Name;
-    }
-    let lower = key.to_ascii_lowercase();
-    if ENDINGS.iter().any(|e| lower.ends_with(e)) {
-        Tier::Ending
-    } else {
-        Tier::Other
-    }
+    rank(key, Surface::Archive, false)
 }
 
 pub(crate) fn random(w: &str) -> bool {
@@ -189,6 +104,13 @@ fn named_code(value: &str, key: &str) -> bool {
         || dotted
         || parts(key).last().is_some_and(|l| *l == lower)
         || key.eq_ignore_ascii_case(value)
+}
+
+/// An account or contract address: public by construction, so `token: 0x…` names a token.
+fn address(value: &str) -> bool {
+    value
+        .strip_prefix("0x")
+        .is_some_and(|hex| hex.len() == 40 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 
 fn plain(value: &str) -> bool {
@@ -364,9 +286,41 @@ fn after_scheme(text: &str, from: usize) -> Option<(usize, usize)> {
     Some((s, e))
 }
 
+/// The precise surface reads a secret name's value as the archive does, so a `name: value` in the
+/// middle of a line counts, and keeps out only what is certainly code or a plain word.
+fn precise_code(value: &str, key: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let b = value.as_bytes();
+    let opens = |o: u8| {
+        b.windows(2)
+            .any(|w| (w[0].is_ascii_alphanumeric() || w[0] == b'_') && w[1] == o)
+    };
+    let dotted = value.contains('.')
+        && value.split('.').all(|p| {
+            p.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+    value.starts_with(['&', '{', '['])
+        || (opens(b'(') && value.ends_with(')'))
+        || (opens(b'<') && value.ends_with('>'))
+        || value.contains("::")
+        || value.contains("->")
+        || TYPES.contains(&lower.as_str())
+        || dotted
+        || parts(key).last().is_some_and(|l| *l == lower)
+        || key.eq_ignore_ascii_case(value)
+}
+
+fn plain_word(value: &str) -> bool {
+    let mut c = value.chars();
+    c.next().is_some_and(char::is_alphabetic) && c.all(char::is_lowercase)
+}
+
 pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
-    let wire = surface == Surface::Wire;
+    let precise = surface == Surface::Precise;
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -378,14 +332,23 @@ pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
             i = op_end;
             continue;
         };
+        let rank = rank(&key.name, surface, false);
+        if holds_words(&key.name, rank, surface)
+            && let Some((s, e)) = mnemonic::after(text, op_end)
+        {
+            out.push((s, e));
+            i = e;
+            continue;
+        }
+        let read_as_archive = surface == Surface::Archive || (precise && rank == Tier::Name);
+        let wire = !read_as_archive;
         let line = at_line_start(text, key.start);
         let after = b.get(op_end).copied();
         let yaml = op == b':' && !key.quoted;
-        if wire
-            && yaml
+        let mid_line = yaml
             && (!(line || key.in_quote)
-                || after.is_some_and(|c| !matches!(c, b' ' | b'\t' | b'\n')))
-        {
+                || after.is_some_and(|c| !matches!(c, b' ' | b'\t' | b'\n')));
+        if wire && mid_line {
             i = op_end;
             continue;
         }
@@ -406,7 +369,6 @@ pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
             };
             (s, e) = token;
         }
-        let rank = tier(&key.name);
         let short = (s, e);
         if rank == Tier::Name && !quoted && !query && !tight {
             e = word_end(text, s).max(e);
@@ -419,16 +381,21 @@ pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
             } else {
                 named_code(value, &key.name)
             };
+        let precise_name = precise && rank == Tier::Name && !quoted;
+        let precise_skip =
+            precise_name && (precise_code(value, &key.name) || (mid_line && plain_word(value)));
         let secret = !plain(value)
+            && (!precise || !address(value))
             && match rank {
-                Tier::Name => !codeish,
+                Tier::Name => !codeish && !precise_skip,
                 Tier::Ending => {
                     !wire
                         || (!codeish
                             && (quoted
                                 || (value.len() >= 6 && value.bytes().any(|c| c.is_ascii_digit()))))
                 }
-                Tier::Other => !codeish && random(value),
+                Tier::Key => key_material(value, quoted) || (!precise && !codeish && random(value)),
+                Tier::Other => !precise && !codeish && random(value),
             };
         if secret {
             out.push((s, e));

@@ -82,6 +82,7 @@ fn spec(h: &FakeHarness, repo: Arc<jobs::Session>, dir: Option<PathBuf>) -> Agen
         checkout: Checkout::Current,
         from_default: false,
         gate: None,
+        ties: crate::testing::idle_ties(),
         main_busy: None,
         live: Vec::new(),
         resume: None,
@@ -109,19 +110,17 @@ fn a_vanished_continue_place_is_named_and_a_present_one_passes() {
 fn a_continue_refuses_a_gone_worktree_as_read_only_and_a_gone_root_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(continue_place(root, root), Ok(root.to_owned()));
+    assert_eq!(continue_place(root, root).unwrap(), root.to_owned());
     let wt = root.join(".monochrome-worktrees/0a0b0c0d");
-    assert_eq!(
-        continue_place(&wt, root),
-        Err("Worktree deleted. Session is read-only.".to_owned()),
-        "never the root"
-    );
+    let gone = continue_place(&wt, root).unwrap_err();
+    assert_eq!(gone.cause, Cause::WorktreeDeleted, "never the root");
+    assert_eq!(&*gone, "Worktree deleted. Session is read-only.");
     let lost = root.join("lost");
     let why = continue_place(&lost, &lost).unwrap_err();
     assert!(why.contains("not a directory"), "{why}");
     let why = continue_place(&wt, &lost).unwrap_err();
     assert!(
-        why.contains("not a directory") || why == WORKTREE_DELETED,
+        why.contains("not a directory") || why.cause == Cause::WorktreeDeleted,
         "{why}"
     );
 }
@@ -262,7 +261,7 @@ fn drive_all(h: &FakeHarness, cmds: &[Cmd]) -> Vec<(u64, Out)> {
             Cmd::Kill => link.kill(),
         }
     }
-    let s = drive(opened.session, rx, Pool(rt.handle().clone()));
+    let s = drive(opened.session, rx, Pool::new(rt.handle().clone()));
     let (tx, done) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let all = iced::futures::executor::block_on(s.collect::<Vec<_>>());
@@ -447,7 +446,7 @@ fn ending_a_row_the_store_cannot_write_is_an_error_text() {
     let store = Store::open_in_memory().unwrap();
     let rec = Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap();
     store.conn().execute_batch("DROP TABLE session").unwrap();
-    assert!(end_row(&store, &rec, None, "ended").is_err());
+    assert!(end_row(&store, &rec, None, "ended", &crate::testing::idle_ties()).is_err());
 }
 
 #[test]
@@ -737,7 +736,7 @@ fn a_start_in_the_checkout_names_the_branch_it_is_on_now() {
     let h = fake();
     let sp = spec(&h, repo.clone(), Some(dir.path().to_owned()));
     let git = crate::testing::isolated_git(&dir.path().join("home"));
-    git.run(
+    git.raw(
         &repo.root,
         &["checkout", "-q", "feat"],
         Duration::from_secs(30),
@@ -759,7 +758,7 @@ fn paused_repo(detach: bool) -> (tempfile::TempDir, Arc<jobs::Session>) {
     let store = bind(&db, &root);
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let to = if detach { "--detach" } else { "feat" };
-    git.run(&root, &["checkout", "-q", to], Duration::from_secs(30))
+    git.raw(&root, &["checkout", "-q", to], Duration::from_secs(30))
         .unwrap();
     let settings = Settings::open_at(&db).unwrap();
     let token = EnvVar {
@@ -997,7 +996,7 @@ fn a_command_whose_pool_is_gone_ends_the_driver_at_once() {
         let h = fake();
         let opened = open_now(&spec(&h, repo, None)).unwrap();
         drop(dir);
-        let pool = Pool(rt.handle().clone());
+        let pool = Pool::new(rt.handle().clone());
         rt.shutdown_background();
         let (link, rx) = AgentLink::new();
         match &cmd {
@@ -1191,9 +1190,11 @@ fn a_session_of_an_enrolled_profile_is_handed_to_sync_and_its_end_too() {
     assert_eq!(leases[0].session, rec.id().0.to_string());
     assert_eq!(leases[0].owner_pid, i64::from(std::process::id()));
     assert!(!leases[0].ended);
-    jobs::with_store(&repo, |s| end_row(s, &rec, None, "done"))
-        .unwrap()
-        .unwrap();
+    jobs::with_store(&repo, |s| {
+        end_row(s, &rec, None, "done", &crate::testing::idle_ties())
+    })
+    .unwrap()
+    .unwrap();
     assert!(q.status().unwrap().leases[0].ended);
 }
 
@@ -1207,7 +1208,7 @@ fn a_handed_off_worktree_starts_from_main_whatever_the_project_has_checked_out()
         &["add", "-A"],
         &["commit", "-q", "-m", "local work"],
     ] {
-        git.run(&root, argv, Duration::from_secs(30)).unwrap();
+        git.raw(&root, argv, Duration::from_secs(30)).unwrap();
     }
     let store = bind(&dir.path().join("mono.db"), &root);
     let repo = jobs::start(&root, Bus::new(), Some(store), None, git, None)

@@ -135,10 +135,40 @@ fn the_probe_reports_a_listener_and_an_empty_path() {
     assert!(probe(&path, Duration::from_secs(5)).is_ok());
 }
 
+fn proven(id: mono_core::domain::SessionId) -> Caller {
+    let mut p = Map::new();
+    p.insert("session".into(), json!(id));
+    caller::proven("infra.upsert", &mut p)
+}
+
+fn with_session(store: &Store) -> mono_core::domain::SessionId {
+    let row = mono_core::domain::Session {
+        id: mono_core::domain::SessionId::new(),
+        workstream: None,
+        harness: "claude".into(),
+        model: "acme-model".into(),
+        started_at: time::OffsetDateTime::UNIX_EPOCH,
+        ended_at: None,
+        transcript_path: PathBuf::new(),
+    };
+    sessions::insert(store.conn(), &row).unwrap();
+    row.id
+}
+
 #[test]
-fn the_caller_is_the_engineer_until_sessions_arrive() {
-    let p = caller();
+fn a_cli_call_is_the_engineers_and_a_proven_session_is_its_agents() {
+    let store = Store::open_in_memory().unwrap();
+    let p = provenance(&store, Caller::ENGINEER).unwrap();
     assert_eq!((p.author, p.session), (Author::Engineer, None));
+    let id = with_session(&store);
+    let p = provenance(&store, proven(id)).unwrap();
+    let agent = Author::Agent {
+        harness: "claude".into(),
+        model: "acme-model".into(),
+    };
+    assert_eq!((p.author, p.session), (agent, Some(id)));
+    let gone = provenance(&store, proven(mono_core::domain::SessionId::new()));
+    assert_eq!(gone.unwrap_err().code, proto::code::INVALID_PARAMS);
 }
 
 #[test]
@@ -207,7 +237,7 @@ fn a_skill_proposal_needs_a_name_and_stage_needs_a_workstream() {
         note: None,
     };
     assert_eq!(
-        set_stage(&store, s).unwrap_err().code,
+        set_stage(&store, Caller::ENGINEER, s).unwrap_err().code,
         proto::code::INVALID_PARAMS
     );
     let b = BranchArgs {
@@ -258,18 +288,18 @@ fn a_new_node_is_inserted_and_a_known_one_updated() {
         access: "ssh".into(),
         check: None,
         links: vec![],
-        provenance: caller(),
+        provenance: provenance(&store, Caller::ENGINEER).unwrap(),
         repo: None,
         logs: String::new(),
         notes: String::new(),
     };
-    upsert(&store, node.clone()).unwrap();
+    upsert(&store, Caller::ENGINEER, node.clone()).unwrap();
     node.name = "b".into();
     node.provenance.author = Author::Importer {
         name: "forged".into(),
     };
     node.provenance.session = Some(mono_core::domain::SessionId::new());
-    upsert(&store, node.clone()).unwrap();
+    upsert(&store, Caller::ENGINEER, node.clone()).unwrap();
     let read = infra::get(store.conn(), node.id).unwrap().unwrap();
     assert_eq!(read.name, "b");
     assert_eq!(
@@ -277,6 +307,11 @@ fn a_new_node_is_inserted_and_a_known_one_updated() {
         (Author::Engineer, None),
         "a forged author and session are replaced"
     );
+    let id = with_session(&store);
+    upsert(&store, proven(id), node.clone()).unwrap();
+    let read = infra::get(store.conn(), node.id).unwrap().unwrap();
+    assert_eq!(read.provenance.session, Some(id));
+    assert!(matches!(read.provenance.author, Author::Agent { .. }));
 }
 
 #[test]

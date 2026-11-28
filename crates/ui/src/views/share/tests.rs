@@ -17,7 +17,7 @@ fn preview(team: bool, preselected: Choice) -> Preview {
         denied: None,
         team_allowed: team,
         team: team.then(|| "team:acme".to_owned()),
-        team_denied: (!team).then(|| mono_sync::share::NOTE_MINE.to_owned()),
+        team_denied: (!team).then_some(TeamDenied::NoteMine),
         preselected,
         reason: "its session committed limits.rs in 9c41e2a".into(),
     }
@@ -48,13 +48,19 @@ fn the_preselected_destination_holds_until_the_engineer_picks_and_team_needs_a_t
     assert!(seen.contains("********") && !seen.contains("SECRETPW"));
     let mut p = preview(true, Choice::Team);
     p.team = None;
-    p.team_denied = Some(mono_sync::share::NO_TEAM.into());
+    p.team_denied = Some(TeamDenied::NoTeam);
     let lone = card(p, true);
     assert_eq!(lone.dest(), Some(Dest::MyDevices), "no team: My devices");
     assert_eq!(
         shut_line(&lone.ready().unwrap().preview).as_deref(),
         Some("Team: this project has no team")
     );
+    let note = card(preview(false, Choice::MyDevices), true);
+    assert_eq!(
+        shut_line(&note.ready().unwrap().preview).as_deref(),
+        Some(TEAM_GLOBAL_ONLY)
+    );
+    assert_eq!(shut_line(&preview(true, Choice::Team)), None);
     let away = card(preview(true, Choice::MyDevices), false);
     assert_eq!(away.dest(), None, "not joined: nothing to send");
 }

@@ -7,9 +7,10 @@ use mono_core::rules::linear_flow::{
 };
 use mono_core::rules::plan_draft::{Item, check, hours_of, parents_of, weekdays_of};
 use mono_core::rules::sprint::{format_date, parse_date, week_plan};
+use mono_core::zone::LocalZone;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use time::{Date, UtcOffset};
+use time::Date;
 
 use super::client::{self, Client, valid_id};
 use super::sprint::{Label, Sprint, Which, fetch_cycle, fetch_labels, team_labels};
@@ -1085,7 +1086,7 @@ pub fn plan_rows(
     team: &Team,
     sprint: &Sprint,
     rows: Vec<PlanRow>,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<PlanReady> {
     let cycle = sprint
         .cycle
@@ -1094,7 +1095,7 @@ pub fn plan_rows(
     if rows.is_empty() {
         return Err(invalid("the plan has no items"));
     }
-    let week = week_plan(Some(cycle), &sprint.issues, offset);
+    let week = week_plan(Some(cycle), &sprint.issues, zone);
     let mut problems: Vec<(usize, String)> = Vec::new();
     let mut items = Vec::new();
     for (ix, row) in rows.into_iter().enumerate() {
@@ -1172,12 +1173,12 @@ pub fn plan(
     team: &Team,
     spec: &str,
     rows: Vec<PlanRow>,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<PlanReady> {
     let number = cycle(client, team, spec)?.number;
     let sprint = fetch_cycle(client, Some(&team.key), Which::Number(number))
         .map_err(|e| invalid(e.to_string()))?;
-    plan_rows(team, &sprint, rows, offset)
+    plan_rows(team, &sprint, rows, zone)
 }
 
 const CLOSED_QUERY: &str = "query($filter: IssueFilter) { issues(filter: $filter, first: 200) { \

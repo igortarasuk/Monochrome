@@ -379,10 +379,10 @@ fn merged_and_reachable_answer_from_the_graph() {
 
 #[test]
 fn a_slow_git_times_out_as_a_git_error() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("git");
     std::fs::write(&fake, "#!/bin/sh\nsleep 5\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let git = Git::new(fake).with_timeout_cap(Duration::from_millis(100));
     let e = list(&git, dir.path()).unwrap_err();

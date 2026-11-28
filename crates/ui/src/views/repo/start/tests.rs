@@ -15,10 +15,10 @@ use mono_core::store::{repos, tasks, workstreams};
 use time::macros::datetime;
 
 use super::*;
+use crate::pool::Pool;
 use crate::tabs::Tab;
 use crate::testing::geometry::{inside, row_order};
 use crate::testing::{drain, put};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::WorkspaceTab;
 use crate::views::repo::{Msg as RepoMsg, RepoView};
 use crate::views::session::choice::Knob;
@@ -96,7 +96,7 @@ fn the_sandbox_carries_the_home_resolved_at_boot() {
 #[test]
 fn the_sandbox_names_what_is_missing() {
     let exe = Some(Path::new("/opt/acme/monochrome"));
-    let none = AgentWiring::default();
+    let none = crate::testing::wiring();
     assert!(sandbox(&none, exe).unwrap_err().contains("gatekeeper"));
     let w = AgentWiring::new(Some(gate()), None, Some("/run/acme.sock".into()));
     assert!(sandbox(&w, None).unwrap_err().contains("monochrome binary"));
@@ -457,6 +457,7 @@ fn a_load_reads_profiles_choices_rows_and_audit_counts() {
         repo: Some(repo),
         session: None,
         audit: Some(audit),
+        gate: None,
         now: datetime!(2026-01-02 06:04:05 UTC).unix_timestamp(),
         known: std::collections::HashMap::new(),
         sync: None,
@@ -477,6 +478,7 @@ fn a_load_reads_profiles_choices_rows_and_audit_counts() {
         repo: Some(repo),
         session: None,
         audit: None,
+        gate: None,
         now: 0,
         known: std::collections::HashMap::new(),
         sync: None,
@@ -568,7 +570,7 @@ fn opening(
         path: Some(format!("{}:/usr/bin:/bin", bin.display()).into()),
         ..SessionEnv::default()
     };
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let v = RepoView::new(
         id,
         "acme".into(),
@@ -576,6 +578,7 @@ fn opening(
         Some(db.clone()),
         pool,
         Bus::new(),
+        crate::testing::wiring(),
     );
     let v = v.with_sessions(Arc::new(fake.clone()), env);
     let git = crate::testing::isolated_git(&dir.path().join("home"));
@@ -1477,7 +1480,7 @@ fn a_task_branch_in_the_main_checkout_refuses_and_offers_the_current_checkout() 
     let (dir, mut v, fake) = opened(&rt);
     let root = v.session.as_ref().unwrap().root.clone();
     let git = crate::testing::isolated_git(&dir.path().join("home"));
-    git.run(
+    git.raw(
         &root,
         &["switch", "-q", "feat"],
         std::time::Duration::from_secs(30),
@@ -1641,7 +1644,9 @@ fn a_load_names_every_store_it_could_not_read_and_still_returns_rows() {
     let id = bind(&db, &dir.path().join("repo"));
     let store = Store::open(&db).unwrap();
     let bad = "5";
-    mono_core::store::settings::set_text(store.conn(), "global", "agents.profiles", bad).unwrap();
+    mono_core::settings::Setting::AgentProfiles
+        .plant(store.conn(), bad)
+        .unwrap();
     drop(store);
     broken_table(&db, "session");
     let audit_dir = tempfile::tempdir().unwrap();
@@ -1657,6 +1662,7 @@ fn a_load_names_every_store_it_could_not_read_and_still_returns_rows() {
         repo: Some(id),
         session: None,
         audit: Some(archive),
+        gate: None,
         now: 0,
         known: std::collections::HashMap::new(),
         sync: None,
@@ -1719,6 +1725,7 @@ fn a_stored_row_says_what_it_works_on_and_the_branch_it_works_in() {
         repo: Some(repo),
         session: None,
         audit: None,
+        gate: None,
         now: 0,
         known: std::collections::HashMap::new(),
         sync: None,
@@ -1822,6 +1829,7 @@ fn a_branch_title_reads_back_unmasked_in_the_sessions_row() {
         repo: Some(repo),
         session: None,
         audit: None,
+        gate: None,
         now: 0,
         known: std::collections::HashMap::new(),
         sync: None,
@@ -1870,7 +1878,7 @@ fn pressing_a_chip_reports_which_chip_was_pressed() {
 
 fn lost_pool() -> Pool {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
     pool
 }
@@ -2195,6 +2203,7 @@ fn a_profiles_enrolled_sync_folder_names_its_own_tenants() {
         repo: None,
         session: None,
         audit: None,
+        gate: None,
         now: 0,
         known: std::collections::HashMap::new(),
         sync: None,

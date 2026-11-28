@@ -52,9 +52,9 @@ fn flow_stage_a_file_and_commit_it_from_the_changes_tab() {
 fn flow_discard_asks_first_and_then_restores_the_file_on_disk() {
     let mut f = Flow::start(|_| {});
     assert_eq!(unstaged(&f), ["a.txt"]);
-    f.act(file_act(&f, Section::Unstaged, "a.txt", FileAct::Discard));
     let question = "Discard changes to a.txt? This cannot be undone";
-    assert!(f.sees(question), "the question is drawn");
+    let discard = |f: &Flow| file_act(f, Section::Unstaged, "a.txt", FileAct::Discard);
+    f.act_until_seen(discard, question);
     assert_eq!(
         f.fx.read("a.txt").as_deref(),
         Some("one\n2\nthree\nfour\n"),
@@ -63,7 +63,7 @@ fn flow_discard_asks_first_and_then_restores_the_file_on_disk() {
     f.click("Cancel");
     assert!(!f.sees(question));
     assert_eq!(f.fx.read("a.txt").as_deref(), Some("one\n2\nthree\nfour\n"));
-    f.act(file_act(&f, Section::Unstaged, "a.txt", FileAct::Discard));
+    f.act_until_seen(discard, "Discard");
     f.click("Discard");
     assert_eq!(f.fx.read("a.txt").as_deref(), Some("one\ntwo\nthree\n"));
     assert!(unstaged(&f).is_empty(), "the snapshot after the discard");
@@ -79,10 +79,11 @@ fn flow_amend_is_refused_on_a_branch_without_a_commit_of_its_own() {
     let head = f.fx.git(&["rev-parse", "HEAD"]);
     f.act(file_act(&f, Section::Unstaged, "a.txt", FileAct::Stage));
     f.type_into(message_box(), "Rewrite base");
-    f.act(repo_model::Msg::ChangesMenu {
+    let menu = |_: &Flow| repo_model::Msg::ChangesMenu {
         target: ChangesTarget::Commit,
         at: (600.0, 400.0),
-    });
+    };
+    f.act_until_seen(menu, "Amend");
     f.click("Amend");
     assert_eq!(f.fx.git(&["rev-parse", "HEAD"]), head, "HEAD is untouched");
     assert_eq!(f.fx.git(&["rev-parse", "main"]), head);
@@ -101,11 +102,11 @@ fn flow_amend_is_not_offered_on_the_default_branch() {
     let head = f.fx.git(&["rev-parse", "HEAD"]);
     mono_agents::forge::mode::shared().push_refused(f.id);
     f.act(repo_model::Msg::PolicyChanged);
-    f.act(repo_model::Msg::ChangesMenu {
+    let menu = |_: &Flow| repo_model::Msg::ChangesMenu {
         target: ChangesTarget::Commit,
         at: (600.0, 400.0),
-    });
-    assert!(f.sees("Amend"));
+    };
+    f.act_until_seen(menu, "Amend");
     let why = "Amend: default branch is read-only here";
     let shown = crate::widgets::menu::fit_hint(crate::theme::Look::DEFAULT, "Amend", why);
     assert!(f.sees(shown.as_str()), "{shown}");

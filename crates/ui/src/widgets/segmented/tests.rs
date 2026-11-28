@@ -59,6 +59,6 @@ fn the_box_the_lit_segment_and_the_hint_are_drawn() {
     let theme = Look::DEFAULT.iced_theme();
     let mut ui = sim(0);
     assert!(ui.snapshot(&theme).is_ok());
-    let hint = tip::<usize>(Look::DEFAULT, "a hint");
+    let hint = kit::tip::tip_box::<usize>(Look::DEFAULT, "a hint".into());
     assert!(crate::testing::simulator(hint).snapshot(&theme).is_ok());
 }

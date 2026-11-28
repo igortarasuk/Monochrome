@@ -51,16 +51,6 @@ pub(crate) fn launch(l: &Launch, start: Option<&MonoStart>) -> Launch {
 
 pub(crate) fn bind(
     store: &Store,
-    start: Option<&MonoStart>,
-    id: Option<SessionId>,
-    base: Option<String>,
-) -> Option<String> {
-    let audit = crate::wiring::current().audit;
-    bind_with(store, audit.as_deref(), start, id, base)
-}
-
-fn bind_with(
-    store: &Store,
     audit: Option<&AuditStore>,
     start: Option<&MonoStart>,
     id: Option<SessionId>,
@@ -73,8 +63,10 @@ fn bind_with(
         if let Err(e) = monos::set_lineage(store.conn(), id, Some(s.mono.id), s.parent) {
             tracing::warn!("session mono not written: {e}");
         }
-        if let Some(a) = audit {
-            let _ = a.append(started(&s.mono, s.repo, id));
+        if let Some(a) = audit
+            && let Err(e) = a.append(started(&s.mono, s.repo, id))
+        {
+            tracing::warn!("mono session start not archived: {e}");
         }
         if let Some(r) = &s.run
             && let Err(e) = mono_runs::attach(store.conn(), r.id, id)

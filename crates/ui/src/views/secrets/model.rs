@@ -9,7 +9,8 @@ use mono_agents::secrets::{
 use mono_core::domain::{RepoId, SecretApproval, SecretAudit};
 use mono_core::redact::Masked;
 use mono_core::settings::{Branches, EnvKind, Scope};
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 pub(crate) const CLEAR_AFTER: Duration = Duration::from_secs(30);
 pub(crate) const STALE: &str = "The list changed underneath: look again";
@@ -368,8 +369,8 @@ fn project_name(id: RepoId, projects: &[Project]) -> String {
     )
 }
 
-pub(crate) fn stamp(at: OffsetDateTime, offset: UtcOffset) -> String {
-    let t = at.to_offset(offset);
+pub(crate) fn stamp(at: OffsetDateTime, zone: &LocalZone) -> String {
+    let t = zone.to_local(at);
     format!(
         "{:02}-{:02} {:02}:{:02}",
         u8::from(t.month()),
@@ -384,16 +385,16 @@ pub(crate) fn rows(
     c: &Catalog,
     projects: &[Project],
     selected: Option<&Key>,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Vec<Row> {
-    rows_where(c, projects, selected, offset, &Filter::default())
+    rows_where(c, projects, selected, zone, &Filter::default())
 }
 
 pub(crate) fn rows_where(
     c: &Catalog,
     projects: &[Project],
     selected: Option<&Key>,
-    offset: UtcOffset,
+    zone: &LocalZone,
     filter: &Filter,
 ) -> Vec<Row> {
     c.records
@@ -406,13 +407,13 @@ pub(crate) fn rows_where(
             delivery: r.delivery.word(),
             approval: r.approval.map(mono_agents::secrets::approval_word),
             missing: r.missing(),
-            last_used: r.last_used.map(|t| stamp(t, offset)),
+            last_used: r.last_used.map(|t| stamp(t, zone)),
             selected: selected == Some(&r.key),
         })
         .collect()
 }
 
-pub(crate) fn history_line(a: &SecretAudit, offset: UtcOffset) -> String {
+pub(crate) fn history_line(a: &SecretAudit, zone: &LocalZone) -> String {
     use mono_core::domain::SecretAction as A;
     let what = match a.action {
         A::Run => "run",
@@ -422,7 +423,7 @@ pub(crate) fn history_line(a: &SecretAudit, offset: UtcOffset) -> String {
         A::Env => "session variable",
         A::Policy => "policy",
     };
-    let mut line = format!("{} · {what}", stamp(a.at, offset));
+    let mut line = format!("{} · {what}", stamp(a.at, zone));
     if let Some(code) = a.exit_code {
         let _ = write!(line, " · exit {code}");
     }
@@ -457,6 +458,8 @@ pub(crate) struct SecretsModel {
     new: Option<NewForm>,
     holding: Option<u64>,
     shown: Option<Revealed>,
+    /// Copied values whose delayed clear has not fired yet.
+    armed: Vec<Revealed>,
     ticket: u64,
     notice: Option<Notice>,
 }
@@ -472,6 +475,12 @@ impl Trail {
 }
 
 impl SecretsModel {
+    /// The copied values still waiting for their delayed clear; the caller
+    /// clears them now, as the delayed task will not outlive the app.
+    pub(crate) fn take_armed(&mut self) -> Vec<Revealed> {
+        std::mem::take(&mut self.armed)
+    }
+
     pub(crate) fn set_projects(&mut self, projects: Vec<Project>) {
         self.projects = projects;
     }
@@ -641,7 +650,10 @@ impl SecretsModel {
             } => self.on_revealed(ticket, &key, result),
             Msg::Copy => self.copy(),
             Msg::Copied { key, name, result } => self.on_copied(&key, &name, result),
-            Msg::ClearDue(v) => vec![Effect::ClearIfOurs(v)],
+            Msg::ClearDue(v) => {
+                self.armed.retain(|a| a.expose() != v.expose());
+                vec![Effect::ClearIfOurs(v)]
+            }
             Msg::Cleared(done) => {
                 match done {
                     Cleared::Wiped => self.say(Tone::Info, "Clipboard cleared"),
@@ -830,6 +842,7 @@ impl SecretsModel {
                     ),
                 );
                 fx.push(Effect::Write(v.clone()));
+                self.armed.push(v.clone());
                 fx.push(Effect::ClearLater(v));
             }
             Err(e) => self.say(Tone::Error, e),

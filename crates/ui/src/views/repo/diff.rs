@@ -8,15 +8,16 @@ use std::ops::Range;
 
 use mono_core::settings::DiffLayout;
 use mono_core::syntax::{self, Lang};
-use mono_git::parse::diff::{FileDiff, FileStatus, LineKind};
+use mono_git::limit::TooLarge;
+use mono_git::parse::diff::{Content, FileDiff, FileStatus, LineKind};
 use mono_git::parse::log::Commit;
 use mono_git::read::CommitHeader;
 
 use super::model::Section;
 use crate::highlight::Span;
 
-pub use expand::{MORE, Side, Text};
-pub use find::{DiffHits, search};
+pub(crate) use expand::{MORE, Side, Text};
+pub(crate) use find::{DiffHits, search};
 pub(crate) use offsets::Prefix;
 pub(crate) use words::word_runs;
 
@@ -27,7 +28,7 @@ const MAX_HIGHLIGHT: usize = 2 * 1024 * 1024;
 const TAB: &str = "    ";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum DiffKey {
+pub(crate) enum DiffKey {
     Path { section: Section, path: String },
     Commit(String),
     CommitFile { id: String, path: String },
@@ -36,14 +37,14 @@ pub enum DiffKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HunkOp {
+pub(crate) enum HunkOp {
     None,
     Stage,
     Unstage,
 }
 
 impl HunkOp {
-    pub fn for_section(section: Section) -> Self {
+    pub(crate) fn for_section(section: Section) -> Self {
         match section {
             Section::Unstaged => HunkOp::Stage,
             Section::Staged => HunkOp::Unstage,
@@ -53,7 +54,7 @@ impl HunkOp {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct HLine {
+pub(crate) struct HLine {
     pub text: String,
     pub spans: Vec<Span>,
     pub no_newline: bool,
@@ -63,14 +64,14 @@ pub struct HLine {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
     #[default]
     Mirror,
     Stacked,
 }
 
 impl Mode {
-    pub fn of(layout: DiffLayout) -> Self {
+    pub(crate) fn of(layout: DiffLayout) -> Self {
         match layout {
             DiffLayout::Mirror => Mode::Mirror,
             DiffLayout::Stacked => Mode::Stacked,
@@ -78,14 +79,14 @@ impl Mode {
     }
 
     #[must_use]
-    pub fn other(self) -> Self {
+    pub(crate) fn other(self) -> Self {
         match self {
             Mode::Mirror => Mode::Stacked,
             Mode::Stacked => Mode::Mirror,
         }
     }
 
-    pub const fn ix(self) -> usize {
+    pub(crate) const fn ix(self) -> usize {
         match self {
             Mode::Mirror => 0,
             Mode::Stacked => 1,
@@ -94,14 +95,14 @@ impl Mode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cell {
+pub(crate) struct Cell {
     pub kind: LineKind,
     pub no: u32,
     pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Row {
+pub(crate) enum Row {
     Author,
     Subject,
     Body(usize),
@@ -135,7 +136,7 @@ pub enum Row {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitCard {
+pub(crate) struct CommitCard {
     pub id: String,
     pub author: String,
     pub date: String,
@@ -148,7 +149,7 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-pub fn commit_date(t: time::OffsetDateTime) -> String {
+pub(crate) fn commit_date(t: time::OffsetDateTime) -> String {
     let month = MONTHS[usize::from(u8::from(t.month())) - 1];
     format!(
         "{} {month} {} {:02}:{:02}",
@@ -160,7 +161,7 @@ pub fn commit_date(t: time::OffsetDateTime) -> String {
 }
 
 impl CommitCard {
-    pub fn new(c: &Commit, header: Option<CommitHeader>) -> Self {
+    pub(crate) fn new(c: &Commit, header: Option<CommitHeader>) -> Self {
         let header = header.unwrap_or_default();
         Self {
             id: c.id.clone(),
@@ -181,10 +182,11 @@ struct RowAt {
 }
 
 #[derive(Clone, Debug)]
-pub struct DiffDoc {
+pub(crate) struct DiffDoc {
     pub key: DiffKey,
     pub card: Option<CommitCard>,
     pub files: Vec<FileDiff>,
+    #[cfg(test)]
     pub stats: Vec<(u32, u32)>,
     pub totals: (u32, u32),
     pub ends: Vec<Option<u32>>,
@@ -259,22 +261,22 @@ fn wide_rows(rows: &[Row], lines: &[HLine]) -> Vec<Wide> {
 }
 
 impl DiffDoc {
-    pub fn op_of(&self, file: usize) -> HunkOp {
+    pub(crate) fn op_of(&self, file: usize) -> HunkOp {
         self.file_ops.get(file).copied().unwrap_or(self.hunk_op)
     }
 
-    pub fn offers(&self, op: HunkOp) -> bool {
+    pub(crate) fn offers(&self, op: HunkOp) -> bool {
         let files = self.files.iter().enumerate();
         files
             .filter(|(_, f)| !f.hunks.is_empty())
             .any(|(i, _)| self.op_of(i) == op)
     }
 
-    pub fn rows(&self, mode: Mode) -> &[Row] {
+    pub(crate) fn rows(&self, mode: Mode) -> &[Row] {
         &self.rows[mode.ix()]
     }
 
-    pub fn len(&self, mode: Mode) -> usize {
+    pub(crate) fn len(&self, mode: Mode) -> usize {
         self.rows[mode.ix()].len()
     }
 
@@ -283,7 +285,7 @@ impl DiffDoc {
         at.get(ix.min(at.len().checked_sub(1)?)).copied()
     }
 
-    pub fn hunk_at(&self, mode: Mode, ix: usize) -> Option<(usize, usize)> {
+    pub(crate) fn hunk_at(&self, mode: Mode, ix: usize) -> Option<(usize, usize)> {
         self.at(mode, ix)?.hunk
     }
 
@@ -292,7 +294,7 @@ impl DiffDoc {
         at.hunk.filter(|_| at.first)
     }
 
-    pub fn file_at(&self, mode: Mode, ix: usize) -> Option<usize> {
+    pub(crate) fn file_at(&self, mode: Mode, ix: usize) -> Option<usize> {
         self.at(mode, ix)
             .and_then(|a| a.file)
             .or_else(|| (!self.files.is_empty()).then_some(0))
@@ -316,7 +318,7 @@ impl DiffDoc {
         self.headers[mode.ix()].get(file).copied()
     }
 
-    pub fn line_at(&self, mode: Mode, ix: usize) -> u32 {
+    pub(crate) fn line_at(&self, mode: Mode, ix: usize) -> u32 {
         self.rows(mode)
             .get(ix..)
             .unwrap_or_default()
@@ -344,7 +346,13 @@ impl DiffDoc {
         }
     }
 
-    pub fn expanded(&self, file: usize, hunk: usize, side: Side, text: &Text) -> Option<DiffDoc> {
+    pub(crate) fn expanded(
+        &self,
+        file: usize,
+        hunk: usize,
+        side: Side,
+        text: &Text,
+    ) -> Option<DiffDoc> {
         let spliced = expand::splice(self.files.get(file)?, hunk, side, text, MORE)?;
         let mut files = self.files.clone();
         files[file] = spliced;
@@ -358,6 +366,7 @@ impl DiffDoc {
                 hunk_op: self.hunk_op,
                 file_ops: self.file_ops.clone(),
                 cap: self.cap,
+                notice: None,
             },
             &ends,
         );
@@ -595,6 +604,7 @@ struct Input {
     hunk_op: HunkOp,
     file_ops: Vec<HunkOp>,
     cap: usize,
+    notice: Option<String>,
 }
 
 #[derive(Default)]
@@ -763,7 +773,7 @@ fn highlight(f: &FileDiff, lines: &mut [HLine], sides: [&[usize]; 3]) {
     }
 }
 
-pub fn build(
+pub(crate) fn build(
     key: DiffKey,
     card: Option<CommitCard>,
     files: Vec<FileDiff>,
@@ -779,12 +789,13 @@ pub fn build(
             hunk_op,
             file_ops: Vec::new(),
             cap,
+            notice: None,
         },
         &ends,
     )
 }
 
-pub fn build_review(key: DiffKey, files: Vec<(FileDiff, HunkOp)>, cap: usize) -> DiffDoc {
+pub(crate) fn build_review(key: DiffKey, files: Vec<(FileDiff, HunkOp)>, cap: usize) -> DiffDoc {
     let ends = vec![None; files.len()];
     let (files, file_ops) = files.into_iter().unzip();
     build_with(
@@ -795,9 +806,40 @@ pub fn build_review(key: DiffKey, files: Vec<(FileDiff, HunkOp)>, cap: usize) ->
             hunk_op: HunkOp::None,
             file_ops,
             cap,
+            notice: None,
         },
         &ends,
     )
+}
+
+/// The document of a diff git printed too much of to read: the commit card when there is one
+/// and a note where the files would be.
+pub(crate) fn too_large(key: DiffKey, card: Option<CommitCard>, e: &TooLarge) -> DiffDoc {
+    let input = Input {
+        key,
+        card,
+        files: Vec::new(),
+        hunk_op: HunkOp::None,
+        file_ops: Vec::new(),
+        cap: LONG_LINE,
+        notice: Some(format!(
+            "diff too large to display (over {})",
+            e.limit_text()
+        )),
+    };
+    build_with(input, &[])
+}
+
+/// What stands in the place of the hunks of a file that has none to show.
+fn content_note(content: &Content) -> Option<String> {
+    match content {
+        Content::Text => None,
+        Content::Binary => Some("binary file, not shown".into()),
+        Content::TooLarge(e) => Some(format!(
+            "file too large to display (over {})",
+            e.limit_text()
+        )),
+    }
 }
 
 fn head_rows(out: &mut Out, card: Option<&CommitCard>, empty: bool, key: &DiffKey) {
@@ -911,10 +953,19 @@ fn build_with(input: Input, known: &[Option<u32>]) -> DiffDoc {
         hunk_op,
         file_ops,
         cap,
+        notice,
     } = input;
     let mut lines: Vec<HLine> = Vec::new();
     let mut out = Out::default();
-    head_rows(&mut out, card.as_ref(), files.is_empty(), &key);
+    head_rows(
+        &mut out,
+        card.as_ref(),
+        files.is_empty() && notice.is_none(),
+        &key,
+    );
+    if let Some(note) = notice {
+        out.both(&Row::Note(note), RowAt::default());
+    }
     let heads = key == DiffKey::Changes;
     let grows = edges_for(&key);
     let mut stats = Vec::with_capacity(files.len());
@@ -932,11 +983,11 @@ fn build_with(input: Input, known: &[Option<u32>]) -> DiffDoc {
             removed,
         };
         out.both(&header, at_file);
-        if f.binary {
-            out.both(&Row::Note("binary file, not shown".into()), at_file);
+        if let Some(note) = content_note(&f.content) {
+            out.both(&Row::Note(note), at_file);
         }
         let grow = grows
-            && !f.binary
+            && f.is_text()
             && matches!(
                 f.status,
                 FileStatus::Modified | FileStatus::Renamed { .. } | FileStatus::Copied { .. }
@@ -977,6 +1028,7 @@ fn build_with(input: Input, known: &[Option<u32>]) -> DiffDoc {
         key,
         card,
         files,
+        #[cfg(test)]
         stats,
         totals,
         ends,

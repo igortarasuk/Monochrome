@@ -3,14 +3,33 @@ use iced::widget::{button, container, mouse_area, tooltip};
 use iced::{Border, Element};
 
 use crate::icons::ui::{self, Ui};
+use crate::kit::tip::with_tip;
 use crate::theme::{self, Look, color};
 use crate::widgets::menu::{self, Trigger};
 
 const DISABLED: f32 = theme::DISABLED;
 
+pub(crate) fn hot(status: button::Status) -> bool {
+    matches!(status, button::Status::Hovered | button::Status::Pressed)
+}
+
+/// The shell of every borderless button and row face: `fill` (or nothing) behind `ink`, on the
+/// row radius. A style that needs more starts from this and overrides the field.
+pub(crate) fn flat(l: Look, fill: Option<u32>, ink: u32) -> button::Style {
+    button::Style {
+        background: fill.map(|f| color(f).into()),
+        text_color: color(ink),
+        border: Border {
+            radius: l.radius_row().into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
 fn style(l: Look, active: bool, status: button::Status) -> button::Style {
     let rest = theme::TEXT_MUTED;
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let hot = hot(status);
     let tone = if hot || active {
         color(theme::TEXT)
     } else if status == button::Status::Disabled {
@@ -19,14 +38,20 @@ fn style(l: Look, active: bool, status: button::Status) -> button::Style {
         color(rest)
     };
     button::Style {
-        background: hot.then(|| color(l.raised()).into()),
         text_color: tone,
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
+        ..flat(l, hot.then(|| l.raised()), rest)
     }
+}
+
+fn icon_face<'a, M: 'a>(
+    icon: Ui,
+    glyph: f32,
+    side: f32,
+    press: Option<M>,
+) -> button::Button<'a, M> {
+    button(container(ui::bare(icon, glyph)).center(side))
+        .padding(0)
+        .on_press_maybe(press)
 }
 
 pub(crate) fn icon_button<'a, M: Clone + 'a>(
@@ -44,9 +69,7 @@ pub(crate) fn icon_button_maybe<'a, M: Clone + 'a>(
     active: bool,
     press: Option<M>,
 ) -> Element<'a, M> {
-    button(container(ui::bare(icon, l.icon())).center(l.ctrl()))
-        .padding(0)
-        .on_press_maybe(press)
+    icon_face(icon, l.icon(), l.ctrl(), press)
         .style(move |_, status| style(l, active, status))
         .into()
 }
@@ -56,9 +79,7 @@ pub(crate) fn icon_button_small<'a, M: Clone + 'a>(
     icon: Ui,
     press: Option<M>,
 ) -> Element<'a, M> {
-    button(container(ui::bare(icon, l.icon_sm())).center(l.chip()))
-        .padding(0)
-        .on_press_maybe(press)
+    icon_face(icon, l.icon_sm(), l.chip(), press)
         .style(move |_, status| style(l, false, status))
         .into()
 }
@@ -92,8 +113,6 @@ pub(crate) fn icon_menu_on<'a, M: Clone + 'a>(
     Trigger::watch(face).into()
 }
 
-const TIP_PAD: [f32; 2] = [4.0, 8.0];
-
 pub(crate) fn tool_button<'a, M: Clone + 'a>(
     l: Look,
     icon: Ui,
@@ -115,9 +134,7 @@ pub(crate) fn tool_toggle<'a, M: Clone + 'a>(
     active: bool,
     press: M,
 ) -> Element<'a, M> {
-    let face = button(container(ui::bare(icon, l.icon())).center(l.ctrl()))
-        .padding(0)
-        .on_press(press)
+    let face = icon_face(icon, l.icon(), l.ctrl(), Some(press))
         .style(move |_, status| style(l, active, status));
     with_tip(l, face, tip, tooltip::Position::Bottom)
 }
@@ -128,9 +145,7 @@ pub(crate) fn tool_refused<'a, M: Clone + 'a>(
     tip: String,
     press: M,
 ) -> Element<'a, M> {
-    let face = button(container(ui::bare(icon, l.icon())).center(l.ctrl()))
-        .padding(0)
-        .on_press(press)
+    let face = icon_face(icon, l.icon(), l.ctrl(), Some(press))
         .style(move |_, _| style(l, false, button::Status::Disabled));
     with_tip(l, face, tip, tooltip::Position::Bottom)
 }
@@ -164,9 +179,7 @@ pub(crate) fn mini_tool<'a, M: Clone + 'a>(
     tip: String,
     press: Option<M>,
 ) -> Element<'a, M> {
-    let face = button(container(ui::bare(icon, l.icon_sm())).center(l.mini()))
-        .padding(0)
-        .on_press_maybe(press)
+    let face = icon_face(icon, l.icon_sm(), l.mini(), press)
         .style(move |_, status| style(l, false, status));
     with_tip(l, face, tip, tooltip::Position::Bottom)
 }
@@ -192,20 +205,9 @@ pub(crate) fn small_toggle<'a, M: Clone + 'a>(
     active: bool,
     press: M,
 ) -> Element<'a, M> {
-    let face = button(container(ui::bare(icon, l.icon_sm())).center(l.chip()))
-        .padding(0)
-        .on_press(press)
+    let face = icon_face(icon, l.icon_sm(), l.chip(), Some(press))
         .style(move |_, status| style(l, active, status));
     with_tip(l, face, tip, tooltip::Position::Bottom)
-}
-
-pub(crate) fn with_tip<'a, M: 'a>(
-    l: Look,
-    face: impl Into<Element<'a, M>>,
-    tip: String,
-    side: tooltip::Position,
-) -> Element<'a, M> {
-    tooltip(face, tip_box(l, tip), side).into()
 }
 
 fn primary_icon_style(l: Look, status: button::Status) -> button::Style {
@@ -234,23 +236,9 @@ pub(crate) fn primary_icon<'a, M: Clone + 'a>(
     tip: String,
     press: Option<M>,
 ) -> Element<'a, M> {
-    let face = button(container(ui::bare(icon, l.icon())).center(l.ctrl()))
-        .padding(0)
-        .on_press_maybe(press)
+    let face = icon_face(icon, l.icon(), l.ctrl(), press)
         .style(move |_, status| primary_icon_style(l, status));
     with_tip(l, face, tip, tooltip::Position::Top)
-}
-
-pub(crate) fn tip_box<'a, M: 'a>(l: Look, tip: String) -> Element<'a, M> {
-    container(
-        l.text(tip)
-            .size(l.meta())
-            .color(color(theme::TEXT))
-            .wrapping(Wrapping::None),
-    )
-    .padding(TIP_PAD)
-    .style(move |_| crate::kit::popover::card_style(l))
-    .into()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,7 +252,7 @@ pub(crate) const TEXT_PAD: f32 = 12.0;
 pub(crate) const MINI_PAD: f32 = 6.0;
 
 fn text_style(l: Look, kind: Kind, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let hot = hot(status);
     let off = |c: u32| {
         let c = color(c);
         if status == button::Status::Disabled {
@@ -738,32 +726,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tipped_button_draws_its_face_only_until_hovered_and_presses() {
-        let l = Look::DEFAULT;
-        let el: Element<'_, u8> = container(with_tip(
-            l,
-            icon_button(l, Ui::Stop, false, 1),
-            "Stop".into(),
-            tooltip::Position::Bottom,
-        ))
-        .id("b")
-        .into();
-        let mut ui = simulator(el);
-        assert!(ui.find("Stop").is_err(), "no tip at rest");
-        let b = ui.find(iced::widget::Id::new("b")).unwrap().bounds();
-        assert!(
-            (b.width - Look::DEFAULT.ctrl()).abs() < 0.5,
-            "the face alone: {b:?}"
-        );
-        ui.click(ph(Ui::Stop).as_str()).unwrap();
-        assert_eq!(
-            ui.into_messages().collect::<Vec<_>>(),
-            [1],
-            "the face presses"
-        );
-    }
-
-    #[test]
     fn a_glyph_button_is_the_glyph_alone_and_sends_its_message() {
         let l = Look::DEFAULT;
         let el: Element<'_, u8> = container(glyph_button(l, Ui::CaretRight, 6)).id("g").into();
@@ -879,14 +841,6 @@ mod tests {
             ui.click(ph(Ui::ArrowSquareOut).as_str()).unwrap();
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), sent);
         }
-    }
-
-    #[test]
-    fn a_tip_box_is_meta_text_on_the_card() {
-        let l = Look::DEFAULT;
-        let mut ui = simulator(tip_box::<u8>(l, "Pull: nothing to pull".into()));
-        let t = ui.find("Pull: nothing to pull").unwrap().bounds();
-        assert!(t.height < l.ui * 1.4, "meta size: {t:?}");
     }
 
     #[test]

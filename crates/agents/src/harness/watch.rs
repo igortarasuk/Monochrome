@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
-use mono_git::run::Git;
+use mono_core::process::Program;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -245,7 +245,7 @@ pub fn parse(stdout: &[u8]) -> Option<Verdict> {
 }
 
 pub struct Check<'a> {
-    pub runner: &'a Git,
+    pub runner: &'a Program,
     pub cwd: &'a Path,
     pub conversation: &'a str,
     pub model: Option<&'a str>,

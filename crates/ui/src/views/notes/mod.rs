@@ -9,12 +9,15 @@ use std::path::PathBuf;
 use iced::widget::text_editor;
 use iced::{Element, Task};
 use mono_core::domain::{RepoId, SessionId};
-use time::UtcOffset;
+use mono_core::store::profiles::Profiled;
+use mono_core::zone::LocalZone;
 
 use self::model::{Effect, NotesModel, Project};
+use crate::pages::{Ask, Env, Host, Roster, Step};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST_ID: &str = "notes-list";
 const BODY_ID: &str = "notes-body";
@@ -47,7 +50,8 @@ fn died<T>() -> Result<T, String> {
 pub(crate) struct NotesView {
     pool: Pool,
     db: Option<PathBuf>,
-    offset: UtcOffset,
+    zone: LocalZone,
+    trust: Trust,
     pub(crate) model: NotesModel,
     list: VirtualList,
     body: VirtualList,
@@ -58,11 +62,12 @@ pub(crate) struct NotesView {
 }
 
 impl NotesView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone, trust: Trust) -> Self {
         Self {
             pool,
             db,
-            offset,
+            zone,
+            trust,
             model: NotesModel::default(),
             list: VirtualList::token(LIST_ID, Look::row2),
             body: VirtualList::rows(BODY_ID).tracking_width(),
@@ -148,7 +153,7 @@ impl NotesView {
 
     fn effect(&self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
-        let db = self.db.clone();
+        let (db, trust) = (self.db.clone(), self.trust.clone());
         let done = |r: Option<Result<String, String>>| Msg::Model(M::Done(r.unwrap_or_else(died)));
         match e {
             Effect::Load {
@@ -156,9 +161,9 @@ impl NotesView {
                 repo,
                 query,
             } => {
-                let (offset, who) = (self.offset, self.who.clone());
+                let (zone, who) = (self.zone.clone(), self.who.clone());
                 self.pool.task(
-                    move || jobs::load(db.as_deref(), (repo, &who), &query, offset),
+                    move || jobs::load(db.as_deref(), (repo, &who), &query, &zone),
                     move |r| {
                         Msg::Model(M::Loaded {
                             generation,
@@ -182,14 +187,16 @@ impl NotesView {
             ),
             Effect::Run { repo, id, op } => {
                 let who = self.who.clone();
-                self.pool
-                    .task(move || jobs::run(db.as_deref(), (repo, &who), id, op), done)
+                self.pool.task(
+                    move || jobs::run(db.as_deref(), (repo, &who), id, op, &trust),
+                    done,
+                )
             }
             Effect::Preview { repo, id } => {
                 let who = self.who.clone();
                 let item = mono_sync::share::Item::Note(id);
                 self.pool.task(
-                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item),
+                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item, &trust),
                     move |r| Msg::Model(M::Previewed(id, r.unwrap_or_else(died))),
                 )
             }
@@ -201,6 +208,7 @@ impl NotesView {
                             db.as_deref(),
                             (s.repo, &who),
                             (&s.item, &s.dest, &s.seen),
+                            &trust,
                         )
                     },
                     done,
@@ -223,5 +231,46 @@ impl NotesView {
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
         view::page(self, l)
+    }
+}
+
+impl Host for NotesView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.zone.clone(),
+            env.wiring.trust(),
+        )
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        let (task, acts) = self.update(msg);
+        let asks = acts
+            .into_iter()
+            .map(|act| match act {
+                Act::Session { repo, id } => Ask::Session { repo, id },
+            })
+            .collect();
+        Step::with(task, asks)
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.set_projects(at.list(), at.selected());
+        self.open().into()
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.set_profile(who.clone()).into()
     }
 }

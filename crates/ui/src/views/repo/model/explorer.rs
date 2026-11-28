@@ -1,8 +1,8 @@
 mod act;
-pub mod menu;
-pub mod ops;
+pub(crate) mod menu;
+pub(crate) mod ops;
 
-pub use act::{ExplorerKey, Line, Prompt, PromptKind, lines};
+pub(crate) use act::{ExplorerKey, Line, Prompt, PromptKind, lines};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use super::{Effect, RepoModel};
 use crate::widgets::tree::Row;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Mark {
+pub(crate) enum Mark {
     Conflicted,
     Deleted,
     Modified,
@@ -28,7 +28,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    pub fn letter(self) -> &'static str {
+    pub(crate) fn letter(self) -> &'static str {
         match self {
             Mark::Conflicted => "!",
             Mark::Deleted => "D",
@@ -40,7 +40,7 @@ impl Mark {
         }
     }
 
-    pub fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Mark::Conflicted => "conflicted",
             Mark::Deleted => "deleted",
@@ -52,7 +52,7 @@ impl Mark {
         }
     }
 
-    pub fn of(kind: ChangeKind) -> Self {
+    pub(crate) fn of(kind: ChangeKind) -> Self {
         match kind {
             ChangeKind::Added => Mark::Added,
             ChangeKind::Modified => Mark::Modified,
@@ -68,7 +68,7 @@ fn strongest(a: Option<Mark>, b: Mark) -> Mark {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Counts {
+pub(crate) struct Counts {
     pub conflicted: u32,
     pub deleted: u32,
     pub modified: u32,
@@ -92,7 +92,7 @@ impl Counts {
         *n += 1;
     }
 
-    pub fn text(self) -> Option<String> {
+    pub(crate) fn text(self) -> Option<String> {
         let parts: Vec<String> = [
             (self.conflicted, "conflicted"),
             (self.deleted, "deleted"),
@@ -136,7 +136,7 @@ pub(super) fn committed_marks(c: &mono_git::committed::Committed) -> HashMap<Str
     change_marks(&c.changes)
 }
 
-pub fn change_marks(changes: &[mono_git::state::Change]) -> HashMap<String, Mark> {
+pub(crate) fn change_marks(changes: &[mono_git::state::Change]) -> HashMap<String, Mark> {
     let mut out: HashMap<String, Mark> = HashMap::new();
     for ch in changes {
         let mark = Mark::of(ch.kind);
@@ -153,7 +153,7 @@ pub fn change_marks(changes: &[mono_git::state::Change]) -> HashMap<String, Mark
     out
 }
 
-pub fn rollup(snapshot: &Snapshot) -> (HashMap<String, Mark>, HashMap<String, Counts>) {
+pub(crate) fn rollup(snapshot: &Snapshot) -> (HashMap<String, Mark>, HashMap<String, Counts>) {
     let files = file_marks(snapshot);
     let mut marks = files.clone();
     let mut counts: HashMap<String, Counts> = HashMap::new();
@@ -169,11 +169,12 @@ pub fn rollup(snapshot: &Snapshot) -> (HashMap<String, Mark>, HashMap<String, Co
     (marks, counts)
 }
 
-pub fn marks(snapshot: &Snapshot) -> HashMap<String, Mark> {
+#[cfg(test)]
+pub(crate) fn marks(snapshot: &Snapshot) -> HashMap<String, Mark> {
     rollup(snapshot).0
 }
 
-pub fn removed_paths(prev: Option<&Snapshot>, next: &Snapshot) -> HashSet<String> {
+pub(crate) fn removed_paths(prev: Option<&Snapshot>, next: &Snapshot) -> HashSet<String> {
     let untracked: HashSet<&str> = next.untracked.iter().map(String::as_str).collect();
     let mut out = HashSet::new();
     for c in &next.unstaged {
@@ -219,7 +220,7 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ExplorerId {
+pub(crate) struct ExplorerId {
     pub path: String,
     pub dir: bool,
     pub ignored: bool,
@@ -229,7 +230,7 @@ pub struct ExplorerId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Listing {
+pub(crate) struct Listing {
     pub generation: u64,
     pub seq: u64,
     pub entries: Arc<Vec<DirEntry>>,
@@ -237,7 +238,7 @@ pub struct Listing {
 }
 
 #[derive(Clone, Debug)]
-pub struct LayoutInput {
+pub(crate) struct LayoutInput {
     pub generation: u64,
     pub seq: u64,
     pub snapshot: Arc<Snapshot>,
@@ -291,18 +292,18 @@ impl Gone {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExplorerDoc {
+pub(crate) struct ExplorerDoc {
     pub seq: u64,
     pub rows: Vec<Row<ExplorerId>>,
 }
 
 impl ExplorerDoc {
-    pub fn row(&self, path: &str) -> Option<&Row<ExplorerId>> {
+    pub(crate) fn row(&self, path: &str) -> Option<&Row<ExplorerId>> {
         self.rows.iter().find(|r| r.id.path == path)
     }
 }
 
-pub fn layout(input: &LayoutInput) -> ExplorerDoc {
+pub(crate) fn layout(input: &LayoutInput) -> ExplorerDoc {
     fn walk(
         input: &LayoutInput,
         marks: &HashMap<String, Mark>,
@@ -363,7 +364,7 @@ pub fn layout(input: &LayoutInput) -> ExplorerDoc {
 const RECENT: usize = 8;
 
 #[derive(Debug)]
-pub struct Explorer {
+pub(crate) struct Explorer {
     pub expanded: BTreeSet<String>,
     pub listings: HashMap<String, Listing>,
     pub pending: HashMap<String, u64>,
@@ -415,12 +416,12 @@ impl Explorer {
         self.asked
     }
 
-    pub fn rule_of(&self, path: &str) -> Option<&IgnoreRule> {
+    pub(crate) fn rule_of(&self, path: &str) -> Option<&IgnoreRule> {
         let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
         self.rules.get(dir)?.1.get(name)
     }
 
-    pub fn tooltip(&self, id: &ExplorerId) -> Option<String> {
+    pub(crate) fn tooltip(&self, id: &ExplorerId) -> Option<String> {
         if id.ignored {
             return Some(match self.rule_of(&id.path) {
                 Some(rule) => format!("ignored by {}", rule.describe()),
@@ -433,7 +434,7 @@ impl Explorer {
         id.mark.map(|m| m.word().to_owned())
     }
 
-    pub fn open_dirs(&self) -> Vec<String> {
+    pub(crate) fn open_dirs(&self) -> Vec<String> {
         self.expanded
             .iter()
             .filter(|d| {
@@ -450,13 +451,14 @@ impl Explorer {
             .collect()
     }
 
-    pub fn settled(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn settled(&self) -> bool {
         self.pending.is_empty() && self.doc.get().is_some() && self.shown == self.seq
     }
 }
 
 impl RepoModel {
-    pub fn explorer_live(&self) -> bool {
+    pub(crate) fn explorer_live(&self) -> bool {
         self.explorer.doc.live(self.latest()).is_some()
     }
 

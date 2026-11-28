@@ -3,9 +3,9 @@ use iced_test::selector::{Candidate, Target as Find};
 use mono_core::events::Bus;
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{ph, settings, simulator};
 use crate::views::repo::diff::DiffKey;
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::fixtures::{PAIR, comment, reviewing};
 use crate::views::repo::model::{DiffMsg, RepoModel, Tab};
 use crate::widgets::virtual_list::Port;
@@ -29,8 +29,9 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)

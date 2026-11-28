@@ -160,6 +160,15 @@ impl Palette {
         self.matches.retain(|ix| self.enabled[*ix]);
         self.query = query;
         self.selected = 0;
+        // The first row is the selection: the list starts there too.
+        drop(self.list.scroll_to_row::<()>(0, self.matches.len()));
+    }
+
+    /// A query typed in the open palette: also scrolls the list to its top,
+    /// so the selected first row is the one on screen.
+    pub(crate) fn typed<M: Send + 'static>(&mut self, query: String) -> iced::Task<M> {
+        self.set_query(query);
+        self.list.scroll_to_row(0, self.matches.len())
     }
 
     pub(crate) fn move_selection<M: Send + 'static>(&mut self, delta: isize) -> iced::Task<M> {
@@ -303,6 +312,32 @@ mod tests {
             assert!(listed.contains(&action), "{action:?} missing");
         }
         assert_eq!(palette.matching(), listed);
+    }
+
+    #[test]
+    fn typing_scrolls_the_list_back_to_the_selected_first_row() {
+        let mut palette = Palette::new();
+        palette.scrolled(Port {
+            offset: 400.0,
+            height: 200.0,
+            width: 300.0,
+            content: 2000.0,
+        });
+        assert!(palette.list.offset() > 0.0);
+        let _: iced::Task<()> = palette.typed("a".into());
+        assert_eq!(palette.selected(), palette.matching().first().copied());
+        assert!(palette.list.offset() == 0.0, "the first row is in view");
+        palette.scrolled(Port {
+            offset: 400.0,
+            height: 200.0,
+            width: 300.0,
+            content: 2000.0,
+        });
+        palette.open(|_| true);
+        assert!(
+            palette.list.offset() == 0.0,
+            "a reopened palette starts at the top"
+        );
     }
 
     #[test]

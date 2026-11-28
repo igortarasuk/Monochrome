@@ -1,17 +1,22 @@
 use iced::widget::scrollable::Viewport;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, container, mouse_area, row, space};
-use iced::{Element, Length, Point};
+use iced::{Element, Length, Point, Task};
 use mono_core::domain::RepoId;
 
-use super::Message;
+use super::{App, Message, keyed};
 use crate::icons::ui::{self, Ui};
+use crate::keymap::Action;
 use crate::keymap::GroupAction;
+use crate::pages::Page;
+use crate::tabs::SplitAct;
 use crate::tabs::{
     self, TAB_GAP, TAB_SPACING, Tab, TabIcon, close_rect, elide_middle, tab_height, tab_width,
     title_room,
 };
 use crate::theme::{self, Look, color};
+use crate::views::repo::RepoView;
+use crate::views::repo::model::{self as repo_model};
 use crate::widgets::menu::{self, Item, Nav, Trigger};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,10 +291,65 @@ pub(super) fn strip<'a>(
     l: Look,
     items: &[TabItem],
     scroll: Option<(iced::widget::Id, OnScroll<'a>)>,
-    hidden_left: bool,
+    offset: f32,
     end: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    strip_with_menu(l, items, None, scroll, (hidden_left, 0.0), end)
+    strip_with_menu(l, items, None, scroll, offset, end)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Geometry {
+    pub(super) widths: Vec<f32>,
+    pub(super) total: f32,
+    pub(super) view: f32,
+    pub(super) offset: f32,
+    pub(super) over: bool,
+}
+
+impl Geometry {
+    pub(super) fn of(l: Look, items: &[TabItem], bar: f32, offset: f32) -> Self {
+        let widths = fitted(l, items, bar);
+        let total: f32 = widths.iter().map(|w| w + TAB_SPACING).sum();
+        let over = total > bar;
+        let view = if over { bar - 2.0 * MARK_W } else { bar };
+        let offset = offset.clamp(0.0, (total - view).max(0.0));
+        Self {
+            widths,
+            total,
+            view,
+            offset,
+            over,
+        }
+    }
+
+    pub(super) fn of_view(l: Look, items: &[TabItem], view: f32, offset: f32) -> Self {
+        Self::of(l, items, view + 2.0 * MARK_W, offset)
+    }
+
+    pub(super) fn hidden_left(&self) -> bool {
+        self.over && self.offset > 0.5
+    }
+
+    pub(super) fn hidden_right(&self) -> bool {
+        self.over && self.total > self.offset + self.view + 0.5
+    }
+
+    pub(super) fn reveal(&self, active: usize) -> Option<f32> {
+        let x = tabs::reveal_offset(&self.widths, active, self.offset, self.view)?;
+        Some(x.min(self.total - self.view).max(0.0))
+    }
+}
+
+fn gutter<'a>(l: Look, shown: bool, glyph: Ui) -> Element<'a, Message> {
+    let face: Element<'a, Message> = if shown {
+        ui::view(glyph, l.meta()).into()
+    } else {
+        space().into()
+    };
+    container(face)
+        .center_x(MARK_W)
+        .center_y(tab_height(l))
+        .into()
 }
 
 pub(super) fn strip_with_menu<'a>(
@@ -297,20 +357,17 @@ pub(super) fn strip_with_menu<'a>(
     items: &[TabItem],
     project: Option<RepoId>,
     scroll: Option<(iced::widget::Id, OnScroll<'a>)>,
-    (hidden_left, offset): (bool, f32),
+    offset: f32,
     end: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let h = tab_height(l);
     let items = items.to_vec();
     let scroll = scroll.map(|(id, f)| (id, std::rc::Rc::new(f)));
     let bar = iced::widget::responsive(move |size| {
-        let ws = fitted(l, &items, size.width);
-        let total: f32 = ws.iter().map(|w| w + TAB_SPACING).sum();
-        let over = total > size.width + 0.5;
-        let hidden_right = over && total > offset + size.width - MARK_W + 0.5;
-        let tabs = row(items.iter().zip(ws).flat_map(|(i, w)| {
+        let g = Geometry::of(l, &items, size.width, offset);
+        let tabs = row(items.iter().zip(&g.widths).flat_map(|(i, w)| {
             [
-                tab_view(l, i, w, project),
+                tab_view(l, i, *w, project),
                 swatch(TAB_SPACING, h, l.border(), 0.0).into(),
             ]
         }));
@@ -320,26 +377,19 @@ pub(super) fn strip_with_menu<'a>(
             let on_scroll = on_scroll.clone();
             bar = bar.id(id.clone()).on_scroll(move |v| on_scroll(v));
         }
-        let mut line = row![bar].align_y(iced::alignment::Vertical::Center);
-        if hidden_right {
-            line = line.push(
-                container(ui::view(Ui::CaretRight, l.meta()))
-                    .center_x(MARK_W)
-                    .center_y(h),
-            );
+        if !g.over {
+            return bar.into();
         }
-        line.into()
+        row![
+            gutter(l, g.hidden_left(), Ui::CaretLeft),
+            bar,
+            gutter(l, g.hidden_right(), Ui::CaretRight),
+        ]
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
     });
-    let bar = container(bar).width(Length::Fill).height(h);
-    let mut line = row![].align_y(iced::alignment::Vertical::Center);
-    if hidden_left {
-        line = line.push(
-            container(ui::view(Ui::CaretLeft, l.meta()))
-                .center_x(MARK_W)
-                .center_y(h),
-        );
-    }
-    line = line.push(bar);
+    let mut line = row![container(bar).width(Length::Fill).height(h)]
+        .align_y(iced::alignment::Vertical::Center);
     if let Some(end) = end {
         line = line.push(end);
     }
@@ -399,5 +449,256 @@ pub(super) fn menu_view<'a>(l: Look, open: &StripMenu) -> Element<'a, Message> {
 
 pub(super) fn reveal(l: Look, items: &[TabItem], offset: f32, view: f32) -> Option<f32> {
     let active = items.iter().position(|i| i.on)?;
-    tabs::reveal_offset(&fitted(l, items, view + MARK_W), active, offset, view)
+    Geometry::of_view(l, items, view, offset).reveal(active)
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct StripState {
+    pub(super) offset: f32,
+    pub(super) width: Option<f32>,
+    pub(super) seen: Option<(Tab, usize)>,
+    pub(super) pending: bool,
+}
+
+pub(super) type StripSig = (Vec<(u32, Option<Tab>, usize)>, Option<Tab>);
+
+impl App {
+    pub(super) fn strip_nav(&mut self, m: menu::Msg<StripAct>) -> Task<Message> {
+        let Some(open) = &mut self.strip_menu else {
+            return Task::none();
+        };
+        match m {
+            menu::Msg::Act(act) => self.strip_pick(act),
+            menu::Msg::Hover(path) => {
+                open.nav.hover(&path);
+                Task::none()
+            }
+            menu::Msg::Open(path) => {
+                let items = items(open.kind);
+                open.nav.open(&path, &items);
+                Task::none()
+            }
+            menu::Msg::Dismiss => {
+                self.strip_menu = None;
+                Task::none()
+            }
+        }
+    }
+
+    pub(super) fn strip_pick(&mut self, act: StripAct) -> Task<Message> {
+        let Some(open) = self.strip_menu.take() else {
+            return Task::none();
+        };
+        if self.rail.model.selected() != Some(open.project) {
+            return Task::none();
+        }
+        let focus = keyed(
+            open.project,
+            self.projects
+                .get_mut(&open.project)
+                .map_or_else(Task::none, |v| {
+                    v.apply(repo_model::Msg::Split(SplitAct::FocusGroup(open.group)))
+                }),
+        );
+        let then = match act {
+            StripAct::NewFile => self.perform(Action::NewFile),
+            StripAct::OpenFile => self.perform(Action::OpenFile),
+            StripAct::SearchProject => self.perform(Action::SearchProject),
+            StripAct::Group(g) => self.perform(Action::Group(g)),
+            StripAct::NewTerminal => self.on_selected(RepoView::new_terminal),
+            StripAct::Close | StripAct::CloseOthers | StripAct::CloseAll => {
+                return focus.chain(self.close_from_menu(open.project, open.group, open.kind, act));
+            }
+        };
+        focus.chain(then)
+    }
+
+    pub(super) fn close_from_menu(
+        &mut self,
+        project: RepoId,
+        group: u32,
+        kind: StripKind,
+        act: StripAct,
+    ) -> Task<Message> {
+        let StripKind::Tab(ix) = kind else {
+            return Task::none();
+        };
+        let split = match act {
+            StripAct::Close => SplitAct::Close { group, ix },
+            StripAct::CloseOthers => SplitAct::CloseOthers { group, ix },
+            StripAct::CloseAll => SplitAct::CloseGroup,
+            _ => return Task::none(),
+        };
+        keyed(
+            project,
+            self.projects
+                .get_mut(&project)
+                .map_or_else(Task::none, |v| v.apply(repo_model::Msg::Split(split))),
+        )
+    }
+
+    pub(super) fn group_items(
+        &self,
+        v: &RepoView,
+        g: &mono_core::layout::splits::Group<Tab>,
+        focused: bool,
+        page: Option<Page>,
+    ) -> Vec<TabItem> {
+        let id = v.id();
+        let project = move |m: repo_model::Msg| Message::Project(id, m.into());
+        let slot = |ix| TabSlot {
+            group: Some(g.id),
+            ix,
+        };
+        let mut items: Vec<TabItem> = g
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(ix, t)| {
+                let group = g.id;
+                TabItem {
+                    tab: t.clone(),
+                    slot: slot(ix),
+                    icon: v.tab_icon(t),
+                    hits: match t {
+                        Tab::Search => v.model.search_hits(),
+                        _ => None,
+                    },
+                    label: matches!(t, Tab::History).then(|| v.name().to_owned()),
+                    dirty: match t {
+                        Tab::File(rel) | Tab::Preview(rel) => v
+                            .model
+                            .editors
+                            .model(rel)
+                            .is_some_and(mono_core::editor::EditorModel::is_dirty),
+                        _ => false,
+                    },
+                    preview: v.model.tabs.is_preview(t),
+                    hovered: self.hovered(slot(ix), t),
+                    on: ix == g.active && !(focused && page.is_some()),
+                    press: project(repo_model::Msg::Split(SplitAct::Press { group, ix })),
+                    close: project(repo_model::Msg::Split(SplitAct::Close { group, ix })),
+                }
+            })
+            .collect();
+        if focused {
+            items.extend(self.page_tabs(Some(g.id), g.tabs.len()));
+        }
+        items
+    }
+
+    pub(super) fn hovered(&self, slot: TabSlot, tab: &Tab) -> bool {
+        self.tab_hover
+            .as_ref()
+            .is_some_and(|(s, t)| *s == slot && t == tab)
+    }
+
+    pub(super) fn tab_at(&self, slot: TabSlot) -> Option<Tab> {
+        let page = |ix: usize| self.open.get(ix).map(|p| Tab::Page(*p));
+        let Some(v) = self.selected() else {
+            return slot.group.is_none().then(|| page(slot.ix)).flatten();
+        };
+        let layout = v.model.tabs.layout();
+        let g = layout.group(slot.group?)?;
+        match g.tabs.get(slot.ix) {
+            Some(t) => Some(t.clone()),
+            None if g.id == layout.focus() => page(slot.ix - g.tabs.len()),
+            None => None,
+        }
+    }
+
+    pub(super) fn strip_signature(&self) -> StripSig {
+        let page = match self.active_tab() {
+            Some(t @ Tab::Page(_)) => Some(t.clone()),
+            _ => None,
+        };
+        let Some(v) = self.selected() else {
+            return (Vec::new(), page);
+        };
+        let groups = v
+            .model
+            .tabs
+            .layout()
+            .groups()
+            .iter()
+            .map(|g| (g.id, g.active_tab().cloned(), g.tabs.len()))
+            .collect();
+        (groups, page)
+    }
+
+    pub(super) fn reveal_tabs(&mut self) -> Task<Message> {
+        let Some(v) = self.selected() else {
+            return Task::none();
+        };
+        let id = v.id();
+        let layout = v.model.tabs.layout();
+        let focus = layout.focus();
+        let page = match self.active_tab() {
+            Some(Tab::Page(p)) => Some(*p),
+            _ => None,
+        };
+        let groups: Vec<(u32, Vec<TabItem>)> = layout
+            .groups()
+            .into_iter()
+            .map(|g| (g.id, self.group_items(v, g, g.id == focus, page)))
+            .collect();
+        let l = self.look;
+        let live: Vec<u32> = groups.iter().map(|(g, _)| *g).collect();
+        self.strips.retain(|(p, g), _| *p != id || live.contains(g));
+        let mut tasks = Vec::new();
+        for (group, items) in groups {
+            let active = items
+                .iter()
+                .find(|i| i.on)
+                .map(|i| (i.tab.clone(), items.len()));
+            let st = self.strips.entry((id, group)).or_default();
+            if st.seen != active {
+                st.seen = active;
+                st.pending = true;
+            }
+            let Some(view) = st.width.filter(|_| st.pending) else {
+                continue;
+            };
+            st.pending = false;
+            if let Some(x) = reveal(l, &items, st.offset, view) {
+                st.offset = x;
+                tasks.push(iced::widget::operation::scroll_to(
+                    strip_id(id, group),
+                    iced::widget::scrollable::AbsoluteOffset {
+                        x: Some(x),
+                        y: None,
+                    },
+                ));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    pub(super) fn page_tabs(&self, group: Option<u32>, from: usize) -> Vec<TabItem> {
+        let active = self.active_tab();
+        self.open
+            .iter()
+            .enumerate()
+            .map(|(ix, p)| {
+                let tab = Tab::Page(*p);
+                let slot = TabSlot {
+                    group,
+                    ix: from + ix,
+                };
+                TabItem {
+                    slot,
+                    icon: crate::tabs::TabIcon::Glyph(crate::tabs::page_glyph(*p)),
+                    hits: None,
+                    label: None,
+                    on: active == Some(&tab),
+                    dirty: false,
+                    preview: false,
+                    hovered: self.hovered(slot, &tab),
+                    press: Message::FocusPage(*p),
+                    close: Message::ClosePage(*p),
+                    tab,
+                }
+            })
+            .collect()
+    }
 }

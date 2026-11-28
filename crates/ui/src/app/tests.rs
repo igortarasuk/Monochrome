@@ -8,14 +8,45 @@ mod terminal;
 
 use std::fmt::Write as _;
 
+use super::boot::{Config, settings, window_settings};
+use super::bus::bus_events;
+use super::chords::{changes_key, chord_of, explorer_key, function_key, punct_of};
+use super::refreshers::{
+    DiagnosticsWatch, PipelineWatch, diagnostics_events, pipeline_events, refresh_period,
+};
+use super::strip::TabItem;
+use super::view::NO_PROJECT;
+use super::window::drag_event;
 use super::*;
 use crate::icons::ui::Ui;
+use crate::keymap::{self, GroupAction, Key};
+use crate::kit;
+use crate::layout::Pane;
+use crate::pages::{self, menu_key};
+use crate::palette;
+use crate::tabs::SplitAct;
 use crate::testing::ph;
+use crate::theme::{self, color};
+use crate::views::board;
+use crate::views::calendar::{self, CalendarView};
 use crate::views::projects::model::{Loaded, Project, Registry};
+use crate::views::repo::model::WorkspaceTab;
 use crate::views::repo::model::fixtures::{at, loaded};
+use crate::views::search;
+use crate::views::secrets::let_go_event;
 use crate::views::session;
+use crate::widgets::menu;
+use iced::Size;
+use iced::futures::Stream;
+use iced::keyboard::key::Named;
+use iced::window;
+use mono_core::events::Bus;
+use mono_core::layout::splits::Axis;
+use mono_core::settings::{Scope, Setting};
+use mono_core::zone::LocalZone;
 use mono_git::read::DirEntry;
 use mono_git::state::HeadState;
+use std::time::Instant;
 
 #[test]
 fn only_plain_arrows_and_enter_are_menu_keys() {
@@ -147,19 +178,20 @@ fn app() -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: None,
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        agents: crate::testing::wiring(),
+        pool: Pool::new(rt.handle().clone()),
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let none = || std::ffi::OsString::from("/nonexistent/bin");
     app.rail = std::mem::replace(
         &mut app.rail,
-        ProjectsView::new(Pool(rt.handle().clone()), None),
+        ProjectsView::new(Pool::new(rt.handle().clone()), None, LocalZone::utc()),
     )
     .with_search_path(none());
-    app.calendar = CalendarView::new(
-        Pool(rt.handle().clone()),
+    app.pages.calendar = CalendarView::new(
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
-        time::UtcOffset::UTC,
+        mono_core::zone::LocalZone::utc(),
     )
     .with_search_path(none());
     (app, rt)
@@ -200,8 +232,9 @@ fn with_projects(names: &[&str]) -> (App, tokio::runtime::Runtime, Vec<RepoId>) 
                 String::new(),
                 "/".into(),
                 None,
-                Pool(rt.handle().clone()),
+                Pool::new(rt.handle().clone()),
                 Bus::new(),
+                crate::testing::wiring(),
             ),
         );
         let fake = mono_agents::harness::fake::FakeHarness::replay(Vec::new());
@@ -507,10 +540,10 @@ fn a_draft_made_on_the_board_opens_the_skills_page_on_it() {
         repo: ids[1],
         skill,
     };
-    let _ = app.update(Message::Board(made));
+    let _ = app.update(Message::Page(pages::Msg::Board(made)));
     assert_eq!(app.active_tab(), Some(&Tab::Page(Page::Skills)));
-    assert_eq!(app.skills.model.repo(), Some(ids[1]));
-    assert_eq!(app.skills.model.selected, Some(skill));
+    assert_eq!(app.pages.skills.model.repo(), Some(ids[1]));
+    assert_eq!(app.pages.skills.model.selected, Some(skill));
 }
 
 #[test]
@@ -539,7 +572,7 @@ fn pages_are_tabs_shared_by_every_project() {
         Chord::ctrl(Key::Char('w')),
         iced::event::Status::Ignored,
     ));
-    assert!(app.pages.is_empty());
+    assert!(app.open.is_empty());
     assert_eq!(app.active_tab(), None);
     let _ = app.update(Message::Run(Action::SelectProject(ids[0])));
     assert_eq!(app.active_tab(), None);
@@ -881,8 +914,9 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
         paths: vec![],
         db: Some(dir.join("m.db")),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        agents: crate::testing::wiring(),
+        pool: Pool::new(rt.handle().clone()),
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let id = RepoId::new();
     let project = Project {
@@ -911,7 +945,7 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
 }
 
 #[test]
-fn bus_events_off_ui_jobs_and_the_subscription() {
+fn bus_events_pool_jobs_and_the_subscription() {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let bus = Bus::new();
     let handle = BusHandle(bus.clone());
@@ -930,9 +964,9 @@ fn bus_events_off_ui_jobs_and_the_subscription() {
         got,
         Some(Message::Bus(Event::RepoChanged { generation: 3, .. }))
     ));
-    let done = crate::testing::drain(Task::perform(off_ui(|| 40 + 2), |n| n));
-    assert_eq!(done, [Some(42)]);
     let (mut app, _rt) = app();
+    let done = crate::testing::drain(app.pool.task(|| 40 + 2, |n| n));
+    assert_eq!(done, [Some(42)]);
     let _ = app.subscription();
     app.hud.toggle();
     let _ = app.subscription();
@@ -1146,7 +1180,7 @@ fn the_monos_plus_opens_its_page() {
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(app.pages.contains(&Page::Monos));
+    assert!(app.open.contains(&Page::Monos));
     assert!(found(&app, "Reading monos…"));
     assert!(found(&app, "No monos yet"));
 }
@@ -1155,9 +1189,12 @@ fn the_monos_plus_opens_its_page() {
 fn ctrl_shift_s_opens_the_calendar_page_and_reads_the_cycle() {
     let (mut app, _rt) = app();
     chord(&mut app, Chord::ctrl_shift(Key::Char('s')));
-    assert!(app.pages.contains(&Page::Calendar));
+    assert!(app.open.contains(&Page::Calendar));
     assert_eq!(app.active_tab(), Some(&Tab::Page(Page::Calendar)));
-    assert!(app.calendar.model.loading, "the first read is on its way");
+    assert!(
+        app.pages.calendar.model.loading,
+        "the first read is on its way"
+    );
     assert!(found(&app, "reading the cycle…"));
     assert!(found(&app, "Sprint"));
 }
@@ -1174,7 +1211,7 @@ fn the_rails_calendar_row_opens_the_page_above_the_monos() {
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(app.pages.contains(&Page::Calendar));
+    assert!(app.open.contains(&Page::Calendar));
 }
 
 #[test]
@@ -1182,7 +1219,7 @@ fn the_palette_calendar_actions_open_the_page_and_act() {
     use crate::views::calendar::model::CalendarAction;
     let (mut app, _rt) = app();
     let _ = app.perform(Action::Calendar(CalendarAction::PlanWeek));
-    assert!(app.calendar_shown() && app.calendar.model.plan_open);
+    assert!(app.front_page() == Some(Page::Calendar) && app.pages.calendar.model.plan_open);
 }
 
 #[test]
@@ -1190,11 +1227,11 @@ fn escape_on_the_calendar_page_closes_its_number_box_first() {
     use crate::views::calendar::model::Msg as CalMsg;
     let (mut app, _rt) = app();
     let _ = app.perform(Action::OpenPage(Page::Calendar));
-    let _ = app.calendar.apply(CalMsg::TargetOpen);
-    assert!(app.calendar.model.target_box.is_some());
+    let _ = app.pages.calendar.apply(CalMsg::TargetOpen);
+    assert!(app.pages.calendar.model.target_box.is_some());
     chord(&mut app, Chord::plain(Key::Escape));
-    assert!(app.calendar.model.target_box.is_none());
-    assert!(app.calendar_shown(), "the page stays");
+    assert!(app.pages.calendar.model.target_box.is_none());
+    assert!(app.front_page() == Some(Page::Calendar), "the page stays");
 }
 
 #[test]
@@ -1206,14 +1243,17 @@ fn escape_from_a_focused_input_of_the_calendar_panel_closes_the_panel() {
     ] {
         let (mut app, _rt, ids) = with_projects(&["acme"]);
         calendar_ready(&mut app, ids[0]);
-        let _ = app.calendar.apply(typed);
-        assert!(app.calendar.model.selected.is_some());
+        let _ = app.pages.calendar.apply(typed);
+        assert!(app.pages.calendar.model.selected.is_some());
         let _ = app.update(Message::Chord(
             Chord::plain(Key::Escape),
             iced::event::Status::Captured,
         ));
-        assert!(app.calendar.model.selected.is_none(), "the panel is gone");
-        assert!(app.calendar_shown(), "the page stays");
+        assert!(
+            app.pages.calendar.model.selected.is_none(),
+            "the panel is gone"
+        );
+        assert!(app.front_page() == Some(Page::Calendar), "the page stays");
     }
 }
 
@@ -1247,8 +1287,9 @@ fn app_on(db: &std::path::Path) -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: Some(db.to_owned()),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        agents: crate::testing::wiring(),
+        pool: Pool::new(rt.handle().clone()),
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let _ = app.update(Message::WidthLoaded(layout::read_width(db)));
     (app, rt)
@@ -1455,11 +1496,11 @@ fn a_left_release_or_a_lost_focus_lets_go_of_a_drawn_secret() {
     let up = |b| iced::Event::Mouse(Event::ButtonReleased(b));
     assert!(matches!(
         let_go_event(up(Button::Left), status, id),
-        Some(Message::LetGoSecret)
+        Some(crate::views::secrets::Msg::LetGo)
     ));
     assert!(matches!(
         let_go_event(iced::Event::Window(window::Event::Unfocused), status, id),
-        Some(Message::LetGoSecret)
+        Some(crate::views::secrets::Msg::LetGo)
     ));
     assert!(let_go_event(up(Button::Right), status, id).is_none());
     assert!(let_go_event(iced::Event::Window(window::Event::Focused), status, id).is_none());
@@ -1789,7 +1830,7 @@ fn tabs_keep_their_width_cut_titles_in_the_middle_and_close_on_a_square() {
     let items = vec![item(long, true), item("b.rs", false)];
     let widths = strip::widths(l, &items);
     assert_eq!(widths, [TAB_MAX, TAB_MIN], "clamped, never squeezed");
-    let el = strip::strip(l, &items, None, false, None);
+    let el = strip::strip(l, &items, None, 0.0, None);
     let mut ui = iced_test::Simulator::with_size(
         crate::testing::settings(),
         iced::Size::new(200.0, 60.0),
@@ -1816,7 +1857,7 @@ fn tabs_keep_their_width_cut_titles_in_the_middle_and_close_on_a_square() {
         iced_test::Simulator::with_size(
             crate::testing::settings(),
             iced::Size::new(600.0, 60.0),
-            strip::strip(l, &items, None, false, None),
+            strip::strip(l, &items, None, 0.0, None),
         )
     };
     let mut ui = wide(vec![item(long, true)]);
@@ -2662,20 +2703,24 @@ fn board_with_task(app: &mut App) -> mono_core::domain::Task {
     };
     let doc = build(vec![t.clone()], vec![], vec![repo]);
     let laid = layout(&doc, &crate::widgets::tree::Expanded::default());
-    let _ = app.update(Message::Board(board::Msg::Model(B::Loaded {
-        generation: 1,
-        seq: 0,
-        result: Ok((Arc::new(doc), Arc::new(laid))),
-    })));
-    let _ = app.update(Message::Board(board::Msg::Model(B::Select(t.id))));
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
+        B::Loaded {
+            generation: 1,
+            seq: 0,
+            result: Ok((Arc::new(doc), Arc::new(laid))),
+        },
+    ))));
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
+        B::Select(t.id),
+    ))));
     t
 }
 
 fn jump(app: &mut App, repo: RepoId) {
-    let _ = app.update(Message::Board(board::Msg::Jump {
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Jump {
         repo,
         branch: "feat".into(),
-    }));
+    })));
 }
 
 #[test]
@@ -2710,7 +2755,7 @@ fn a_chip_for_an_unknown_or_archived_project_is_a_notice() {
     board_with_task(&mut app);
     jump(&mut app, RepoId::new());
     assert!(app.reveal.is_none(), "nothing left pending");
-    let n = app.board.model.notice.clone().unwrap();
+    let n = app.pages.board.model.notice.clone().unwrap();
     assert!(n.error && n.text.contains("not registered or is archived"));
     let archived = Project {
         id: RepoId::new(),
@@ -2735,12 +2780,12 @@ fn a_chip_for_an_unknown_or_archived_project_is_a_notice() {
         }
         .into(),
     ));
-    let _ = app.update(Message::Board(board::Msg::Model(
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
         crate::views::board::model::Msg::Dismiss,
-    )));
+    ))));
     jump(&mut app, id);
     assert!(app.reveal.is_none() && !app.projects.contains_key(&id));
-    assert!(app.board.model.notice.is_some());
+    assert!(app.pages.board.model.notice.is_some());
 }
 
 #[test]
@@ -2761,38 +2806,47 @@ fn esc_and_menu_keys_reach_only_the_tab_showing() {
         !found(&app, "[ENG-1] fix the thing"),
         "the project's layer hides"
     );
-    let _ = app.update(Message::Board(board::Msg::Model(
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
         crate::views::board::model::Msg::Action(crate::views::board::model::BoardAction::NewTask),
-    )));
-    assert!(app.board.model.prompt.is_some());
+    ))));
+    assert!(app.pages.board.model.prompt.is_some());
     let _ = app.update(Message::Chord(
         Chord::plain(Key::Escape),
         iced::event::Status::Ignored,
     ));
-    assert!(app.board.model.prompt.is_none(), "the Board took it");
+    assert!(app.pages.board.model.prompt.is_none(), "the Board took it");
     assert!(
         project(&mut app, ids[0]).model.attach_menu().is_some(),
         "the hidden project kept its menu"
     );
-    let _ = app.update(Message::Board(board::Msg::Model(
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
         crate::views::board::model::Msg::OpenRepoMenu { at: (0.0, 0.0) },
-    )));
-    assert!(app.board.takes_keys());
+    ))));
+    assert!(app.pages.board.takes_keys());
     let _ = app.update(Message::Chord(
         Chord::plain(Key::Escape),
         iced::event::Status::Ignored,
     ));
-    assert!(!app.board.takes_keys());
-    let _ = app.update(Message::Board(board::Msg::Model(
+    assert!(!app.pages.board.takes_keys());
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
         crate::views::board::model::Msg::OpenRepoMenu { at: (0.0, 0.0) },
-    )));
+    ))));
     let _ = app.update(Message::Chord(
         Chord::plain(Key::Down),
         iced::event::Status::Ignored,
     ));
-    let nav = app.board.model.menu.as_ref().unwrap().nav.path().to_vec();
+    let nav = app
+        .pages
+        .board
+        .model
+        .menu
+        .as_ref()
+        .unwrap()
+        .nav
+        .path()
+        .to_vec();
     assert_eq!(nav, [0], "the Board's menu moved");
-    assert_eq!(app.board.model.selected, Some(t.id));
+    assert_eq!(app.pages.board.model.selected, Some(t.id));
     let _ = app.update(Message::Chord(
         Chord::ctrl(Key::Char('w')),
         iced::event::Status::Ignored,
@@ -2807,12 +2861,15 @@ fn esc_and_menu_keys_reach_only_the_tab_showing() {
 fn leaving_the_board_tab_saves_the_purpose_draft() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
     let t = board_with_task(&mut app);
-    let _ = app.update(Message::Board(board::Msg::Model(
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
         crate::views::board::model::Msg::PurposeEdited("why".into()),
-    )));
-    assert!(!app.board.model.saving(t.id));
+    ))));
+    assert!(!app.pages.board.model.saving(t.id));
     let _ = app.update(Message::Run(Action::OpenPage(Page::Infra)));
-    assert!(app.board.model.saving(t.id), "Blur on leaving the tab");
+    assert!(
+        app.pages.board.model.saving(t.id),
+        "Blur on leaving the tab"
+    );
 }
 
 mod forge {
@@ -2875,7 +2932,7 @@ mod forge {
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::create_dir_all(dir.join("home")).unwrap();
         let g = |argv: &[&str]| {
-            git.run(&repo, argv, Duration::from_secs(30)).unwrap();
+            git.raw(&repo, argv, Duration::from_secs(30)).unwrap();
         };
         g(&["init", "-q", "-b", "main"]);
         g(&["commit", "-q", "--allow-empty", "-m", "base"]);
@@ -2970,25 +3027,26 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool: Pool::new(rt.handle().clone()),
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
         app.runners = runners;
         load(&mut app, 1, std::slice::from_ref(&project));
         assert!(!app.refresher.running());
         assert_eq!(queries(&rx), 0);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         assert!(app.refresher.running());
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "started once");
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(queries(&rx), 0, "unchanged: not restarted");
         let old = app.refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(1800));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
         rx.recv_timeout(WAIT).unwrap();
@@ -3005,10 +3063,10 @@ mod forge {
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0);
         let old = app.refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(0));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
         assert!(!app.refresher.running() && crate::refresher::ended(&rt, old));
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         let running = app.refresher.watch().unwrap();
         rx.recv_timeout(WAIT).unwrap();
@@ -3022,8 +3080,9 @@ mod forge {
             paths: vec![],
             db: Some(db.to_owned()),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool: Pool::new(rt.handle().clone()),
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
         app.runners = runners;
@@ -3046,7 +3105,7 @@ mod forge {
         let (db, project) = registered(dir.path());
         let (mut app, rx) = boot_on(&rt, &db);
         load(&mut app, 1, std::slice::from_ref(&project));
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         rx.recv_timeout(WAIT).unwrap();
         let old = app.refresher.watch().unwrap();
@@ -3057,13 +3116,53 @@ mod forge {
             .unwrap();
         let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
         settle(&mut app, task);
-        assert_eq!(app.refresh_secs, Some(1800));
+        assert_eq!(app.refresh.as_ref().map(|p| p.secs), Some(1800));
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "restarted once");
         let (mut no_db, _rt) = super::app();
         let task = no_db.update(Message::Settings(views::settings::Msg::RefreshChanged));
         assert!(crate::testing::drain(task).is_empty());
+    }
+
+    #[test]
+    fn changing_the_git_binary_restarts_the_refreshers_and_an_unchanged_one_does_not() {
+        use mono_core::settings::{Scope, Settings};
+        use mono_git::settings::GitSettings;
+        let rt = multi();
+        let dir = tempfile::tempdir().unwrap();
+        let (db, project) = registered(dir.path());
+        let (mut app, rx) = boot_on(&rt, &db);
+        load(&mut app, 1, std::slice::from_ref(&project));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::default()));
+        settle(&mut app, task);
+        rx.recv_timeout(WAIT).unwrap();
+        let old = app.refresher.watch().unwrap();
+        let old_ci = app.pipeline_refresher.watch().unwrap();
+        let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
+        settle(&mut app, task);
+        assert_eq!(queries(&rx), 0, "the same binary: not restarted");
+        let settings = Settings::open_at(&db).unwrap();
+        let mut git = GitSettings::load(&settings, &Scope::Global).unwrap();
+        let binary = crate::testing::isolated_git(dir.path()).binary;
+        git.binary = binary.display().to_string();
+        git.save(&settings, &Scope::Global).unwrap();
+        let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
+        settle(&mut app, task);
+        assert_eq!(
+            app.refresh.as_ref().map(|p| p.git.as_str()),
+            Some(git.binary.as_str())
+        );
+        assert!(
+            crate::refresher::ended(&rt, old),
+            "the merge request one stopped"
+        );
+        assert!(
+            crate::refresher::ended(&rt, old_ci),
+            "the pipeline one stopped"
+        );
+        rx.recv_timeout(WAIT).unwrap();
+        assert!(app.refresher.running() && app.pipeline_refresher.running());
     }
 
     #[test]
@@ -3078,7 +3177,7 @@ mod forge {
             meta: RepoMeta::default(),
         };
         let (mut app, rx) = boot_on(&rt, &db);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 1, &[project.clone(), other]);
         rx.recv_timeout(WAIT).unwrap();
@@ -3106,8 +3205,9 @@ mod forge {
             paths: vec![],
             db: Some(dir.path().to_owned()),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool: Pool::new(rt.handle().clone()),
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let project = Project {
             id: RepoId::new(),
@@ -3116,16 +3216,18 @@ mod forge {
             meta: RepoMeta::default(),
         };
         load(&mut app, 1, &[project]);
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         assert!(!app.refresher.running(), "a directory is not a database");
         assert!(!app.pipeline_refresher.running());
+        let again = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
+        assert_eq!(again.units(), 2, "both starts are tried again");
     }
 
     #[test]
     fn no_database_no_refresher() {
         let (mut app, _rt) = super::app();
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         assert!(!app.refresher.running());
         assert!(!app.pipeline_refresher.running());
@@ -3148,25 +3250,26 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool: Pool::new(rt.handle().clone()),
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, counts) = counting_with(b"[]");
         app.runners = runners;
         load(&mut app, 1, std::slice::from_ref(&project));
         assert!(!app.pipeline_refresher.running(), "the period is unread");
         assert_eq!(ci_queries(&counts), 0);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         assert!(app.pipeline_refresher.running());
         counts.ci.recv_timeout(WAIT).unwrap();
         assert_eq!(ci_queries(&counts), 0, "started once");
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(ci_queries(&counts), 0, "unchanged: not restarted");
         let old = app.pipeline_refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(1800));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(
             crate::refresher::ended(&rt, old),
@@ -3184,10 +3287,10 @@ mod forge {
         assert!(crate::refresher::ended(&rt, old), "a new set restarts it");
         counts.ci.recv_timeout(WAIT).unwrap();
         let old = app.pipeline_refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(0));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
         assert!(!app.pipeline_refresher.running() && crate::refresher::ended(&rt, old));
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         let running = app.pipeline_refresher.watch().unwrap();
         let _ = crate::testing::drain(app.update(Message::CloseRequested));
@@ -3386,8 +3489,9 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool: Pool::new(rt.handle().clone()),
+            zone: mono_core::zone::LocalZone::utc(),
         });
         let fixture = include_bytes!("../../../../tests/fixtures/ci/glab_ci_get_branch.json");
         let (runners, _counts) = counting_with(fixture);
@@ -3396,7 +3500,7 @@ mod forge {
         let _ = app.update(Message::Rail(projects::Msg::Open(id)));
         on_main(&mut app, id);
         let events = Box::pin(pipeline_events(&PipelineWatch(app.pipeline_cache.clone())));
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         let next = |stream: &mut std::pin::Pin<Box<dyn Stream<Item = Message> + Send>>| {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -3460,18 +3564,33 @@ fn the_attach_menu_takes_the_arrow_keys_and_its_layer_is_drawn() {
 
 #[test]
 fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
-    use mono_core::store::{Store, settings};
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
-    let none = crate::testing::drain(refresh_period(db.clone()));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let pool = Pool::new(rt.handle().clone());
+    let none = crate::testing::drain(refresh_period(&pool, db.clone()));
     assert!(matches!(
         none[..],
-        [Message::RefreshSecs(refresher::DEFAULT_SECS)]
+        [Message::RefreshPeriod(refresher::Period {
+            secs: refresher::DEFAULT_SECS,
+            ..
+        })]
     ));
-    let store = Store::open(&db).unwrap();
-    settings::set_text(store.conn(), "global", "forge.refresh_secs", "15").unwrap();
-    let got = crate::testing::drain(refresh_period(db));
-    assert!(matches!(got[..], [Message::RefreshSecs(15)]), "{got:?}");
+    let typed = mono_core::settings::Settings::open_at(&db).unwrap();
+    let fifteen = Setting::ForgeRefreshSecs.parse("15").unwrap();
+    typed
+        .write(&Scope::Global, Setting::ForgeRefreshSecs, &fifteen)
+        .unwrap();
+    let got = crate::testing::drain(refresh_period(&pool, db));
+    assert!(
+        matches!(
+            got[..],
+            [Message::RefreshPeriod(refresher::Period { secs: 15, .. })]
+        ),
+        "{got:?}"
+    );
 }
 
 #[test]
@@ -3719,14 +3838,7 @@ fn a_right_press_on_a_tab_offers_close_others_and_close_all() {
     let mut ui = iced_test::Simulator::with_size(
         crate::testing::settings(),
         iced::Size::new(800.0, 60.0),
-        strip::strip_with_menu(
-            theme::Look::DEFAULT,
-            &items,
-            Some(id),
-            None,
-            (false, 0.0),
-            None,
-        ),
+        strip::strip_with_menu(theme::Look::DEFAULT, &items, Some(id), None, 0.0, None),
     );
     let at = ui.find("a.txt").unwrap();
     let p = iced_test::selector::Bounded::visible_bounds(&at)
@@ -3937,25 +4049,115 @@ fn a_strip_menu_of_a_project_no_longer_shown_does_nothing() {
 #[test]
 fn a_strip_scrolled_away_from_its_start_says_so() {
     let l = theme::Look::DEFAULT;
-    let item = TabItem {
-        tab: Tab::File("a.rs".into()),
-        slot: NOWHERE,
-        icon: crate::tabs::TabIcon::File(crate::icons::Icon::File),
-        dirty: false,
-        preview: false,
-        hovered: false,
-        hits: None,
-        label: None,
-        on: true,
-        press: Message::FocusPanel,
-        close: Message::FocusPanel,
-    };
-    let items = vec![item];
-    let caret = ph(Ui::CaretLeft);
-    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, true, None));
-    assert!(ui.find(caret.as_str()).is_ok());
-    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, false, None));
-    assert!(ui.find(caret.as_str()).is_err());
+    let items = strip_items(30, false, 0);
+    let (left, right) = (ph(Ui::CaretLeft), ph(Ui::CaretRight));
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 100.0, None));
+    assert!(ui.find(left.as_str()).is_ok() && ui.find(right.as_str()).is_ok());
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 0.0, None));
+    assert!(ui.find(left.as_str()).is_err() && ui.find(right.as_str()).is_ok());
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, f32::MAX, None));
+    assert!(ui.find(left.as_str()).is_ok() && ui.find(right.as_str()).is_err());
+    let few = strip_items(1, false, 0);
+    let mut ui = crate::testing::simulator(strip::strip(l, &few, None, 100.0, None));
+    assert!(
+        ui.find(left.as_str()).is_err() && ui.find(right.as_str()).is_err(),
+        "a strip that fits hides nothing, whatever offset was stored"
+    );
+}
+
+fn strip_items(n: usize, long: bool, active: usize) -> Vec<TabItem> {
+    (0..n)
+        .map(|ix| TabItem {
+            tab: Tab::File(if long {
+                format!("a_rather_long_module_name_{ix}.rs")
+            } else {
+                format!("f{ix}.rs")
+            }),
+            slot: strip::TabSlot { group: None, ix },
+            icon: crate::tabs::TabIcon::File(crate::icons::Icon::File),
+            dirty: false,
+            preview: false,
+            hovered: false,
+            hits: None,
+            label: None,
+            on: ix == active,
+            press: Message::FocusPanel,
+            close: Message::FocusPanel,
+        })
+        .collect()
+}
+
+struct Scroller {
+    asked: f32,
+    stored: f32,
+    width: Option<f32>,
+    pending: bool,
+}
+
+impl Scroller {
+    fn step(&mut self, l: theme::Look, items: &[TabItem], bar: f32) -> strip::Geometry {
+        let shown = strip::Geometry::of(l, items, bar, self.stored);
+        if shown.total > shown.view {
+            self.stored = self.asked.min(shown.total - shown.view);
+            self.width = Some(shown.view);
+        }
+        if let Some(view) = self.width.filter(|_| self.pending) {
+            self.pending = false;
+            if let Some(x) = strip::reveal(l, items, self.stored, view) {
+                self.stored = x;
+                self.asked = x;
+            }
+        }
+        shown
+    }
+}
+
+#[test]
+fn every_strip_comes_to_rest_at_once_with_its_active_tab_in_full_view() {
+    let l = theme::Look::DEFAULT;
+    let mut bad = Vec::new();
+    for bar in (150..=1000u16).map(f32::from) {
+        for n in [1, 2, 4, 9, 17, 30] {
+            for active in [0, n / 2, n - 1] {
+                for long in [false, true] {
+                    let items = strip_items(n, long, active);
+                    for start in [0.0, 333.0, 1.0e6] {
+                        let mut s = Scroller {
+                            asked: start,
+                            stored: start,
+                            width: None,
+                            pending: true,
+                        };
+                        let shown: Vec<strip::Geometry> =
+                            (0..6).map(|_| s.step(l, &items, bar)).collect();
+                        let rest = &shown[3];
+                        let still = shown[3..].iter().all(|g| g == rest);
+                        let w = rest.widths[active];
+                        let from: f32 = rest.widths[..active].iter().map(|w| w + 1.0).sum();
+                        let seen = w > rest.view
+                            || (from >= rest.offset - 0.5
+                                && from + w <= rest.offset + rest.view + 0.5);
+                        let gutters = !rest.over || (rest.view + 24.0 - bar).abs() < f32::EPSILON;
+                        if !(still && seen && gutters) {
+                            bad.push(format!(
+                                "bar {bar} n {n} active {active} long {long} start {start}: {:?}",
+                                shown
+                                    .iter()
+                                    .map(|g| (g.offset, g.view, g.hidden_left(), g.hidden_right()))
+                                    .collect::<Vec<_>>()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} restless: {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
 }
 
 fn chord(app: &mut App, c: Chord) {
@@ -4290,7 +4492,7 @@ fn the_search_tab_has_a_magnifier_and_its_title_counts_the_matches() {
     let after = search(items(&app));
     assert_eq!(after.hits, Some(2));
     let l = theme::Look::DEFAULT;
-    let mut ui = crate::testing::simulator(strip::strip(l, &[after], None, false, None));
+    let mut ui = crate::testing::simulator(strip::strip(l, &[after], None, 0.0, None));
     assert!(ui.find("Project Search · 2").is_ok());
 }
 
@@ -4366,13 +4568,8 @@ fn ctrl_shift_v_opens_the_preview_with_the_markdown_icon() {
         item.icon,
         crate::tabs::TabIcon::File(crate::icons::Icon::Markdown)
     );
-    let mut ui = crate::testing::simulator(strip::strip(
-        theme::Look::DEFAULT,
-        &items,
-        None,
-        false,
-        None,
-    ));
+    let mut ui =
+        crate::testing::simulator(strip::strip(theme::Look::DEFAULT, &items, None, 0.0, None));
     assert!(ui.find("Preview a.md").is_ok());
 }
 
@@ -4410,7 +4607,7 @@ fn a_restored_preview_tab_draws_the_markdown_icon_in_its_box() {
             ..theme::Look::DEFAULT
         };
         let one = vec![preview.clone()];
-        let mut ui = crate::testing::simulator(strip::strip(l, &one, None, false, None));
+        let mut ui = crate::testing::simulator(strip::strip(l, &one, None, 0.0, None));
         let strip_box = ui.find(strip::bar_id()).unwrap().bounds();
         let icon_box = ui.find(strip::icon_id()).unwrap().bounds();
         let side = crate::icons::ui::size(l);
@@ -4537,7 +4734,7 @@ fn alt_on_the_source_segment_splits_the_file_right() {
 }
 
 fn to_search(app: &mut App, m: search::model::Msg) {
-    let _ = app.update(Message::Search(search::Msg::Model(m)));
+    let _ = app.update(Message::Page(pages::Msg::Search(search::Msg::Model(m))));
 }
 
 fn searching(names: &[&str], files: &[&str]) -> (App, tokio::runtime::Runtime, Vec<RepoId>) {
@@ -4572,7 +4769,7 @@ fn searching(names: &[&str], files: &[&str]) -> (App, tokio::runtime::Runtime, V
         capped: false,
         used: vec![(ids[0], 1)],
     };
-    let seq = app.search.model.files_seq();
+    let seq = app.pages.search.model.files_seq();
     to_search(
         &mut app,
         S::Files {
@@ -4587,8 +4784,8 @@ fn searching(names: &[&str], files: &[&str]) -> (App, tokio::runtime::Runtime, V
 fn ctrl_k_opens_the_search_page_and_the_palette_stays_on_ctrl_shift_p() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
     chord(&mut app, Chord::ctrl(Key::Char('k')));
-    assert!(app.search_shown());
-    assert!(app.pages.contains(&Page::Search));
+    assert_eq!(app.front_page(), Some(Page::Search));
+    assert!(app.open.contains(&Page::Search));
     assert_eq!(app.overlay, None, "the palette did not open");
     assert!(found(&app, "Search projects, files and sessions"));
     chord(&mut app, Chord::ctrl_shift(Key::Char('p')));
@@ -4604,7 +4801,7 @@ fn the_rail_search_row_opens_the_page() {
         [Message::Rail(projects::Msg::OpenSearch)]
     ));
     apply(&mut app, msgs);
-    assert!(app.search_shown());
+    assert_eq!(app.front_page(), Some(Page::Search));
 }
 
 #[test]
@@ -4620,21 +4817,24 @@ fn alt_digits_pick_modes_and_escape_empties_the_query_on_the_page() {
         ('1', Mode::All),
     ] {
         chord(&mut app, Chord::alt(Key::Char(digit)));
-        assert_eq!(app.search.model.mode(), mode);
+        assert_eq!(app.pages.search.model.mode(), mode);
     }
     chord(&mut app, Chord::plain(Key::Escape));
-    assert_eq!(app.search.model.query(), "");
-    assert!(app.search_shown(), "Esc empties the box and keeps the page");
+    assert_eq!(app.pages.search.model.query(), "");
+    assert!(
+        app.front_page() == Some(Page::Search),
+        "Esc empties the box and keeps the page"
+    );
 }
 
 #[test]
 fn the_arrows_and_enter_of_the_page_reach_its_list() {
     let (mut app, _rt, ids) = searching(&["acme"], &["src/lib.rs", "src/liberty.rs"]);
-    assert_eq!(app.search.model.selected(), 1);
+    assert_eq!(app.pages.search.model.selected(), 1);
     chord(&mut app, Chord::plain(Key::Down));
-    assert_eq!(app.search.model.selected(), 2);
+    assert_eq!(app.pages.search.model.selected(), 2);
     chord(&mut app, Chord::plain(Key::Up));
-    assert_eq!(app.search.model.selected(), 1);
+    assert_eq!(app.pages.search.model.selected(), 1);
     chord(&mut app, Chord::plain(Key::Enter));
     let m = &project(&mut app, ids[0]).model;
     assert_eq!(m.tabs.active(), Some(&Tab::File("src/lib.rs".into())));
@@ -4647,7 +4847,10 @@ fn a_file_press_opens_it_in_that_projects_editor() {
     assert_eq!(app.rail.model.selected(), Some(ids[0]));
     let m = &project(&mut app, ids[0]).model;
     assert_eq!(m.tabs.active(), Some(&Tab::File("src/lib.rs".into())));
-    assert!(!app.search_shown(), "the editor's tab is shown");
+    assert!(
+        app.front_page() != Some(Page::Search),
+        "the editor's tab is shown"
+    );
 }
 
 #[test]
@@ -4663,7 +4866,8 @@ fn a_file_press_after_the_snapshot_moved_opens_nothing() {
     assert_eq!(m.tabs.active().cloned(), before);
     assert!(!matches!(m.tabs.active(), Some(Tab::File(_))));
     assert!(
-        app.search
+        app.pages
+            .search
             .model
             .notice()
             .unwrap()
@@ -4675,13 +4879,13 @@ fn a_file_press_after_the_snapshot_moved_opens_nothing() {
 #[test]
 fn a_new_snapshot_under_a_shown_search_runs_its_files_again() {
     let (mut app, _rt, ids) = searching(&["acme"], &["src/lib.rs"]);
-    let seq = app.search.model.files_seq();
+    let seq = app.pages.search.model.files_seq();
     let _ = app.update(Message::Project(
         ids[0],
         repo_model::Msg::Changed(at(7)).into(),
     ));
     assert!(
-        app.search.model.files_seq() > seq,
+        app.pages.search.model.files_seq() > seq,
         "a newer ranking asked for"
     );
 }
@@ -4708,7 +4912,7 @@ fn a_session_press_shows_its_project_on_the_sessions_tab() {
     project(&mut app, ids[0]).model.workspace = WorkspaceTab::Changes;
     chord(&mut app, Chord::ctrl(Key::Char('k')));
     to_search(&mut app, S::Query("deploy".into()));
-    let seq = app.search.model.sessions_seq();
+    let seq = app.pages.search.model.sessions_seq();
     let hit = SessionHit {
         id: SessionId::new(),
         title: "Deploy".into(),
@@ -4737,13 +4941,16 @@ fn leaving_and_reopening_the_page_keeps_the_query_and_searches_again() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
     chord(&mut app, Chord::ctrl(Key::Char('k')));
     to_search(&mut app, S::Query("lib".into()));
-    let seq = app.search.model.sessions_seq();
+    let seq = app.pages.search.model.sessions_seq();
     let _ = app.update(Message::Run(Action::OpenPage(Page::Audit)));
-    assert!(!app.search_shown());
+    assert_ne!(app.front_page(), Some(Page::Search));
     chord(&mut app, Chord::ctrl(Key::Char('k')));
-    assert!(app.search_shown());
-    assert_eq!(app.search.model.query(), "lib");
-    assert!(app.search.model.sessions_seq() > seq, "a fresh search ran");
+    assert_eq!(app.front_page(), Some(Page::Search));
+    assert_eq!(app.pages.search.model.query(), "lib");
+    assert!(
+        app.pages.search.model.sessions_seq() > seq,
+        "a fresh search ran"
+    );
 }
 
 #[test]
@@ -4758,7 +4965,7 @@ fn a_session_press_opens_the_workspace_pane_when_it_is_hidden() {
     chord(&mut app, Chord::ctrl(Key::Char('b')));
     assert!(!app.panes.is_open(Pane::Workspace));
     to_search(&mut app, S::Query("deploy".into()));
-    let seq = app.search.model.sessions_seq();
+    let seq = app.pages.search.model.sessions_seq();
     let hit = SessionHit {
         id: SessionId::new(),
         title: "Deploy".into(),
@@ -4793,13 +5000,16 @@ fn a_project_press_leaves_the_search_tab_even_for_the_selected_project() {
     let (mut app, _rt, ids) = with_projects(&["acme", "ledger"]);
     assert_eq!(app.rail.model.selected(), Some(ids[0]));
     chord(&mut app, Chord::ctrl(Key::Char('k')));
-    assert!(app.search_shown());
+    assert_eq!(app.front_page(), Some(Page::Search));
     to_search(&mut app, S::Mode(Mode::Projects));
     to_search(&mut app, S::Query("acme".into()));
     to_search(&mut app, S::Press(1));
     assert_eq!(app.rail.model.selected(), Some(ids[0]));
-    assert!(!app.search_shown(), "the Search tab is closed");
-    assert!(!app.pages.contains(&Page::Search));
+    assert!(
+        app.front_page() != Some(Page::Search),
+        "the Search tab is closed"
+    );
+    assert!(!app.open.contains(&Page::Search));
 }
 
 mod lint {
@@ -4878,8 +5088,7 @@ mod lint {
         let _ = app.open_project(ids[1]);
         let model = &project(&mut app, ids[1]).model;
         assert_eq!(model.problems_generation(), 8);
-        let c = model.lint_counts("b.tf");
-        assert_eq!((c.errors, c.warnings), (1, 0));
+        assert_eq!(model.lint_marks("b.tf").len(), 1);
     }
 
     #[test]
@@ -5005,14 +5214,15 @@ fn booting_over_a_database_reads_the_saved_layout_off_the_ui_thread() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
-        offset: time::UtcOffset::UTC,
+        agents: crate::testing::wiring(),
+        pool: Pool::new(rt.handle().clone()),
+        zone: mono_core::zone::LocalZone::utc(),
     });
     let wanted = [
         "RailWidthLoaded",
         "WidthLoaded",
         "IgnoredLoaded",
-        "RefreshSecs",
+        "RefreshPeriod",
     ];
     let mut said = String::new();
     let mut stream = Box::pin(task::into_stream(boot).unwrap());
@@ -5096,15 +5306,18 @@ fn calendar_ready(app: &mut App, project: RepoId) {
     use crate::views::calendar::model::Msg as C;
     let doc = crate::views::calendar::model::tests::sample_doc();
     let _ = app.update(Message::Run(Action::OpenPage(Page::Calendar)));
-    let _ = app.update(Message::Calendar(calendar::Msg::Model(C::Loaded {
-        generation: 1,
-        which: mono_agents::linear::sprint::Which::Active,
-        result: Ok(Arc::new(doc)),
-    })));
-    let _ = app.update(Message::Calendar(calendar::Msg::Model(C::Select(
-        "id-1".into(),
+    let _ = app.update(Message::Page(pages::Msg::Calendar(calendar::Msg::Model(
+        C::Loaded {
+            generation: 1,
+            which: mono_agents::linear::sprint::Which::Active,
+            result: Ok(Arc::new(doc)),
+        },
     ))));
-    app.calendar
+    let _ = app.update(Message::Page(pages::Msg::Calendar(calendar::Msg::Model(
+        C::Select("id-1".into()),
+    ))));
+    app.pages
+        .calendar
         .set_projects(app.rail.model.projects(), Some(project));
 }
 
@@ -5113,13 +5326,16 @@ fn the_calendar_ticks_only_while_its_tab_is_shown() {
     let (mut app, _rt, ids) = with_projects(&["acme"]);
     calendar_ready(&mut app, ids[0]);
     assert!(
-        app.calendar.model.ticking(),
+        app.pages.calendar.model.ticking(),
         "opening the page starts the loop"
     );
     let _ = app.update(Message::Run(Action::OpenPage(Page::Board)));
-    assert!(!app.calendar.model.ticking(), "another tab stops it");
+    assert!(!app.pages.calendar.model.ticking(), "another tab stops it");
     let _ = app.update(Message::Run(Action::OpenPage(Page::Calendar)));
-    assert!(app.calendar.model.ticking(), "coming back starts it again");
+    assert!(
+        app.pages.calendar.model.ticking(),
+        "coming back starts it again"
+    );
 }
 
 fn handoff(repo: RepoId, project: &str) -> calendar::model::detail::Handoff {
@@ -5137,17 +5353,22 @@ fn a_double_send_to_agent_opens_one_session_in_the_project() {
     use crate::views::calendar::model::Msg as C;
     let (mut app, _rt, ids) = with_projects(&["acme"]);
     calendar_ready(&mut app, ids[0]);
-    let press = || Message::Calendar(calendar::Msg::Model(C::SendToAgent));
+    let press = || Message::Page(pages::Msg::Calendar(calendar::Msg::Model(C::SendToAgent)));
     let mut out = crate::testing::drain(app.update(press()));
     out.extend(crate::testing::drain(app.update(press())));
     let sent: Vec<Message> = out
         .into_iter()
-        .filter(|m| matches!(m, Message::Calendar(calendar::Msg::SendToAgent(_))))
+        .filter(|m| {
+            matches!(
+                m,
+                Message::Page(pages::Msg::Calendar(calendar::Msg::SendToAgent(_)))
+            )
+        })
         .collect();
     assert_eq!(sent.len(), 1, "the second press waits");
-    assert!(app.calendar.model.sending);
+    assert!(app.pages.calendar.model.sending);
     apply(&mut app, sent);
-    assert!(!app.calendar.model.sending, "routed");
+    assert!(!app.pages.calendar.model.sending, "routed");
     let tabs = &project(&mut app, ids[0]).session_page.model.tabs;
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].title, "ENG-1 Issue 1");
@@ -5156,9 +5377,9 @@ fn a_double_send_to_agent_opens_one_session_in_the_project() {
 #[test]
 fn a_hand_off_to_a_closed_project_starts_when_it_opens() {
     let (mut app, _rt, ids) = with_projects(&["acme", "beta"]);
-    let _ = app.update(Message::Calendar(calendar::Msg::SendToAgent(handoff(
-        ids[1], "beta",
-    ))));
+    let _ = app.update(Message::Page(pages::Msg::Calendar(
+        calendar::Msg::SendToAgent(handoff(ids[1], "beta")),
+    )));
     assert!(app.handoff.is_some(), "waits for beta to open");
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[1])));
     assert!(app.handoff.is_none());
@@ -5168,9 +5389,9 @@ fn a_hand_off_to_a_closed_project_starts_when_it_opens() {
 #[test]
 fn a_waiting_hand_off_goes_on_another_project_or_a_failed_open() {
     let (mut app, _rt, ids) = with_projects(&["acme", "beta"]);
-    let _ = app.update(Message::Calendar(calendar::Msg::SendToAgent(handoff(
-        ids[1], "beta",
-    ))));
+    let _ = app.update(Message::Page(pages::Msg::Calendar(
+        calendar::Msg::SendToAgent(handoff(ids[1], "beta")),
+    )));
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[0])));
     assert!(app.handoff.is_none(), "another project was chosen");
     let gone = RepoId::new();
@@ -5182,11 +5403,10 @@ fn a_waiting_hand_off_goes_on_another_project_or_a_failed_open() {
 #[test]
 fn a_hand_off_to_an_unknown_project_says_so_in_the_calendar() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
-    let _ = app.update(Message::Calendar(calendar::Msg::SendToAgent(handoff(
-        RepoId::new(),
-        "gone",
-    ))));
-    let notice = app.calendar.model.notice.clone().unwrap();
+    let _ = app.update(Message::Page(pages::Msg::Calendar(
+        calendar::Msg::SendToAgent(handoff(RepoId::new(), "gone")),
+    )));
+    let notice = app.pages.calendar.model.notice.clone().unwrap();
     assert_eq!(notice.text, "gone is not a registered project");
     assert!(notice.error && app.handoff.is_none());
 }
@@ -5217,7 +5437,7 @@ fn file_icons_and_glyphs_share_one_icon_box_size() {
                 press: Message::FocusPanel,
                 close: Message::FocusPanel,
             }];
-            let mut ui = crate::testing::simulator(strip::strip(l, &items, None, false, None));
+            let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 0.0, None));
             let b = ui.find(strip::icon_id()).unwrap().bounds();
             assert!(
                 (b.width - side).abs() < 0.5 && (b.height - side).abs() < 0.5,
@@ -5249,25 +5469,28 @@ fn audit_event_of(app: &mut App, id: RepoId, commit: bool) {
         wire_bytes: None,
         hits: None,
     };
-    app.audit.model.set_projects(vec![views::audit::Project {
-        id,
-        name: "acme".into(),
-        root: "/nonexistent/acme".into(),
-    }]);
-    app.audit.model.update(am::Msg::Opened);
+    app.pages
+        .audit
+        .model
+        .set_projects(vec![views::audit::Project {
+            id,
+            name: "acme".into(),
+            root: "/nonexistent/acme".into(),
+        }]);
+    app.pages.audit.model.update(am::Msg::Opened);
     let read = am::Msg::Read {
         generation: 1,
         result: Ok(vec![h.clone()]),
     };
-    app.audit.model.update(read);
-    app.audit.model.update(am::Msg::Press(1));
+    app.pages.audit.model.update(read);
+    app.pages.audit.model.update(am::Msg::Press(1));
     let detail = mono_agents::audit::Detail {
         hit: h,
         payload: None,
         cut: false,
         unreadable: false,
     };
-    app.audit.model.update(am::Msg::Detailed {
+    app.pages.audit.model.update(am::Msg::Detailed {
         generation: 1,
         id: 1,
         result: Ok(Some(Box::new(detail))),
@@ -5278,7 +5501,7 @@ fn audit_event_of(app: &mut App, id: RepoId, commit: bool) {
             subject: "base".into(),
             of_file: false,
         };
-        app.audit.model.update(am::Msg::Committed {
+        app.pages.audit.model.update(am::Msg::Committed {
             generation: 1,
             id: 1,
             result: Ok(Some(line)),
@@ -5292,7 +5515,9 @@ fn opening_an_audit_events_session_shows_the_projects_sessions_tab() {
     audit_event_of(&mut app, ids[0], false);
     project(&mut app, ids[0]).model.workspace = WorkspaceTab::Changes;
     let msg = views::audit::model::Msg::OpenSession;
-    let _ = app.update(Message::Audit(views::audit::Msg::Model(msg)));
+    let _ = app.update(Message::Page(pages::Msg::Audit(views::audit::Msg::Model(
+        msg,
+    ))));
     assert_eq!(
         project(&mut app, ids[0]).model.workspace,
         WorkspaceTab::Sessions
@@ -5304,7 +5529,9 @@ fn copying_an_audit_events_commit_hands_the_clipboard_task_up() {
     let (mut app, _rt, ids) = with_projects(&["acme"]);
     audit_event_of(&mut app, ids[0], true);
     let msg = views::audit::model::Msg::CopyCommit;
-    let task = app.update(Message::Audit(views::audit::Msg::Model(msg)));
+    let task = app.update(Message::Page(pages::Msg::Audit(views::audit::Msg::Model(
+        msg,
+    ))));
     assert!(task.units() > 0, "a clipboard write was queued");
 }
 

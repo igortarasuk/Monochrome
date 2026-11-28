@@ -1446,10 +1446,11 @@ fn the_proxy_rules_and_upstream_load_with_the_project_first() {
     let text = serde_json::to_string(&rules).unwrap();
     let rows = p(Setting::AuditRules, &text);
     assert!(
-        s.write(&own, Setting::AuditRules, &rows).is_err(),
+        s.write_unlocked(&own, Setting::AuditRules, &rows).is_err(),
         "global only"
     );
-    s.write(&Scope::Global, Setting::AuditRules, &rows).unwrap();
+    s.write_unlocked(&Scope::Global, Setting::AuditRules, &rows)
+        .unwrap();
     s.write(&own, Setting::AuditProxy, &p(Setting::AuditProxy, "false"))
         .unwrap();
     s.write(
@@ -1496,7 +1497,7 @@ fn rules_are_one_global_list_and_an_old_project_list_is_folded_in() {
     let taken = Rule::new("mask-2", Match::Pattern("taken-[0-9]{4}".into()));
     global.insert(0, taken.clone());
     let text = serde_json::to_string(&global).unwrap();
-    s.write(
+    s.write_unlocked(
         &Scope::Global,
         Setting::AuditRules,
         &p(Setting::AuditRules, &text),
@@ -1531,7 +1532,7 @@ fn rules_are_one_global_list_and_an_old_project_list_is_folded_in() {
     let mut next = all;
     next.insert(0, later.clone());
     let text = serde_json::to_string(&next).unwrap();
-    s.write(
+    s.write_unlocked(
         &Scope::Global,
         Setting::AuditRules,
         &p(Setting::AuditRules, &text),
@@ -1554,7 +1555,7 @@ fn a_session_start_first_after_an_upgrade_folds_a_readable_project_list() {
     let mut global = builtin_rules();
     global.insert(0, shared.clone());
     let text = serde_json::to_string(&global).unwrap();
-    s.write(
+    s.write_unlocked(
         &Scope::Global,
         Setting::AuditRules,
         &p(Setting::AuditRules, &text),
@@ -1972,4 +1973,15 @@ fn notifications_read_sounds_and_banners_globally_and_events_per_project() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn the_rule_list_is_written_only_through_the_locked_editors() {
+    let s = Settings::new(Store::open_in_memory().unwrap());
+    let rows = p(Setting::AuditRules, &Setting::AuditRules.default_text());
+    let err = s
+        .write(&Scope::Global, Setting::AuditRules, &rows)
+        .unwrap_err();
+    assert!(err.to_string().contains("edit_rules"), "{err}");
+    edit_rules(&s, |rules| Ok((rules, ()))).unwrap();
 }

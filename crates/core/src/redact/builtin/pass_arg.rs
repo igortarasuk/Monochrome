@@ -2,21 +2,12 @@ use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
+use super::named::{Tier, holds_words, key_material, rank};
+use super::{Surface, mnemonic};
+
 const VALUE: &str = r#"(?:'([^'\n]*)'|"([^"\\\n]*)"|([^\s'"\;|&()<>`]+))"#;
 
-const ABOUT: [&str; 18] = [
-    "file", "path", "dir", "env", "stdin", "cmd", "command", "id", "name", "ttl", "type", "mode",
-    "url", "length", "len", "prompt", "var", "policy",
-];
-
 const MIN: usize = 4;
-
-fn secret_word(part: &str) -> bool {
-    matches!(
-        part,
-        "pass" | "password" | "passwd" | "passphrase" | "pw" | "pwd" | "secret" | "token"
-    )
-}
 
 fn patterns() -> &'static [Option<Regex>; 5] {
     static ALL: OnceLock<[Option<Regex>; 5]> = OnceLock::new();
@@ -37,9 +28,11 @@ fn patterns() -> &'static [Option<Regex>; 5] {
 }
 
 fn value_span(c: &Captures<'_>, first: usize) -> Option<(usize, usize)> {
-    (first..first + 3)
-        .find_map(|g| c.get(g))
-        .map(|m| (m.start(), m.end()))
+    value_of(c, first).map(|(s, e, _)| (s, e))
+}
+
+fn value_of(c: &Captures<'_>, first: usize) -> Option<(usize, usize, bool)> {
+    (first..first + 3).find_map(|g| c.get(g).map(|m| (m.start(), m.end(), g < first + 2)))
 }
 
 fn keep(text: &str, s: usize, e: usize) -> bool {
@@ -53,13 +46,19 @@ fn keep(text: &str, s: usize, e: usize) -> bool {
         && !v.contains("****")
 }
 
-fn password_flag(flag: &str) -> bool {
-    let name = flag.trim_start_matches('-').to_ascii_lowercase();
-    let parts: Vec<&str> = name.split(['-', '_']).collect();
-    parts.iter().any(|p| secret_word(p)) && parts.last().is_none_or(|last| !ABOUT.contains(last))
+/// The secret a flag carries. The flag's name decides, read as `assign` reads a key; the wire
+/// keeps its own narrower reading.
+fn flagged(text: &str, c: &Captures<'_>, rank: Tier) -> Option<(usize, usize)> {
+    let (s, e, quoted) = value_of(c, 2)?;
+    let secret = match rank {
+        Tier::Name => true,
+        Tier::Key => key_material(&text[s..e], quoted),
+        Tier::Ending | Tier::Other => false,
+    };
+    (secret && keep(text, s, e)).then_some((s, e))
 }
 
-pub(crate) fn find(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn find(text: &str, surface: Surface) -> Vec<(usize, usize)> {
     let [subst, piped, sshpass, mysql, flag] = patterns();
     let mut out = Vec::new();
     for re in [subst, piped, sshpass, mysql].into_iter().flatten() {
@@ -71,15 +70,27 @@ pub(crate) fn find(text: &str) -> Vec<(usize, usize)> {
             }
         }
     }
-    for c in flag.iter().flat_map(|re| re.captures_iter(text)) {
-        let Some(name) = c.get(1) else { continue };
-        if !password_flag(name.as_str()) {
-            continue;
-        }
-        if let Some((s, e)) = value_span(&c, 2)
-            && keep(text, s, e)
+    let wire = surface == Surface::Wire;
+    let mut at = 0;
+    while let Some(c) = flag.as_ref().and_then(|re| re.captures_at(text, at)) {
+        let (Some(whole), Some(name)) = (c.get(0), c.get(1)) else {
+            break;
+        };
+        let rank = rank(name.as_str(), surface, true);
+        if holds_words(name.as_str(), rank, surface)
+            && let Some((s, e)) = mnemonic::after(text, name.end())
         {
             out.push((s, e));
+            at = e;
+            continue;
+        }
+        match flagged(text, &c, rank) {
+            Some(span) => {
+                out.push(span);
+                at = whole.end();
+            }
+            None if wire => at = whole.end(),
+            None => at = name.end(),
         }
     }
     out.sort_unstable();

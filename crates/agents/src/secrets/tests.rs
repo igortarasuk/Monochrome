@@ -201,10 +201,8 @@ fn a_bare_entry_and_an_unreadable_list_are_listed() {
         .unwrap();
     let id = r.vault.policy("A").unwrap().unwrap().id;
     r.s.with_store(|st| secrets::delete(st.conn(), id)).unwrap();
-    r.s.with_store(|st| {
-        mono_core::store::settings::set_text(st.conn(), "global", "agents.env", "\"[\"")
-    })
-    .unwrap();
+    r.s.with_store(|st| mono_core::settings::Setting::SessionEnv.plant(st.conn(), "\"[\""))
+        .unwrap();
     let c = r.catalog();
     assert_eq!(c.records[0].key, Key::Entry("A".into()));
     assert_eq!(c.records[0].approval, None);

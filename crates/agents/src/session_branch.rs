@@ -4,8 +4,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mono_git::run::Git;
+use mono_git::{ops, read, sync};
 
-const LOCAL: Duration = Duration::from_secs(30);
 const NETWORK: Duration = Duration::from_secs(60);
 
 pub const FETCH_EVERY: Duration = Duration::from_secs(60);
@@ -65,7 +65,7 @@ pub fn fetch(
     if !memo.due(project, now) {
         return Ok(());
     }
-    if let Err(e) = git.run(project, &["fetch", "--quiet", "--no-tags", remote], NETWORK) {
+    if let Err(e) = ops::fetch(git, project, remote, NETWORK) {
         memo.fail(project, now);
         return Err(e.to_string());
     }
@@ -81,15 +81,12 @@ pub enum Merged {
 }
 
 pub fn has_own_commits(git: &Git, cwd: &Path, branch: &str) -> bool {
-    let tip = git.run(cwd, &["rev-parse", "--verify", "--quiet", branch], LOCAL);
-    let log = git.run(cwd, &["reflog", "show", "--format=%H", branch], LOCAL);
-    let (Ok(tip), Ok(log)) = (tip, log) else {
+    let tip = sync::resolve(git, cwd, branch);
+    let log = read::reflog(git, cwd, branch);
+    let (Ok(Some(tip)), Ok(log)) = (tip, log) else {
         return false;
     };
-    let tip = String::from_utf8_lossy(&tip.stdout).trim().to_owned();
-    let log = String::from_utf8_lossy(&log.stdout);
-    let created = log.lines().map(str::trim).rfind(|l| !l.is_empty());
-    created.is_some_and(|c| c != tip)
+    log.last().is_some_and(|created| *created != tip)
 }
 
 pub fn merged(git: &Git, cwd: &Path, branch: &str, remote: &str, default: &str) -> Merged {
@@ -97,20 +94,15 @@ pub fn merged(git: &Git, cwd: &Path, branch: &str, remote: &str, default: &str) 
         return Merged::No;
     }
     let tip = format!("{remote}/{default}");
-    let argv = ["merge-base", "--is-ancestor", branch, &tip];
-    match git.run_any(cwd, &argv, LOCAL, None) {
-        Ok(out) => match out.status.code() {
-            Some(0) => Merged::Yes,
-            Some(1) => Merged::No,
-            _ => Merged::Unknown(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
-        },
+    match sync::is_ancestor(git, cwd, branch, &tip) {
+        Ok(true) => Merged::Yes,
+        Ok(false) => Merged::No,
         Err(e) => Merged::Unknown(e.to_string()),
     }
 }
 
 pub fn tree_clean(git: &Git, cwd: &Path) -> bool {
-    git.run(cwd, &["status", "--porcelain"], LOCAL)
-        .is_ok_and(|o| o.stdout.iter().all(u8::is_ascii_whitespace))
+    read::is_clean(git, cwd)
 }
 
 pub fn told(branch: &str) -> String {
@@ -150,11 +142,7 @@ pub fn parse_name(answer: &str) -> Option<String> {
 }
 
 pub fn unique_name(git: &Git, cwd: &Path, base: &str) -> String {
-    let taken = |n: &str| {
-        let r = format!("refs/heads/{n}");
-        git.run(cwd, &["rev-parse", "--verify", "--quiet", &r], LOCAL)
-            .is_ok()
-    };
+    let taken = |n: &str| sync::branch_tip(git, cwd, n).is_some();
     if !taken(base) {
         return base.to_owned();
     }
@@ -172,9 +160,7 @@ pub fn switch_new(
     default: &str,
 ) -> Result<(), String> {
     let from = format!("{remote}/{default}");
-    git.run(cwd, &["switch", "--no-track", "-c", name, &from], LOCAL)
-        .map(drop)
-        .map_err(|e| e.to_string())
+    ops::switch_new(git, cwd, name, Some(&from)).map_err(|e| e.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -229,13 +215,12 @@ pub fn rescue(
     confirmed: bool,
 ) -> Result<String, String> {
     let map = |e: mono_git::run::GitError| e.to_string();
-    let _ = git.run(project, &["fetch", "--quiet", "--no-tags", remote], NETWORK);
+    let _ = ops::fetch(git, project, remote, NETWORK);
     let name = unique_name(git, cwd, name);
-    git.run(cwd, &["switch", "-c", &name], LOCAL).map_err(map)?;
+    ops::switch_new(git, cwd, &name, None).map_err(map)?;
     if confirmed {
         let from = format!("{remote}/{default}");
-        git.run(cwd, &["branch", "-f", default, &from], LOCAL)
-            .map_err(map)?;
+        ops::force_branch(git, cwd, default, &from).map_err(map)?;
     }
     Ok(name)
 }

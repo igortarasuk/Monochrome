@@ -367,5 +367,12 @@ pub struct Filters {
     pub limit: Option<u32>,
 }
 
+impl mono_core::audit::Trail for AuditStore {
+    fn engineer(&self, subject: &str, outcome: &str) -> Result<(), mono_core::audit::TrailError> {
+        self.append(Entry::new(Kind::Audit, "engineer", subject, outcome))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests;

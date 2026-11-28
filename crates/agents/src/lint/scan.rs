@@ -287,7 +287,7 @@ mod tests {
             argv: &[&str],
             _: &OsStr,
             _: std::time::Duration,
-        ) -> Result<super::super::Raw, mono_git::run::GitError> {
+        ) -> Result<super::super::Raw, mono_core::process::Error> {
             let name = binary.file_name().unwrap().to_string_lossy().into_owned();
             let owned: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
             self.0

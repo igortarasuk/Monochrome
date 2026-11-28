@@ -7,6 +7,7 @@ use mono_agents::policy::Gatekeeper;
 use mono_agents::session_checkout::{self as checkout, Step};
 use mono_core::domain::{CommentPart, RepoId, ReviewComment, SessionId};
 use mono_core::events::Event;
+use mono_core::redact::Redacted;
 use mono_core::store::{review_comments, sessions};
 use mono_git::ops::{self, OpOutcome, OpRequest, Policy};
 use mono_git::parse::diff::FileDiff;
@@ -23,7 +24,7 @@ use super::super::model::{
 };
 use super::{Session, long_line, refreshed_at, with_store};
 
-pub struct Watched {
+pub(crate) struct Watched {
     pub handle: Arc<RepoHandle>,
     _watcher: Option<Watcher>,
 }
@@ -34,7 +35,7 @@ impl std::fmt::Debug for Watched {
     }
 }
 
-pub fn watch(s: &Session, path: &Path) -> Result<Watched, ErrorCard> {
+pub(crate) fn watch(s: &Session, path: &Path) -> Result<Watched, ErrorCard> {
     let title = "Cannot open the session's worktree";
     let handle = RepoHandle::open(RepoId::new(), path.to_owned(), &s.git)
         .map_err(|e| ErrorCard::snapshot(title, &e))?;
@@ -60,7 +61,7 @@ fn tip_of(s: &Session, root: &Path, missing: &str) -> Result<String, ErrorCard> 
         .ok_or_else(|| plain(missing))
 }
 
-pub fn review(
+pub(crate) fn review(
     s: &Session,
     session: SessionId,
     path: &Path,
@@ -118,7 +119,6 @@ pub fn review(
         (seq, placed.into_iter().next())
     });
     Ok(ReviewDoc {
-        session,
         main_gen: main.generation,
         wt_gen: wt.generation,
         ancestor: base == head,
@@ -187,7 +187,7 @@ fn cards(
     Ok(out.collect())
 }
 
-pub fn comment(
+pub(crate) fn comment(
     s: &Session,
     session: SessionId,
     act: CommentAct,
@@ -201,7 +201,9 @@ pub fn comment(
                 n.at = now;
                 review_comments::add(c, &n).map(|_| ())
             }
-            CommentAct::Edit(id, body) => review_comments::edit(c, id, &body, now).map(|_| ()),
+            CommentAct::Edit(id, body) => {
+                review_comments::edit(c, id, &Redacted::precise(&body), now).map(|_| ())
+            }
             CommentAct::Delete(id) => review_comments::delete(c, id).map(|_| ()),
             CommentAct::Sent(ids) => review_comments::mark_sent(c, &ids, now).map(|_| ()),
         }
@@ -258,7 +260,7 @@ fn record(s: &Session, session: SessionId, tip: &str, head: &str) {
     }
 }
 
-pub fn hunk(
+pub(crate) fn hunk(
     s: &Session,
     w: &Watched,
     (snapshot, policy): (&Snapshot, &Policy),
@@ -278,7 +280,7 @@ pub fn hunk(
         }
     };
     let title = format!("{:?} failed", req.op());
-    s.apply_audited(w.handle.path(), snapshot, policy, req)
+    s.apply_audited(w.handle.path(), snapshot, policy, &req)
         .map_err(|e| ErrorCard::op(&title, &e))?;
     match w.handle.refresh(&s.git) {
         Ok(Some(generation)) => s.bus.publish(Event::RepoChanged {
@@ -297,7 +299,7 @@ fn audit(gate: Option<&Gatekeeper>, session: SessionId, step: Step) {
     }
 }
 
-pub fn refused(
+pub(crate) fn refused(
     s: &Session,
     gate: Option<&Gatekeeper>,
     session: SessionId,
@@ -357,7 +359,7 @@ fn stop_reason(stderr: &str) -> String {
     }
 }
 
-pub fn run(
+pub(crate) fn run(
     s: &Session,
     gate: Option<&Gatekeeper>,
     session: SessionId,
@@ -378,7 +380,7 @@ pub fn run(
         let at = at.unwrap_or_default();
         SyncEnd::Stopped { at, why, after: 0 }
     };
-    let (end, outcome, exit) = match ops::apply(git, root, main, policy, plan.request()) {
+    let (end, outcome, exit) = match ops::apply(git, root, main, policy, &plan.request()) {
         Ok(OpOutcome::Done | OpOutcome::Skipped(_)) => {
             let head = sync::resolve(git, root, "HEAD").ok().flatten();
             if let Some(h) = &head {

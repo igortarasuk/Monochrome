@@ -633,14 +633,14 @@ fn the_sessions_job_reads_the_store_and_needs_one() {
 #[test]
 fn listing_a_missing_work_tree_is_an_error_not_a_panic() {
     let root = PathBuf::from("/nonexistent/no-such-work-tree");
-    assert!(jobs::list(None, &root).is_err());
+    assert!(jobs::list(None, &crate::testing::git_search(), &root).is_err());
 }
 
 fn view() -> (SearchView, tokio::runtime::Runtime) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    (SearchView::new(Pool(rt.handle().clone()), None), rt)
+    (SearchView::new(Pool::new(rt.handle().clone()), None), rt)
 }
 
 fn msgs(v: &SearchView, act: impl FnOnce(&mut iced_test::Simulator<'_, Msg>)) -> Vec<Msg> {
@@ -1133,7 +1133,7 @@ fn the_pause_after_typing_ends_with_its_ticket() {
         .enable_all()
         .build()
         .unwrap();
-    let mut v = SearchView::new(Pool(rt.handle().clone()), None);
+    let mut v = SearchView::new(Pool::new(rt.handle().clone()), None);
     let _guard = rt.enter();
     let seen = crate::testing::drain(v.effect(Effect::Settle(7)));
     assert!(

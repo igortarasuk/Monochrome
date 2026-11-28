@@ -1,4 +1,5 @@
 use mono_core::domain::{Mono, MonoId, RepoId, SessionId};
+use mono_core::redact::Redacted;
 use mono_core::settings::{AgentSettings, LINEAR_PLANNER, LinearSettings, Scope, Settings};
 use mono_core::store::{mono_runs, monos, repos, sessions::Listed};
 
@@ -158,7 +159,11 @@ pub(crate) fn prepare(s: &Settings, id: MonoId) -> Result<Handoff, String> {
     prepare_in(s, id, None, None, None)
 }
 
-pub(crate) fn prepare_run(s: &Settings, run: i64) -> Result<Option<Handoff>, String> {
+pub(crate) fn prepare_run(
+    s: &Settings,
+    run: i64,
+    bus: &mono_core::events::Bus,
+) -> Result<Option<Handoff>, String> {
     let r = s
         .with_store(|st| mono_runs::run(st.conn(), run))
         .map_err(text)?
@@ -176,9 +181,9 @@ pub(crate) fn prepare_run(s: &Settings, run: i64) -> Result<Option<Handoff>, Str
     let made = prepare_in(s, r.mono, r.repo, Some(ask), r.parent);
     if let Err(why) = &made {
         let now = time::OffsetDateTime::now_utc();
-        s.with_store(|st| mono_runs::fail(st.conn(), run, why, now))
+        s.with_store(|st| mono_runs::fail(st.conn(), run, &Redacted::precise(why), now))
             .map_err(text)?;
-        crate::wiring::announce(mono_core::events::Event::MonoRun(run));
+        bus.publish(mono_core::events::Event::MonoRun(run));
     }
     made.map(Some)
 }

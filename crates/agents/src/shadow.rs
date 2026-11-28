@@ -1,90 +1,20 @@
-use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use mono_core::domain::{RepoId, Skill, SkillId};
+use mono_core::identity::key;
+use mono_core::redact::Redacted;
 use mono_core::store::{Store, notes, profiles, skills};
+use mono_git::identity;
 use mono_git::run::Git;
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 pub const SHADOWS: &str = "shadows";
 pub const NAME: &str = ".monochrome";
-const QUERY: Duration = Duration::from_secs(10);
-const HASH_HEX: usize = 12;
-const STEM_MAX: usize = 40;
 const OWNED: &str = "Written by Monochrome from this project's memory; edits here are overwritten.";
 
-pub fn identity(git: &Git, project: &Path) -> String {
-    let url = git
-        .run(project, &["remote", "get-url", "origin"], QUERY)
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
-    if let Some(url) = url.filter(|u| !u.is_empty()) {
-        return normal_url(&url);
-    }
-    let roots = git.run(project, &["rev-list", "--max-parents=0", "HEAD"], QUERY);
-    if let Some(first) = roots
-        .ok()
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .last()
-                .map(str::to_owned)
-        })
-        .filter(|l| !l.trim().is_empty())
-    {
-        return format!("commit:{}", first.trim());
-    }
-    let path = project
-        .canonicalize()
-        .unwrap_or_else(|_| project.to_owned());
-    format!("path:{}", path.display())
-}
-
-pub fn normal_url(url: &str) -> String {
-    let url = url.trim();
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let rest = rest.rsplit_once('@').map_or(rest, |(_, r)| r);
-    let rest = if url.contains("://") {
-        rest.to_owned()
-    } else {
-        rest.replacen(':', "/", 1)
-    };
-    let rest = rest.trim_end_matches('/');
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    match rest.split_once('/') {
-        Some((host, path)) => format!("{}/{path}", host.to_lowercase()),
-        None => rest.to_lowercase(),
-    }
-}
-
-pub fn key(identity: &str) -> String {
-    let stem: String = identity
-        .rsplit(['/', ':'])
-        .find(|p| !p.is_empty())
-        .unwrap_or("project")
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(STEM_MAX)
-        .collect();
-    let hash = Sha256::digest(identity.as_bytes());
-    let mut out = format!("{stem}-");
-    for b in &hash[..HASH_HEX / 2] {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
-}
-
 pub fn root(data: &Path, git: &Git, project: &Path) -> PathBuf {
-    data.join(SHADOWS).join(key(&identity(git, project)))
+    data.join(SHADOWS).join(key(&identity::of(git, project)))
 }
 
 pub const EXPORTS: &str = "exports";
@@ -94,7 +24,7 @@ pub fn export_dir(data: &Path, profile: Option<&str>, git: &Git, project: &Path)
     let who = profile.map_or_else(|| ANY_PROFILE.to_owned(), key);
     data.join(EXPORTS)
         .join(who)
-        .join(key(&identity(git, project)))
+        .join(key(&identity::of(git, project)))
 }
 
 pub fn export_root(
@@ -131,7 +61,7 @@ pub struct Retire<'a> {
 }
 
 pub fn retire(store: &Store, r: &Retire<'_>, now: OffsetDateTime) -> Result<Retired, String> {
-    let key = key(&identity(r.git, r.project));
+    let key = key(&identity::of(r.git, r.project));
     let conn = store.conn();
     if profiles::retired(conn, &key).map_err(mono_core::err::text)? {
         return Ok(Retired::default());
@@ -148,6 +78,7 @@ pub fn retire(store: &Store, r: &Retire<'_>, now: OffsetDateTime) -> Result<Reti
     if dir.is_dir() {
         let mut files = Vec::new();
         walk(&dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+        files.sort();
         for path in files {
             take(store, r, (&dir, &path), &mut out, now)?;
         }
@@ -221,12 +152,18 @@ fn take(
     let text = std::fs::read_to_string(path).map_err(|e| fail(&e))?;
     let generated = text.contains(OWNED) || text.trim_start().starts_with(GENERATED);
     if !generated {
-        if let Some(name) = skill_name(rel) {
-            if import_skill(store, r, &name, text).map_err(|e| fail(&e))? {
-                out.skills.push(name);
-            }
-        } else {
-            import_note(store, r, &shown, text, now).map_err(|e| fail(&e))?;
+        let as_note = match skill_name(rel) {
+            Some(name) => match import_skill(store, r, &name, &text).map_err(|e| fail(&e))? {
+                Imported::Skill => {
+                    out.skills.push(name);
+                    false
+                }
+                Imported::Same => false,
+                Imported::Clash => true,
+            },
+            None => true,
+        };
+        if as_note && import_note(store, r, &shown, &text, now).map_err(|e| fail(&e))? {
             out.notes.push(shown);
         }
     }
@@ -235,47 +172,63 @@ fn take(
     Ok(())
 }
 
+enum Imported {
+    Skill,
+    Same,
+    Clash,
+}
+
 fn import_skill(
     store: &Store,
     r: &Retire<'_>,
     name: &str,
-    body: String,
-) -> mono_core::store::Result<bool> {
+    body: &str,
+) -> mono_core::store::Result<Imported> {
     let conn = store.conn();
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
-    if skills::get_by_name_as(conn, Some(r.repo), &who, name)?.is_some() {
-        return Ok(false);
+    if let Some(have) = skills::get_by_name_as(conn, Some(r.repo), &who, name)? {
+        return Ok(if have.body == *Redacted::precise(body) {
+            Imported::Same
+        } else {
+            Imported::Clash
+        });
     }
     let k = Skill {
         id: SkillId::new(),
         repo: Some(r.repo),
         name: name.to_owned(),
-        body,
+        body: body.to_owned(),
         sources: Vec::new(),
         stale: false,
     };
     skills::insert_as(conn, &k, r.profile)?;
-    Ok(true)
+    Ok(Imported::Skill)
 }
 
 fn import_note(
     store: &Store,
     r: &Retire<'_>,
     title: &str,
-    body: String,
+    body: &str,
     now: OffsetDateTime,
-) -> mono_core::store::Result<()> {
+) -> mono_core::store::Result<bool> {
+    let (title, body) = (Redacted::archive(title), Redacted::archive(body));
+    let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
+    let filed = notes::list_as(store.conn(), r.repo, &who, &notes::Filter::default())?;
+    if filed.iter().any(|n| n.title == *title && n.body == *body) {
+        return Ok(false);
+    }
     let n = notes::NewNote {
-        title: title.to_owned(),
+        title,
         body,
-        kind: "note".into(),
+        kind: Redacted::archive("note"),
         source: notes::Source::Engineer,
         session: None,
         event: None,
     };
     let id = notes::insert(store.conn(), r.repo, now, &n)?;
     notes::set_profile(store.conn(), id, r.profile)?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

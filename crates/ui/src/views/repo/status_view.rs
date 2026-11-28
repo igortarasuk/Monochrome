@@ -20,7 +20,7 @@ impl RepoView {
                 Some((act, tip)) => {
                     let generation = self.model.latest();
                     let press = Msg::Model(model::Msg::Primary { generation, act });
-                    crate::kit::button::with_tip(
+                    crate::kit::tip::with_tip(
                         l,
                         status::pressable(l, parts, Some(press)),
                         tip,

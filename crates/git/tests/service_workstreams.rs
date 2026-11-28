@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::Path;
@@ -71,7 +72,7 @@ impl Env {
     fn out(&self, argv: &[&str]) -> String {
         let o = self
             .git
-            .run(self.path(), argv, std::time::Duration::from_secs(60))
+            .raw(self.path(), argv, std::time::Duration::from_secs(60))
             .unwrap();
         String::from_utf8(o.stdout).unwrap().trim().to_owned()
     }
@@ -79,7 +80,7 @@ impl Env {
     fn try_git(&self, argv: &[&str]) {
         let _ = self
             .git
-            .run(self.path(), argv, std::time::Duration::from_secs(60));
+            .raw(self.path(), argv, std::time::Duration::from_secs(60));
     }
 
     fn branches(&self) -> Vec<String> {

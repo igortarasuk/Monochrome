@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::codec::{
-    Result, atomic, enum_col, enum_text, opt_uuid_col, ts_col, ts_text, uuid_col, uuid_text,
+    Result, enum_col, enum_text, opt_uuid_col, ts_col, ts_text, uuid_col, uuid_text,
 };
 use crate::domain::{RepoId, SessionId};
 use crate::memory::fts_query;
-use crate::redact::{Ctx, Rules, redact_text};
+use crate::redact::Redacted;
 
 pub const KINDS: [&str; 7] = [
     "done", "todo", "list", "data", "analysis", "audit", "report",
@@ -52,9 +52,9 @@ pub struct Note {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewNote {
-    pub title: String,
-    pub body: String,
-    pub kind: String,
+    pub title: Redacted,
+    pub body: Redacted,
+    pub kind: Redacted,
     pub source: Source,
     pub session: Option<SessionId>,
     pub event: Option<String>,
@@ -125,9 +125,9 @@ pub fn insert(conn: &Connection, repo: RepoId, at: OffsetDateTime, n: &NewNote) 
          (SELECT min(profile) FROM repo_profile WHERE repo = ?1 HAVING count(*) = 1)))",
         params![
             uuid_text(repo.0),
-            redact_text(&title),
-            redact_text(&n.body),
-            kind_word(&redact_text(&n.kind)),
+            title,
+            n.body,
+            kind_word(&n.kind),
             enum_text(&n.source)?,
             n.session.map(|s| uuid_text(s.0)),
             n.event,
@@ -142,13 +142,13 @@ pub fn append(
     repo: RepoId,
     session: Option<SessionId>,
     kind: &str,
-    text: &str,
+    text: &Redacted,
     at: OffsetDateTime,
 ) -> Result<i64> {
     let n = NewNote {
-        title: String::new(),
-        body: text.to_owned(),
-        kind: kind.to_owned(),
+        title: Redacted::default(),
+        body: text.clone(),
+        kind: Redacted::archive(kind),
         source: Source::Agent,
         session,
         event: None,
@@ -237,9 +237,9 @@ pub fn kinds(conn: &Connection, repo: RepoId) -> Result<Vec<String>> {
 pub fn edit(
     conn: &Connection,
     id: i64,
-    title: &str,
-    body: &str,
-    kind: &str,
+    title: &Redacted,
+    body: &Redacted,
+    kind: &Redacted,
     at: OffsetDateTime,
 ) -> Result<bool> {
     let title = match title.trim() {
@@ -248,13 +248,7 @@ pub fn edit(
     };
     let n = conn.execute(
         "UPDATE note SET title = ?2, body = ?3, kind = ?4, updated_at = ?5 WHERE id = ?1",
-        params![
-            id,
-            redact_text(&title),
-            redact_text(body),
-            kind_word(&redact_text(kind)),
-            ts_text(at)?
-        ],
+        params![id, title, body, kind_word(kind), ts_text(at)?],
     )?;
     Ok(n > 0)
 }
@@ -265,48 +259,6 @@ pub fn set_pinned(conn: &Connection, id: i64, pinned: bool) -> Result<bool> {
         params![id, i64::from(pinned)],
     )?;
     Ok(n > 0)
-}
-
-pub(crate) fn masked(rules: &Rules, text: &str) -> String {
-    rules.apply(text, &Ctx::archive()).text
-}
-
-pub fn remask(conn: &Connection, rules: &Rules) -> Result<usize> {
-    let changed = atomic(conn, || {
-        let mut read = conn.prepare("SELECT id, title, body FROM note")?;
-        let rows = read
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut write = conn.prepare("UPDATE note SET title = ?2, body = ?3 WHERE id = ?1")?;
-        let mut changed = 0;
-        for (id, title, body) in rows {
-            let (t, b) = (masked(rules, &title), masked(rules, &body));
-            if t != title || b != body {
-                changed += write.execute(params![id, t, b])?;
-            }
-        }
-        Ok(changed)
-    })?;
-    if changed > 0 {
-        rebuild_index(conn, "note_fts")?;
-    }
-    Ok(changed)
-}
-
-pub fn remask_all(conn: &Connection, rules: &Rules) -> Result<(usize, usize)> {
-    conn.pragma_update(None, "secure_delete", true)?;
-    let n = remask(conn, rules)?;
-    let m = super::memory::remask(conn, rules)?;
-    if n + m > 0 {
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-    }
-    Ok((n, m))
 }
 
 pub(crate) fn rebuild_index(conn: &Connection, fts: &str) -> Result<()> {

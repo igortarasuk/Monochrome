@@ -3,8 +3,8 @@ use iced::Rectangle;
 use super::super::model::RepoModel;
 use super::super::model::fixtures::loaded;
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{ph, settings};
-use crate::views::repo::jobs::Pool;
 use mono_core::events::Bus;
 
 const L: Look = Look::DEFAULT;
@@ -18,8 +18,9 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)

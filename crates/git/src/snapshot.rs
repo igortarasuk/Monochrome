@@ -149,7 +149,7 @@ fn compose(generation: u64, head: HeadState, status: Status) -> Snapshot {
         behind: if gone { 0 } else { status.branch.behind },
         upstream_gone: gone,
         upstream,
-        stamps: Default::default(),
+        stamps: std::collections::BTreeMap::new(),
     }
 }
 

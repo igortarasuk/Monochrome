@@ -2,21 +2,21 @@ use super::ops::{ClipMode, IgnoreFile, parent};
 use crate::widgets::menu::Item;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     File,
     Folder,
     Root,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
+pub(crate) struct Target {
     pub path: String,
     pub kind: Kind,
     pub ignored: bool,
 }
 
 impl Target {
-    pub fn root() -> Self {
+    pub(crate) fn root() -> Self {
         Self {
             path: String::new(),
             kind: Kind::Root,
@@ -24,7 +24,7 @@ impl Target {
         }
     }
 
-    pub fn dir(&self) -> &str {
+    pub(crate) fn dir(&self) -> &str {
         match self.kind {
             Kind::File => parent(&self.path),
             Kind::Folder | Kind::Root => &self.path,
@@ -33,7 +33,7 @@ impl Target {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Act {
+pub(crate) enum Act {
     NewFile,
     NewFolder,
     Reveal,
@@ -53,12 +53,12 @@ pub enum Act {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Open {
+pub(crate) struct Open {
     pub target: Target,
     pub at: (f32, f32),
 }
 
-pub const NO_HISTORY: &str = "no history view";
+pub(crate) const NO_HISTORY: &str = "no history view";
 
 pub(crate) fn items(target: &Target, clip: bool) -> Vec<Item<Act, ()>> {
     let root = target.kind == Kind::Root;

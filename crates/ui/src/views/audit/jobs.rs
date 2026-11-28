@@ -1,21 +1,22 @@
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use mono_agents::audit::{AuditStore, Detail, Filters, Hit, Traffic};
-use mono_agents::policy::Gatekeeper;
+use mono_agents::policy::{AddRuleError, Gatekeeper};
 use mono_core::domain::RepoId;
-use mono_core::redact::{Ctx, Rule, RuleError, Rules, check_one, validate};
+use mono_core::redact::{Ctx, Rule, RuleError, Rules, check_one};
 use mono_core::settings::{
-    Scope, SessionAudit, Setting, Settings, pin_to_project, project_key, rules_for, stored_rules,
-    stored_rules_marked, write_shrinking,
+    Scope, SessionAudit, Settings, edit_rules, edit_rules_marked, pin_to_project, project_key,
+    rules_for, stored_rules_marked,
 };
+use mono_core::zone::LocalZone;
 use mono_git::parse::log::Commit;
 use mono_git::read;
 use mono_git::run::Git;
 use serde_json::Value;
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, UtcOffset};
 
 use super::model::Traced;
 use super::model::{CommitLine, Facts, Query, READ, Target, WhyLink};
@@ -60,6 +61,9 @@ pub(super) fn remask_archive(
             "; {kept}; {} of {} transcripts ({} running left alone)",
             t.changed, t.files, t.skipped
         );
+        if t.failed > 0 {
+            let _ = write!(said, "; {} could not be re-masked, see the log", t.failed);
+        }
     }
     if gate.is_some() && vault.is_none() {
         said.push_str(VAULT_LOCKED);
@@ -73,9 +77,17 @@ pub(super) fn remask_stored(
 ) -> Result<String, String> {
     use mono_core::redact::{Rules, builtin_rules};
     let own = Rules::compile(&builtin_rules(), values).map_err(|e| e.to_string())?;
-    let (n, m) =
-        mono_core::store::notes::remask_all(store.conn(), &own).map_err(|e| e.to_string())?;
-    Ok(format!("{n} notes, {m} memory records"))
+    let done = mono_core::store::remask::all(store.conn(), &own).map_err(|e| e.to_string())?;
+    let (notes, memory) = (
+        done.rows("note"),
+        done.rows("memory") + done.rows("memory_evidence"),
+    );
+    let mut said = format!("{notes} notes, {memory} memory records");
+    let others = done.total() - notes - memory;
+    if others > 0 {
+        let _ = write!(said, ", {others} other rows");
+    }
+    Ok(said)
 }
 
 pub(super) fn query(
@@ -83,10 +95,10 @@ pub(super) fn query(
     q: &Query,
     after: Option<i64>,
     now: OffsetDateTime,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<Hit>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
-    let mut f = q.filters(now, offset);
+    let mut f = q.filters(now, zone);
     f.after = after;
     let read = match &q.path {
         Some(path) => store.explain(path, &f),
@@ -100,10 +112,10 @@ pub(super) fn live(
     q: &Query,
     after: i64,
     now: OffsetDateTime,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<Hit>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
-    let mut f = q.filters(now, offset);
+    let mut f = q.filters(now, zone);
     f.ascending = true;
     let page = usize::try_from(f.limit.unwrap_or(READ)).unwrap_or(usize::MAX);
     let mut out: Vec<Hit> = Vec::new();
@@ -135,13 +147,14 @@ pub(super) fn detail(store: Option<&AuditStore>, id: i64) -> Result<Option<Detai
 
 pub(super) fn commit(
     db: Option<&Path>,
+    git_path: &std::ffi::OsStr,
     root: &Path,
     path: Option<&str>,
     at: &str,
 ) -> Result<Option<CommitLine>, String> {
     let at = OffsetDateTime::parse(at, &Rfc3339).map_err(mono_core::err::text)?;
     let settings = db.and_then(open_settings_at);
-    let git = git_from(settings.as_ref()).map_err(|e| e.detail)?;
+    let git = git_from(settings.as_ref(), git_path).map_err(|e| e.detail)?;
     commit_with(&git, root, path, at)
 }
 
@@ -369,7 +382,7 @@ const PICKS: usize = 200;
 pub(super) fn sessions_seen(
     store: Option<&AuditStore>,
     db: Option<&Path>,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Vec<super::model::SessionPick>, String> {
     let store = store.ok_or(NO_ARCHIVE)?;
     let seen = store.recent_sessions(PICKS).map_err(mono_core::err::text)?;
@@ -383,7 +396,7 @@ pub(super) fn sessions_seen(
                 .flatten()
         });
         let when = OffsetDateTime::parse(&at, &Rfc3339).ok().map(|t| {
-            let t = t.to_offset(offset);
+            let t = zone.to_local(t);
             format!("{:02}:{:02}", t.hour(), t.minute())
         });
         out.push(super::model::SessionPick::new(
@@ -431,8 +444,8 @@ pub(super) fn save_rule(
                 rule.id = format!("{base}-session-{n}");
                 match gate.add_session_rule(session, rule.clone()) {
                     Ok(()) => return Ok(format!("Saved as {} for this session", rule.id)),
-                    Err(e) if e.contains("used already") => last = e,
-                    Err(e) => return Err(e),
+                    Err(e @ AddRuleError::IdUsed(_)) => last = e.to_string(),
+                    Err(e) => return Err(e.to_string()),
                 }
             }
             return Err(last);
@@ -447,34 +460,23 @@ pub(super) fn save_rule(
         }
     };
     let settings = settings_at(db)?;
-    let _one = RULES_WRITE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut rules = stored_rules(&settings).map_err(mono_core::err::text)?;
-    let taken: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
-    rule.id = free_id(&taken, base);
-    let id = rule.id.clone();
-    rules.insert(0, rule);
-    write_rules(&settings, &rules)?;
+    let id = edit_rules(&settings, |mut rules| {
+        let taken: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
+        rule.id = free_id(&taken, base);
+        let id = rule.id.clone();
+        rules.insert(0, rule);
+        Ok((rules, id))
+    })
+    .map_err(mono_core::err::text)?;
     Ok(format!(
         "Saved as {id} for {place}; sessions started now use it"
     ))
 }
 
-static RULES_WRITE: Mutex<()> = Mutex::new(());
-
 const SESSION_IDS: usize = 64;
 
 pub(super) const STALE: &str =
     "The rules changed since this page read them; read again, then change them";
-
-fn write_rules(settings: &Settings, rules: &[Rule]) -> Result<(), String> {
-    let text = serde_json::to_string(rules).map_err(mono_core::err::text)?;
-    let parsed = Setting::AuditRules.parse(&text)?;
-    settings
-        .write(&Scope::Global, Setting::AuditRules, &parsed)
-        .map_err(mono_core::err::text)
-}
 
 fn scope_of(scope: Option<RepoId>) -> Scope {
     scope.map_or(Scope::Global, Scope::Repo)
@@ -549,20 +551,13 @@ pub(super) fn save_rules(
     rules: &[Rule],
 ) -> Result<Listed, String> {
     let settings = settings_at(db)?;
-    let _one = RULES_WRITE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (all, refused) = stored_rules_marked(&settings).map_err(mono_core::err::text)?;
-    if rules_for(&all, &scope_of(scope)) != base {
-        return Err(STALE.into());
-    }
-    let out = merged(&all, scope, rules)?;
-    if refused.is_empty() {
-        validate(&out).map_err(mono_core::err::text)?;
-        write_rules(&settings, &out)?;
-    } else {
-        write_shrinking(&settings, &out).map_err(mono_core::err::text)?;
-    }
+    edit_rules_marked(&settings, |all, _| {
+        if rules_for(all, &scope_of(scope)) != base {
+            return Err(STALE.into());
+        }
+        Ok((merged(all, scope, rules)?, ()))
+    })
+    .map_err(mono_core::err::text)?;
     load_rules(db, scope)
 }
 

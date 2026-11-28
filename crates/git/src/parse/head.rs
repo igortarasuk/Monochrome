@@ -130,8 +130,7 @@ pub fn read_head_state(git_dir: &Path) -> Result<HeadState> {
     if on("MERGE_HEAD") {
         let into = head
             .strip_prefix("ref: ")
-            .map(short)
-            .unwrap_or_else(|| "HEAD".to_owned());
+            .map_or_else(|| "HEAD".to_owned(), short);
         return Ok(HeadState::Merging { into });
     }
     if on("CHERRY_PICK_HEAD") {

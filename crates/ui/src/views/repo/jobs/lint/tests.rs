@@ -279,7 +279,8 @@ fn unreadable_lint_settings_leave_every_tool_on() {
     let db = dir.path().join("m.db");
     {
         let store = Store::open(&db).unwrap();
-        mono_core::store::settings::set_text(store.conn(), "global", "lint.tflint", "\"maybe\"")
+        mono_core::settings::Setting::LintTflint
+            .plant(store.conn(), "\"maybe\"")
             .unwrap();
     }
     let s = Settings::open_at(&db).unwrap();

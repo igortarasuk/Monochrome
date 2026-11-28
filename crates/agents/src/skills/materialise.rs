@@ -3,18 +3,17 @@ use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use mono_core::domain::{RepoId, Skill};
 use mono_core::redact::redact_text;
 use mono_core::store::{Store, skill_review, skills};
+use mono_git::read;
 use mono_git::run::Git;
 
 use super::{Error, Result, fs as at};
 
 pub(crate) const DIR: &str = ".monochrome/skills";
 pub const EXCLUDE_LINE: &str = ".monochrome";
-const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
@@ -106,12 +105,8 @@ fn exclude_path(git: &Git, repo_root: &Path) -> Option<PathBuf> {
     if !dot_git.exists() {
         return None;
     }
-    let argv = ["rev-parse", "--git-path", "info/exclude"];
-    match git.run(repo_root, &argv, GIT_TIMEOUT) {
-        Ok(out) => {
-            let line = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            (!line.is_empty()).then(|| repo_root.join(line))
-        }
+    match read::info_exclude(git, repo_root) {
+        Ok(path) => Some(path),
         Err(e) => {
             tracing::warn!(error = %e, "cannot locate info/exclude; .monochrome stays visible");
             None
@@ -313,15 +308,15 @@ mod tests {
         let git = Git::locate()
             .unwrap()
             .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
-        let t = GIT_TIMEOUT;
-        git.run(d.path(), &["init", "-q", "-b", "main"], t).unwrap();
+        let t = std::time::Duration::from_secs(10);
+        git.raw(d.path(), &["init", "-q", "-b", "main"], t).unwrap();
         let id = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
         let mut commit = id.to_vec();
         commit.extend(["commit", "-q", "--allow-empty", "-m", "x"]);
-        git.run(d.path(), &commit, t).unwrap();
+        git.raw(d.path(), &commit, t).unwrap();
         let linked = d.path().join("linked");
         let at = linked.to_str().unwrap();
-        git.run(d.path(), &["worktree", "add", "-q", "--detach", at], t)
+        git.raw(d.path(), &["worktree", "add", "-q", "--detach", at], t)
             .unwrap();
         let line = mono_git::worktree::EXCLUDE_LINE;
         ensure_excluded(&git, &linked, line).unwrap();

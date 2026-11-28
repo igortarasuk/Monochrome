@@ -1,11 +1,12 @@
 use hyper::StatusCode;
+use mono_sync::proto::{
+    self, InviteAsk, Invited, JoinAsk, Joined, Members, RevokeAsk, Revoked, Target, TenantAsk,
+    personal,
+};
 use time::{Duration, OffsetDateTime};
 
 use super::{Refuse, Reply, State, from_store, json, member, refuse};
-use crate::proto::{
-    self, InviteAsk, Invited, JoinAsk, Joined, Members, RevokeAsk, Revoked, Target, TenantAsk,
-};
-use crate::store::{Device, personal};
+use crate::store::Device;
 
 fn mine(d: &Device, tenant: &str) -> bool {
     tenant == personal(&d.user)

@@ -10,6 +10,7 @@ use super::codec::{
     ts_text, uuid_col, uuid_text,
 };
 use crate::domain::{Secret, SecretAudit, SecretId};
+use crate::redact::Redacted;
 
 fn from_row(row: &Row) -> Result<Secret> {
     Ok(Secret {
@@ -49,7 +50,7 @@ pub fn insert(conn: &Connection, s: &Secret) -> Result<()> {
             enum_text(&s.approval)?,
             ts_text(s.created_at)?,
             enum_text(&s.delivery)?,
-            s.note,
+            Redacted::precise(&s.note),
             s.allow_shell,
             s.profile
         ],
@@ -92,7 +93,7 @@ pub fn update(conn: &Connection, s: &Secret) -> Result<bool> {
             enum_text(&s.approval)?,
             ts_text(s.created_at)?,
             enum_text(&s.delivery)?,
-            s.note,
+            Redacted::precise(&s.note),
             s.allow_shell,
             s.profile
         ],
@@ -112,10 +113,10 @@ pub fn audit(conn: &Connection, a: &SecretAudit) -> Result<i64> {
             uuid_text(a.secret.0),
             a.session.map(|s| uuid_text(s.0)),
             enum_text(&a.action)?,
-            a.argv,
+            a.argv.as_deref().map(Redacted::argv),
             ts_text(a.at)?,
             a.exit_code,
-            a.reason
+            a.reason.as_deref().map(Redacted::archive)
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -278,6 +279,21 @@ pub fn plain_value(conn: &Connection, name: &str) -> Result<Option<String>> {
 
 pub fn plain_clear(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.execute("DELETE FROM secret_value WHERE name = ?1", params![name])? > 0)
+}
+
+/// Runs `f` in one transaction with freed pages overwritten, so cleared plain values do not stay
+/// in the file.
+pub fn atomic_secure_delete<T, E: From<Error>>(
+    conn: &Connection,
+    f: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    conn.execute_batch("PRAGMA secure_delete = ON")
+        .map_err(|e| E::from(Error::from(e)))?;
+    super::atomic(conn, f)
+}
+
+pub fn truncate_wal(conn: &Connection) -> Result<()> {
+    Ok(conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

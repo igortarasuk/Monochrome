@@ -11,7 +11,7 @@ fn registered(dir: &Path, origin: bool) -> (Store, Git, Repo) {
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&repo, argv, Duration::from_secs(30)).unwrap();
+        git.raw(&repo, argv, Duration::from_secs(30)).unwrap();
     };
     g(&["init", "-q", "-b", "main"]);
     g(&["commit", "-q", "--allow-empty", "-m", "base"]);
@@ -37,7 +37,7 @@ fn registered(dir: &Path, origin: bool) -> (Store, Git, Repo) {
 }
 
 fn run(git: &Git, path: &Path, argv: &[&str]) {
-    git.run(path, argv, Duration::from_secs(30)).unwrap();
+    git.raw(path, argv, Duration::from_secs(30)).unwrap();
 }
 
 #[test]
@@ -92,10 +92,20 @@ fn a_start_whose_git_settings_are_unreadable_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("bad.db");
     crate::testing::corrupt_settings(&db);
-    let key = super::super::wanted(60, true, vec![RepoId::new()]).unwrap();
+    let key =
+        super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
-    let e = start(&db, &Bus::new(), runners, cache, &key, rt.handle()).err();
+    let e = start(
+        &db,
+        OsStr::new(""),
+        &Bus::new(),
+        runners,
+        cache,
+        &key,
+        rt.handle(),
+    )
+    .err();
     assert!(e.is_some_and(|e| e.contains("git settings")));
 }
 
@@ -106,10 +116,21 @@ fn a_start_that_cannot_open_the_database_says_so() {
         .build()
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let key = super::super::wanted(60, true, vec![RepoId::new()]).unwrap();
+    let key =
+        super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
-    let e = start(dir.path(), &Bus::new(), runners, cache, &key, rt.handle()).err();
+    let search = crate::testing::git_search();
+    let e = start(
+        dir.path(),
+        &search,
+        &Bus::new(),
+        runners,
+        cache,
+        &key,
+        rt.handle(),
+    )
+    .err();
     assert!(e.is_some_and(|e| !e.is_empty()));
 }
 

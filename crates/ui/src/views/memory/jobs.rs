@@ -1,20 +1,23 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
 use mono_agents::memory::{gc, ingest};
+use mono_agents::policy::Gatekeeper;
 use mono_core::domain::{Repo, RepoId};
 use mono_core::memory::{Audience, Record, RecordId};
 use mono_core::redact::{Match, Named, Rule, Rules};
 use mono_core::settings::{Scope, SessionAudit};
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, memory, repos, shares, tenancy};
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use super::model::{MemoryDoc, MemoryRow, Op, PassRow, PassShare};
 use crate::views::board::jobs::{git_for, open};
 use crate::views::secrets::model::stamp;
 use crate::views::share::{self, Mark};
+use crate::wiring::Trust;
 
 const READ_MAX: usize = 1_000;
 
@@ -28,7 +31,7 @@ fn repo_of(store: &Store, id: RepoId) -> Result<Repo, String> {
         .ok_or_else(|| "the project is gone".to_owned())
 }
 
-pub(crate) fn row(r: &Record, offset: UtcOffset) -> MemoryRow {
+pub(crate) fn row(r: &Record, zone: &LocalZone) -> MemoryRow {
     MemoryRow {
         id: r.id.clone(),
         kind: r.kind,
@@ -37,7 +40,7 @@ pub(crate) fn row(r: &Record, offset: UtcOffset) -> MemoryRow {
         stale: r.stale,
         pinned: r.pinned,
         source: r.source,
-        created: stamp(r.created_at, offset),
+        created: stamp(r.created_at, zone),
         mark: Mark::default(),
         audience: None,
     }
@@ -56,7 +59,7 @@ pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     query: &str,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Result<Arc<MemoryDoc>, String> {
     let store = open(db)?;
     repo_of(&store, repo)?;
@@ -78,11 +81,11 @@ pub(crate) fn load(
                 .map(|r| MemoryRow {
                     mark: marks.remove(&r.id.to_string()).unwrap_or_default(),
                     audience: memory::audience(store.conn(), &r.id).ok().flatten(),
-                    ..row(r, offset)
+                    ..row(r, zone)
                 })
                 .collect()
         },
-        passes: passes.iter().map(|p| pass_row(&store, p, offset)).collect(),
+        passes: passes.iter().map(|p| pass_row(&store, p, zone)).collect(),
     }))
 }
 
@@ -95,12 +98,12 @@ pub(crate) fn session_pass(
 ) -> Option<PassRow> {
     let all = memory::passes(store.conn(), repo, PASSES_SHOWN).ok()?;
     let p = all.iter().find(|p| p.session == Some(session))?;
-    let mut row = pass_row(store, p, UtcOffset::UTC);
+    let mut row = pass_row(store, p, &LocalZone::utc());
     row.when.clear();
     Some(row)
 }
 
-fn pass_row(store: &Store, p: &memory::Pass, offset: UtcOffset) -> PassRow {
+fn pass_row(store: &Store, p: &memory::Pass, zone: &LocalZone) -> PassRow {
     let marks = share::marks(store, "record", Vec::new()).unwrap_or_default();
     let added = p
         .added
@@ -118,11 +121,12 @@ fn pass_row(store: &Store, p: &memory::Pass, offset: UtcOffset) -> PassRow {
             )
         })
         .collect();
-    let gone = gc::gone(p)
+    let gone = p
+        .gone()
         .into_iter()
         .map(|g| (g.id, g.kind, g.text))
         .collect();
-    PassRow::with_ids(p.id, stamp(p.at, offset), added, gone)
+    PassRow::with_ids(p.id, stamp(p.at, zone), added, gone)
 }
 
 pub(crate) fn undo(db: Option<&Path>, repo: RepoId, pass: i64) -> Result<String, String> {
@@ -140,7 +144,7 @@ pub(crate) fn undo(db: Option<&Path>, repo: RepoId, pass: i64) -> Result<String,
     Ok(format!(
         "undone: {} removed, {} restored",
         p.added.len(),
-        gc::gone(p).len()
+        p.gone().len()
     ))
 }
 
@@ -149,6 +153,7 @@ pub(crate) fn run(
     (repo, who): (RepoId, &Profiled),
     id: &RecordId,
     op: Op,
+    trust: &Trust,
 ) -> Result<String, String> {
     let store = open(db)?;
     repo_of(&store, repo)?;
@@ -166,7 +171,7 @@ pub(crate) fn run(
         Op::KeepPersonal => {
             let live = live_shares(&store, id)?;
             let kept = memory::set_audience(c, id, Audience::Personal).map_err(line)?;
-            if kept && share::retract(db, (repo, who), &live)? > 0 {
+            if kept && share::retract(db, (repo, who), &live, trust)? > 0 {
                 return Ok("kept personal and taken back from the tenant".into());
             }
             done(kept, "kept personal")
@@ -176,7 +181,7 @@ pub(crate) fn run(
             if !set {
                 return done(false, "");
             }
-            match share::publish_team(db)? {
+            match share::publish_team(db, trust)? {
                 0 => Ok("marked for the team; it goes when sync can mask it".into()),
                 _ => Ok("published to the team".into()),
             }
@@ -184,7 +189,7 @@ pub(crate) fn run(
         Op::Delete => {
             let live = live_shares(&store, id)?;
             let gone = memory::delete(c, id).map_err(line)?;
-            if gone && share::retract(db, (repo, who), &live)? > 0 {
+            if gone && share::retract(db, (repo, who), &live, trust)? > 0 {
                 return Ok("deleted here and in the tenant".into());
             }
             done(gone, "deleted")
@@ -201,13 +206,17 @@ fn live_shares(store: &Store, id: &RecordId) -> Result<Vec<RecordId>, String> {
         .collect())
 }
 
-pub(crate) fn share_rules(db: Option<&Path>, repo: RepoId) -> Result<Rules, String> {
+pub(crate) fn share_rules(
+    db: Option<&Path>,
+    repo: RepoId,
+    gate: Option<&Gatekeeper>,
+) -> Result<Rules, String> {
     let settings = db
         .and_then(crate::views::repo::jobs::open_settings_at)
         .ok_or_else(|| "share refused: the settings are not open".to_owned())?;
     let audit = SessionAudit::load(&settings, &Scope::Repo(repo))
         .map_err(|e| format!("share refused: the redaction rules are refused: {e}"))?;
-    let vault = crate::wiring::current().gate.and_then(|g| g.vault());
+    let vault = gate.and_then(Gatekeeper::vault);
     let values = match vault {
         Some(v) => Some(
             v.values_for_remask()
@@ -242,10 +251,14 @@ pub(crate) fn exports(
     }
 }
 
-pub(crate) fn restructure(db: Option<&Path>, repo: RepoId) -> Result<String, String> {
+pub(crate) fn restructure(
+    db: Option<&Path>,
+    git_path: &OsStr,
+    repo: RepoId,
+) -> Result<String, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
-    let git = git_for(db)?;
+    let git = git_for(db, git_path)?;
     let dir = db
         .and_then(Path::parent)
         .ok_or_else(|| "no data directory".to_owned())?;
