@@ -74,6 +74,14 @@ Known debt, tracked in TASKS.md and frozen by the architecture tests so it canno
 | repository snapshot | `mono_git::repo` | published on watcher events |
 | view state | each view's model in `mono-ui` | updated only through messages |
 
+## Threat model of the secret broker
+
+The broker keeps secret values out of what the model sees: the transcript, the agent's context and
+the traffic to the model provider. A `RunOnly` secret can be used by a command and is never shown
+to the agent. What a command does with the value on the network is outside the broker's scope: it
+cannot tell a real request from one the agent was tricked into, so it does not ask for a card when
+a system binary such as `curl` runs with a `RunOnly` or `Allow` secret. Decided on 2026-11-28.
+
 ## Standards
 
 These are enforced by the workspace lints, `clippy.toml`, `deny.toml` and the architecture tests in
