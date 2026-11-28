@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mono_agents::audit::{AuditStore, Entry, Kind as AuditKind};
+use mono_core::audit::Trail;
 use mono_core::domain::Repo;
 use mono_core::store::Store;
 use mono_core::store::shares::{self, Out};
@@ -44,7 +44,7 @@ pub fn bind(
     (store, git): (&Store, &Git),
     dir: &Path,
     (repo, team): (&Repo, Option<&str>),
-    log: Option<&AuditStore>,
+    log: Option<&dyn Trail>,
     now: OffsetDateTime,
 ) -> Result<Option<String>, ShareError> {
     let (_, me) =
@@ -89,12 +89,7 @@ pub fn bind(
     Queue::open(dir)?.enqueue(&out.tenant, None, &[row])?;
     if let Some(a) = log {
         let what = team.map_or_else(|| "unbound".to_owned(), |t| format!("bound to {t}"));
-        if let Err(e) = a.append(Entry::new(
-            AuditKind::Audit,
-            "engineer",
-            &format!("team of {project}"),
-            &what,
-        )) {
+        if let Err(e) = a.engineer(&format!("team of {project}"), &what) {
             tracing::warn!("team link not audited: {e}");
         }
     }

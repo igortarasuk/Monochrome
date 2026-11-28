@@ -1,8 +1,11 @@
 #![allow(clippy::disallowed_methods, reason = "tokio::test macro")]
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
+use mono_core::audit::TrailError;
 use mono_core::domain::{RepoMeta, Session};
+use mono_core::embed::{Embedder, Role};
 use mono_core::memory::{Draft, Link, Source};
 use mono_core::store::profiles;
 
@@ -28,7 +31,7 @@ pub(crate) fn git() -> Git {
 const GIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn run(dir: &Path, argv: &[&str]) {
-    git().run(dir, argv, GIT_WAIT).unwrap();
+    git().raw(dir, argv, GIT_WAIT).unwrap();
 }
 
 pub(crate) struct Device {
@@ -205,6 +208,42 @@ pub(crate) async fn tick(d: &Device) {
     daemon::tick(&d.client, &q, &opts).await.unwrap();
 }
 
+#[derive(Default)]
+struct Logged(Mutex<Vec<(String, String)>>);
+
+impl Trail for Logged {
+    fn engineer(&self, subject: &str, outcome: &str) -> Result<(), TrailError> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((subject.to_owned(), outcome.to_owned()));
+        Ok(())
+    }
+}
+
+fn embed_all(store: &Store, e: &dyn Embedder, now: OffsetDateTime) -> usize {
+    use mono_core::store::vectors::{Sqlite, VectorIndex as _};
+    let conn = store.conn();
+    let pending = vectors::missing(conn, e.tag(), 32).unwrap();
+    let texts: Vec<&str> = pending.iter().map(|p| p.text.as_str()).collect();
+    let got = e.embed(Role::Document, &texts).unwrap();
+    let ix = Sqlite(conn);
+    let model = ix
+        .model(e.tag(), got.first().map_or(0, Vec::len), now)
+        .unwrap();
+    let mut embedded = 0;
+    for kind in [vectors::Kind::Record, vectors::Kind::Note] {
+        let items: Vec<(i64, Vec<f32>)> = pending
+            .iter()
+            .zip(&got)
+            .filter(|(p, _)| p.kind == kind)
+            .map(|(p, v)| (p.id, v.clone()))
+            .collect();
+        embedded += ix.put(&model, kind, &items).unwrap();
+    }
+    embedded
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_committed_work() {
     let data = tempfile::tempdir().unwrap();
@@ -303,8 +342,7 @@ async fn a_record_reaches_my_other_device_with_its_origin_and_a_retract_removes_
     let a = device(&r, data.path(), USER, None).await;
     let b = device(&r, data.path(), USER, None).await;
     let (rules, g) = (rules(), git());
-    let audit_dir = tempfile::tempdir().unwrap();
-    let log = AuditStore::open(&audit_dir.path().join("audit.db"), None).unwrap();
+    let log = Logged::default();
     let id = record(
         &a,
         None,
@@ -369,16 +407,14 @@ async fn a_record_reaches_my_other_device_with_its_origin_and_a_retract_removes_
         1,
         "the source stays"
     );
-    log.flush().unwrap();
-    let rows = log
-        .search("share", &mono_agents::audit::Filters::default())
-        .unwrap();
-    assert!(rows.iter().any(|h| h.subject.starts_with("share record")));
+    let rows = std::mem::take(&mut *log.0.lock().unwrap());
     assert!(
-        log.search("retract", &mono_agents::audit::Filters::default())
-            .unwrap()
-            .iter()
-            .any(|h| h.outcome == "retracted")
+        rows.iter()
+            .any(|(subject, _)| subject.starts_with("share record"))
+    );
+    assert!(
+        rows.iter()
+            .any(|(subject, outcome)| subject.starts_with("retract") && outcome == "retracted")
     );
     r.stop().await;
 }
@@ -668,7 +704,7 @@ async fn a_shared_record_carries_its_vector_and_a_device_with_another_model_embe
         "the key AKIAABCDEFGHIJKLMNOP is for staging",
         &[],
     );
-    mono_agents::embed::index::all(&a.store, &Fake::new(SAME, 16), now).unwrap();
+    embed_all(&a.store, &Fake::new(SAME, 16), now);
     Sqlite(b.store.conn()).model(SAME, 16, now).unwrap();
     Sqlite(c.store.conn()).model(OTHER, 8, now).unwrap();
     let masked = preview(&a.scope(&rules, &g), &Item::Record(secret)).unwrap();
@@ -720,8 +756,8 @@ async fn a_shared_record_carries_its_vector_and_a_device_with_another_model_embe
             .is_none(),
         "another model is not stored"
     );
-    let done = mono_agents::embed::index::all(&c.store, &Fake::new(OTHER, 8), now).unwrap();
-    assert_eq!(done.embedded, 1, "C embeds it itself");
+    let done = embed_all(&c.store, &Fake::new(OTHER, 8), now);
+    assert_eq!(done, 1, "C embeds it itself");
     tick(&b).await;
     let place = b.sync.display().to_string();
     shares::set_cursor(b.store.conn(), &place, 0).unwrap();

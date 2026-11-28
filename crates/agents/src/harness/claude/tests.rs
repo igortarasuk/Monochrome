@@ -762,7 +762,6 @@ fn sandbox(bin: &Path, _tmp: &Path, _home: &Path) -> Sandbox {
     Sandbox {
         monochrome: fake_wrapper(bin),
         socket: Some(PathBuf::from("/run/acme/monochrome.sock")),
-        git: None,
         gate: None,
         home: crate::harness::profiles::Home::default(),
         scan: false,
@@ -771,14 +770,14 @@ fn sandbox(bin: &Path, _tmp: &Path, _home: &Path) -> Sandbox {
 
 fn project_with_worktree(dir: &Path, git: &mono_git::run::Git) -> PathBuf {
     let t = Duration::from_secs(30);
-    git.run(dir, &["init", "-q", "-b", "main"], t).unwrap();
+    git.raw(dir, &["init", "-q", "-b", "main"], t).unwrap();
     let id = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
     let mut commit = id.to_vec();
     commit.extend(["commit", "-q", "--allow-empty", "-m", "base"]);
-    git.run(dir, &commit, t).unwrap();
+    git.raw(dir, &commit, t).unwrap();
     let wt = dir.join(mono_git::worktree::DIR).join("0a0b0c0d");
     let at = wt.to_str().unwrap();
-    git.run(dir, &["worktree", "add", "-q", "--detach", at], t)
+    git.raw(dir, &["worktree", "add", "-q", "--detach", at], t)
         .unwrap();
     wt
 }
@@ -799,7 +798,6 @@ fn a_worktree_session_runs_there_under_the_projects_policy() {
     let gate = Arc::new(crate::policy::Gatekeeper::new(None));
     let mut sb = sandbox(bin.path(), tmp.path(), root.as_path());
     sb.gate = Some(gate);
-    sb.git = Some(git);
     let mut s = Sandboxed(sb)
         .spawn(SpawnSpec {
             resume: None,

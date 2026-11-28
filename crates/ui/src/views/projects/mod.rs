@@ -1275,7 +1275,7 @@ mod tests {
         std::fs::create_dir(&work).unwrap();
         mono_git::run::Git::locate()
             .unwrap()
-            .run(&work, &["init", "-q"], std::time::Duration::from_secs(10))
+            .raw(&work, &["init", "-q"], std::time::Duration::from_secs(10))
             .unwrap();
         let mut v = ProjectsView::with_picker(pool.clone(), Some(db.clone()), || {
             Some(PathBuf::from("/placeholder"))

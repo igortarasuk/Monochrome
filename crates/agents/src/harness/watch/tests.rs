@@ -108,7 +108,7 @@ fn a_check_asks_a_forked_throwaway_copy_of_the_conversation() {
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let runner = Git::new(fake);
+    let runner = mono_core::process::Program::new(fake);
     let cwd = tempfile::tempdir().unwrap();
     let got = ask(&Check {
         runner: &runner,

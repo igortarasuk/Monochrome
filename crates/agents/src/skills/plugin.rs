@@ -28,8 +28,8 @@ pub struct Rendered {
 }
 
 pub fn plugin_dir(data: &Path, profile: Option<&str>, git: &Git, project: &Path) -> PathBuf {
-    let who = profile.map_or_else(|| ANY_PROFILE.to_owned(), crate::shadow::key);
-    let place = crate::shadow::key(&crate::shadow::identity(git, project));
+    let who = profile.map_or_else(|| ANY_PROFILE.to_owned(), mono_core::identity::key);
+    let place = mono_core::identity::key(&mono_git::identity::of(git, project));
     data.join(PLUGINS).join(who).join(place)
 }
 

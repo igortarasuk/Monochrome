@@ -49,10 +49,10 @@ impl Env {
         assert_eq!(self.do_(d, &free(), req).unwrap(), OpOutcome::Done);
     }
     fn try_git(&self, d: &Path, argv: &[&str]) {
-        let _ = self.git.run(d, argv, Duration::from_secs(60));
+        let _ = self.git.raw(d, argv, Duration::from_secs(60));
     }
     fn out(&self, d: &Path, argv: &[&str]) -> String {
-        let o = self.git.run(d, argv, Duration::from_secs(60)).unwrap();
+        let o = self.git.raw(d, argv, Duration::from_secs(60)).unwrap();
         String::from_utf8(o.stdout).unwrap().trim().to_owned()
     }
 }
@@ -873,7 +873,7 @@ fn a_push_from_the_default_branch_needs_the_flag_any_other_branch_does_not() {
     assert!(matches!(r, Err(Error::ConfirmRequired)), "{r:?}");
     assert!(
         e.git
-            .run(&bare, &["rev-parse", "main"], Duration::from_secs(10))
+            .raw(&bare, &["rev-parse", "main"], Duration::from_secs(10))
             .is_err(),
         "nothing was pushed"
     );

@@ -37,7 +37,7 @@ fn ctrl_j_shows_the_pane_under_the_main_pane_and_ctrl_w_closes_its_shell() {
 fn a_bottom_shell_keeps_its_keys_while_a_page_is_shown() {
     let (mut app, _rt, id) = with_explorer();
     let _ = app.update(Message::Run(Action::OpenPage(Page::Board)));
-    assert!(app.page_shown());
+    assert!(app.page_covers());
     chord(&mut app, Chord::ctrl(Key::Char('j')));
     let v = project(&mut app, id);
     let tab = v.term_page.model.active.unwrap();

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span};
 use iced::{Border, Element, Length};
+use mono_core::audit::Trail;
 use mono_core::domain::RepoId;
 use mono_core::memory::RecordId;
 use mono_core::store::profiles::Profiled;
@@ -645,7 +646,7 @@ pub(crate) fn send(
         &scope,
         &sync_dir(data, who),
         (item, dest, seen),
-        audit.as_deref(),
+        audit.as_deref().map(|a| a as &dyn Trail),
         now,
     )
     .map_err(|e| format!("share refused: {e}"))?;
@@ -667,7 +668,7 @@ pub(crate) fn publish_team(db: Option<&Path>) -> Result<usize, String> {
         store: &store,
         git: &git,
         data,
-        audit: audit.as_deref(),
+        audit: audit.as_deref().map(|a| a as &dyn Trail),
     };
     let rules_for = |repo| crate::views::memory::jobs::share_rules(db, repo);
     mono_sync::share::publish_team(&team, rules_for, time::OffsetDateTime::now_utc())
@@ -693,9 +694,10 @@ pub(crate) fn retract(
         .ok_or("no Monochrome data folder")?;
     let dir = sync_dir(data, who);
     let audit = crate::wiring::current().audit;
+    let trail = audit.as_deref().map(|a| a as &dyn Trail);
     let now = time::OffsetDateTime::now_utc();
     for s in shares {
-        mono_sync::share::retract(&scope, &dir, s, audit.as_deref(), now)
+        mono_sync::share::retract(&scope, &dir, s, trail, now)
             .map_err(|e| format!("retract refused: {e}"))?;
     }
     Ok(shares.len())

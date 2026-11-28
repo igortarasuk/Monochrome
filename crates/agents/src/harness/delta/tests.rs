@@ -1,8 +1,13 @@
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
+use mono_core::memory::RecordId;
 use mono_core::store::Store;
+use mono_core::store::events::lines::{
+    Backfilled, MESSAGE, TOOL_RESULT, UNLOGGED, backfill, shape,
+};
 use mono_core::store::events::{Event, after};
+use serde_json::Value;
 use time::macros::datetime;
 
 use super::*;
@@ -200,15 +205,6 @@ fn a_closed_store_loses_events_but_never_the_transcript() {
         2
     );
     assert!(after(store.conn(), rec.id(), None).unwrap().is_empty());
-}
-
-#[test]
-fn a_line_that_is_no_json_is_a_raw_event() {
-    assert_eq!(shape("plain words").kind, "raw");
-    assert_eq!(
-        shape("{\"type\":\"rate_limit_event\"}").kind,
-        "rate_limit_event"
-    );
 }
 
 fn pumped(rec: &Recorder, message: &str, out: &str) {

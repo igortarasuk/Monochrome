@@ -11,7 +11,7 @@ fn registered(dir: &Path, origin: bool) -> (Store, Git, Repo) {
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&repo, argv, Duration::from_secs(30)).unwrap();
+        git.raw(&repo, argv, Duration::from_secs(30)).unwrap();
     };
     g(&["init", "-q", "-b", "main"]);
     g(&["commit", "-q", "--allow-empty", "-m", "base"]);
@@ -37,7 +37,7 @@ fn registered(dir: &Path, origin: bool) -> (Store, Git, Repo) {
 }
 
 fn run(git: &Git, path: &Path, argv: &[&str]) {
-    git.run(path, argv, Duration::from_secs(30)).unwrap();
+    git.raw(path, argv, Duration::from_secs(30)).unwrap();
 }
 
 #[test]

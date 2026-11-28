@@ -486,7 +486,7 @@ impl RepoView {
                 _ => return Task::none(),
             });
         }
-        self.with_session(
+        self.jobs().with_session(
             move |s| super::jobs::comment(s, session, act, &doc),
             move |r| done(r.unwrap_or_else(super::died)),
         )

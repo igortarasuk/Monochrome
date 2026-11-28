@@ -14,18 +14,18 @@ PROGRESS.md.
 | 14 | Session proof on the remaining rpc routes that take a session (`session.start` first) | M | agents |
 | 15 | Clean open buffers of ignored files are re-checked against disk on each snapshot | S | ui |
 | 16 | Refresher key includes the git binary | S | ui |
-| 17 | Page plumbing in `app.rs` behind one page-host contract | L | ui |
-| 18 | `RepoView::effect` split by area, as `jobs/` already is | L | ui |
-| 19 | The sync daemon stops depending on mono-agents (transcript path, shadow identity, backfill move down; audit sink trait) | L | sync, agents, core |
-| 20 | mono-ui depends on a sync client library, not on the server | L | sync, ui |
+| 20 | mono-sync splits into a client library and the server along the line in decision 0006. It removes no dependency from the GUI (the client needs the same TLS and PKI crates); the gain is compile time and coupling only | L | sync, ui |
 | 21 | One redaction choke point for store writes; `remask_all` covers every table that holds text | M | core |
-| 24 | Design in decision 0003. Non-git programs stop going through the git runner (`spawn_detached` for open, sound, editor; linters; `linear/classify`): one process runner below mono-git | M | core, git, agents, ui |
 | 26 | `crates/ui/build.rs` runs git to stamp the version; decide whether the rule covers build scripts | S | build |
 | 27 | `share::NOTE_MINE` is compared as text in `ui/views/share.rs::shut_line`: `Preview::team_denied` becomes a typed field in mono-sync. (Forge stderr matches in `agents/forge*` read external tool output and stay.) | S | sync, ui |
 | 28 | `mono_ui::repo` is public only for two integration test files (`tests/repo_jobs.rs`, `tests/repo_mr.rs`); they move into the crate and the re-export goes | M | ui |
 | 29 | `wiring::publish_team` spawns a bare thread; it joins the pool when the wiring statics go (with 9) | S | ui |
 | 30 | `Settings::write(AuditRules)` is a public path that skips the rules write lock taken by `edit_rules` | S | core |
 | 31 | Cooperative stop flag for long pool jobs (decision 0004 describes the hook) | S | ui |
+| 32 | Three copies of "is this an executable on PATH" (`agents/forge::find_in`, `git/run::is_executable`, `ui/views/repo/editor::is_executable`) become one in `mono_core::process` | S | core, git, agents, ui |
+| 33 | `App` still has about 55 fields; the four sequence/gate pairs for saved widths and the window profile become one value | S | ui |
+| 34 | `lint::GitRunner` runs linters, not git: rename, now that it wraps a `Program` | S | agents, ui |
+| 35 | Items left `pub(crate)` by the splits (`transcript::layout::wrap`, row constants) are narrowed | S | ui |
 
 ## Needs confirmation
 
@@ -41,3 +41,4 @@ Product or protocol decisions. Nothing here is started without an answer.
 | Cmd+Alt+F on macOS | The editor owns it (Replace); Fetch has no key while the editor is focused. |
 | Linters | They run repository-controlled configuration with the app's environment. Scrub the environment, sandbox, or opt-in per repository? |
 | Stale git locks | Remove a stale `index.lock` after a killed command, or leave it to the user? |
+| Pages that cover the workspace | Board, Calendar, Search, Audit and Secrets hide the workspace and take its keys; Skills, Memory, Notes, Monos and Infra do not. Deliberate, or should all pages behave the same? |

@@ -735,7 +735,7 @@ fn a_start_in_the_checkout_names_the_branch_it_is_on_now() {
     let h = fake();
     let sp = spec(&h, repo.clone(), Some(dir.path().to_owned()));
     let git = crate::testing::isolated_git(&dir.path().join("home"));
-    git.run(
+    git.raw(
         &repo.root,
         &["checkout", "-q", "feat"],
         Duration::from_secs(30),
@@ -757,7 +757,7 @@ fn paused_repo(detach: bool) -> (tempfile::TempDir, Arc<jobs::Session>) {
     let store = bind(&db, &root);
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let to = if detach { "--detach" } else { "feat" };
-    git.run(&root, &["checkout", "-q", to], Duration::from_secs(30))
+    git.raw(&root, &["checkout", "-q", to], Duration::from_secs(30))
         .unwrap();
     let settings = Settings::open_at(&db).unwrap();
     let token = EnvVar {
@@ -1205,7 +1205,7 @@ fn a_handed_off_worktree_starts_from_main_whatever_the_project_has_checked_out()
         &["add", "-A"],
         &["commit", "-q", "-m", "local work"],
     ] {
-        git.run(&root, argv, Duration::from_secs(30)).unwrap();
+        git.raw(&root, argv, Duration::from_secs(30)).unwrap();
     }
     let store = bind(&dir.path().join("mono.db"), &root);
     let repo = jobs::start(&root, Bus::new(), Some(store), None, git, None)

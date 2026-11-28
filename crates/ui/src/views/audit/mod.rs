@@ -13,9 +13,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::Task;
+use iced::{Element, Task};
 use mono_agents::audit::AuditStore;
 use mono_agents::policy::Gatekeeper;
+use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
 use time::{OffsetDateTime, UtcOffset};
 
 pub(crate) use self::model::{Act, Project};
@@ -27,6 +29,7 @@ pub(crate) use self::view::{
     BLOCK_IDS, CLEAR_ID, DETAIL_ID, EXPAND_IDS, FILTERS_ID, FULL_ID, NAV_ID, QUERY_ID, RULE_ID,
     RULE_TEXT_ID, nav_width, pair_side, pane_title, widths,
 };
+use crate::pages::{Ask, Env, Host, Roster, Step, profile_dir};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
@@ -441,6 +444,82 @@ impl AuditView {
                 },
             ),
         }
+    }
+}
+
+fn ask_of(act: Act) -> Ask {
+    match act {
+        Act::Session { repo, id } => Ask::Session { repo, id },
+        Act::Copy(text) => Ask::Copy(text),
+    }
+}
+
+impl AuditView {
+    fn asking(&mut self, msg: model::Msg) -> Step<Msg> {
+        let (task, acts) = self.apply(msg);
+        Step::with(task, acts.into_iter().map(ask_of).collect())
+    }
+}
+
+impl Host for AuditView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(
+            env.pool.clone(),
+            crate::wiring::current().audit,
+            env.db.clone(),
+            env.offset,
+        )
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        let (task, acts) = self.update(msg);
+        Step::with(task, acts.into_iter().map(ask_of).collect())
+    }
+
+    fn opened(&mut self, at: Roster<'_>, who: &Profiled) -> Step<Msg> {
+        let projects = at
+            .searchable()
+            .into_iter()
+            .map(|(p, _)| Project {
+                id: p.id,
+                name: p.name.clone(),
+                root: p.path.clone(),
+            })
+            .collect();
+        self.model.set_projects(projects);
+        self.model.set_who(profile_dir(who));
+        self.asking(model::Msg::Opened)
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.model.set_who(profile_dir(who));
+        Step::none()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        match event {
+            Event::Audit(_) => self.asking(model::Msg::Arrived),
+            _ => Step::none(),
+        }
+    }
+
+    fn closed(&mut self) {
+        let _ = self.model.update(model::Msg::Closed);
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Escape))
     }
 }
 

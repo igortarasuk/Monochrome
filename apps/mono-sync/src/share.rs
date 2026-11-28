@@ -4,7 +4,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 
-use mono_agents::audit::{AuditStore, Entry, Kind as AuditKind};
+use mono_core::audit::Trail;
 use mono_core::domain::{Repo, RepoId, SessionId, Skill, SkillId};
 use mono_core::memory::{Audience, Kind, RecordId};
 use mono_core::redact::{Ctx, Rules};
@@ -166,7 +166,7 @@ pub fn project_of(git: &Git, path: &Path) -> String {
     if path.as_os_str().is_empty() {
         return String::new();
     }
-    mono_agents::shadow::identity(git, path)
+    mono_git::identity::of(git, path)
 }
 
 fn parts(s: &Scope<'_>, item: &Item) -> Result<Parts, ShareError> {
@@ -218,7 +218,7 @@ fn parts(s: &Scope<'_>, item: &Item) -> Result<Parts, ShareError> {
                     paths.extend(r.links.iter().map(|l| l.path.clone()));
                 }
             }
-            for g in mono_agents::memory::gc::gone(&pass) {
+            for g in pass.gone() {
                 let _ = writeln!(content, "- {}: {}", g.kind.as_str(), one_line(&g.text));
             }
             Parts {
@@ -409,9 +409,9 @@ fn tenant_for(dir: &Path, dest: &Dest) -> Result<(String, crate::client::Identit
     Ok((tenant, id))
 }
 
-fn audit(log: Option<&AuditStore>, subject: &str, outcome: &str) {
+fn audit(log: Option<&dyn Trail>, subject: &str, outcome: &str) {
     if let Some(a) = log
-        && let Err(e) = a.append(Entry::new(AuditKind::Audit, "engineer", subject, outcome))
+        && let Err(e) = a.engineer(subject, outcome)
     {
         tracing::warn!("share not audited: {e}");
     }
@@ -440,7 +440,7 @@ pub fn share(
     s: &Scope<'_>,
     dir: &Path,
     (item, dest, seen): (&Item, &Dest, &str),
-    log: Option<&AuditStore>,
+    log: Option<&dyn Trail>,
     now: OffsetDateTime,
 ) -> Result<Shared, ShareError> {
     let (tenant, me) = tenant_for(dir, dest)?;
@@ -517,7 +517,7 @@ pub fn publish(
     s: &Scope<'_>,
     dir: &Path,
     item: &Item,
-    log: Option<&AuditStore>,
+    log: Option<&dyn Trail>,
     now: OffsetDateTime,
 ) -> Result<Option<Shared>, ShareError> {
     let p = preview(s, item)?;
@@ -536,7 +536,7 @@ pub fn retract(
     s: &Scope<'_>,
     dir: &Path,
     share: &RecordId,
-    log: Option<&AuditStore>,
+    log: Option<&dyn Trail>,
     now: OffsetDateTime,
 ) -> Result<(), ShareError> {
     let tenant = shares::retract_out(s.store.conn(), share, now)?
@@ -584,7 +584,7 @@ pub fn set_skill_shared(
     s: &Scope<'_>,
     dir: &Path,
     (id, seen): (SkillId, Option<&str>),
-    log: Option<&AuditStore>,
+    log: Option<&dyn Trail>,
     now: OffsetDateTime,
 ) -> Result<Option<Shared>, ShareError> {
     let Some(seen) = seen else {
@@ -689,7 +689,7 @@ pub struct Imported {
 fn projects(store: &Store, git: &Git) -> Result<BTreeMap<String, RepoId>, ShareError> {
     Ok(repos::list(store.conn())?
         .into_iter()
-        .map(|r| (mono_agents::shadow::identity(git, &r.path), r.id))
+        .map(|r| (mono_git::identity::of(git, &r.path), r.id))
         .collect())
 }
 

@@ -40,7 +40,7 @@ fn session_row(store: &Store) -> SessionId {
 fn fx() -> Fx {
     let dir = tempfile::tempdir().unwrap();
     git()
-        .run(
+        .raw(
             dir.path(),
             &["init", "-q", "-b", "main"],
             Duration::from_secs(20),

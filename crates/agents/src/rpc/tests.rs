@@ -140,7 +140,7 @@ impl Rig {
             &["init", "-q", "-b", "main"][..],
             &["commit", "-q", "--allow-empty", "-m", "base"],
         ] {
-            git.run(&work, argv, WAIT).unwrap();
+            git.raw(&work, argv, WAIT).unwrap();
         }
         let repo = Repo {
             id: RepoId::new(),

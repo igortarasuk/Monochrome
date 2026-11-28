@@ -63,7 +63,7 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let g = git(home.path());
         let run = |argv: &[&str]| {
-            g.run(&root, argv, Duration::from_secs(30))
+            g.raw(&root, argv, Duration::from_secs(30))
                 .unwrap_or_else(|e| panic!("{e}"));
         };
         let write = |f: &str, body: &str| std::fs::write(root.join(f), body).unwrap();
@@ -552,7 +552,7 @@ mod tests {
         assert_eq!(s.policy.default_branch, "main");
         assert!(s.policy.direct_commits_allowed);
         f.git
-            .run(
+            .raw(
                 &f.root,
                 &[
                     "symbolic-ref",
@@ -571,7 +571,7 @@ mod tests {
 
     fn run(f: &Fixture, argv: &[&str]) {
         f.git
-            .run(&f.root, argv, Duration::from_secs(30))
+            .raw(&f.root, argv, Duration::from_secs(30))
             .unwrap_or_else(|e| panic!("{e}"));
     }
 
@@ -668,7 +668,7 @@ mod tests {
         run(f, &["commit", "-q", "-am", "topic edit"]);
         let r = f
             .git
-            .run(&f.root, &["rebase", "main"], Duration::from_secs(30));
+            .raw(&f.root, &["rebase", "main"], Duration::from_secs(30));
         assert!(r.is_err(), "the rebase must stop on a conflict");
     }
 
@@ -750,7 +750,7 @@ mod tests {
         assert_eq!(end, OpEnd::Done);
         let out = f
             .git
-            .run(
+            .raw(
                 &f.root,
                 &["log", "-1", "--format=%an <%ae>|%cn <%ce>"],
                 Duration::from_secs(30),
@@ -797,7 +797,7 @@ mod tests {
         let more = expand(&s, &staged, 0, 0, Side::Bottom).unwrap();
         assert_eq!(more.files[0].hunks.len(), 1);
         assert_eq!(more.files[0].hunks[0].new_lines, 19);
-        let run = |argv: &[&str]| f.git.run(&f.root, argv, Duration::from_secs(30)).unwrap();
+        let run = |argv: &[&str]| f.git.raw(&f.root, argv, Duration::from_secs(30)).unwrap();
         run(&[
             "commit",
             "-q",
@@ -828,7 +828,7 @@ mod tests {
     fn a_users_diff_context_does_not_hide_the_rest_of_the_file() {
         let f = fixture();
         f.git
-            .run(
+            .raw(
                 &f.root,
                 &["config", "diff.context", "1"],
                 Duration::from_secs(30),

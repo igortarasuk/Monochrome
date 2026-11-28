@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use mono_core::process::Program;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -40,12 +41,12 @@ pub fn locate(path_env: &OsStr) -> Option<PathBuf> {
     crate::forge::find_in(path_env, BINARY)
 }
 
-pub fn one_shot(path_env: &OsStr, config_dir: &Path) -> Option<mono_git::run::Git> {
+pub fn one_shot(path_env: &OsStr, config_dir: &Path) -> Option<Program> {
     if !config_dir.is_absolute() {
         return None;
     }
     Some(
-        mono_git::run::Git::new(locate(path_env)?)
+        mono_git::run::git_environment(Program::new(locate(path_env)?))
             .with_env("PATH", path_env.to_owned())
             .with_env(CONFIG_ENV, config_dir.as_os_str().to_owned()),
     )
@@ -375,7 +376,6 @@ fn profile_outside(spec: &SpawnSpec<'_>) -> Result<(), SpawnError> {
 pub struct Sandbox {
     pub monochrome: PathBuf,
     pub socket: Option<PathBuf>,
-    pub git: Option<mono_git::run::Git>,
     pub gate: Option<Arc<crate::policy::Gatekeeper>>,
     pub home: Home,
     pub scan: bool,

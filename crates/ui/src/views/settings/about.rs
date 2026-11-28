@@ -52,7 +52,7 @@ pub(crate) fn view<'a>(l: Look) -> Element<'a, Msg> {
                 l.text(k)
                     .color(color(theme::TEXT_MUTED))
                     .wrapping(Wrapping::None)
-                    .width(super::em_w(l, KEY_EM)),
+                    .width(super::rows::em_w(l, KEY_EM)),
                 l.text(v).font(theme::mono_font()).wrapping(Wrapping::None),
             ]
             .spacing(theme::MAX_PAD),

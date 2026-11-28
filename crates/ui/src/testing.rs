@@ -73,7 +73,7 @@ pub(crate) fn proc_state(pid: u32) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn proc_state(pid: u32) -> Option<String> {
-    let ps = mono_git::run::Git::new("/bin/ps".into());
+    let ps = mono_core::process::Program::new("/bin/ps");
     let argv = ["-o", "stat=", "-p", &pid.to_string()];
     let out = ps.run(
         std::path::Path::new("/"),
@@ -147,7 +147,7 @@ pub(crate) fn temp_repo() -> tempfile::TempDir {
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        if let Err(e) = git.run(&repo, argv, std::time::Duration::from_secs(30)) {
+        if let Err(e) = git.raw(&repo, argv, std::time::Duration::from_secs(30)) {
             panic!("{argv:?}: {e}");
         }
     };

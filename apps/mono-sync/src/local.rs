@@ -11,7 +11,7 @@ pub const SYNC: &str = "sync";
 const ANY_PROFILE: &str = "default";
 
 pub fn dir(data: &Path, profile: Option<&str>) -> PathBuf {
-    let key = profile.map_or_else(|| ANY_PROFILE.to_owned(), mono_agents::shadow::key);
+    let key = profile.map_or_else(|| ANY_PROFILE.to_owned(), mono_core::identity::key);
     data.join(SYNC).join(key)
 }
 

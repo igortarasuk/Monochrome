@@ -118,7 +118,8 @@ fn pass_row(store: &Store, p: &memory::Pass, offset: UtcOffset) -> PassRow {
             )
         })
         .collect();
-    let gone = gc::gone(p)
+    let gone = p
+        .gone()
         .into_iter()
         .map(|g| (g.id, g.kind, g.text))
         .collect();
@@ -140,7 +141,7 @@ pub(crate) fn undo(db: Option<&Path>, repo: RepoId, pass: i64) -> Result<String,
     Ok(format!(
         "undone: {} removed, {} restored",
         p.added.len(),
-        gc::gone(p).len()
+        p.gone().len()
     ))
 }
 

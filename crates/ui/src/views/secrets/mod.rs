@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::Task;
+use iced::{Element, Subscription, Task};
 use mono_agents::secrets::Use;
+use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
 use self::model::{Effect, SecretsModel};
 use crate::clipboard::Cleared;
+use crate::pages::{Env, Host, Roster, Stage, Step, profile_dir};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
@@ -24,6 +26,7 @@ pub(crate) enum Msg {
     Model(model::Msg),
     Scrolled(Port),
     Trail(Port),
+    LetGo,
 }
 
 fn died<T>() -> Result<T, String> {
@@ -94,6 +97,10 @@ impl SecretsView {
             }
             Msg::Trail(port) => {
                 self.trail_list.scrolled(port);
+                Task::none()
+            }
+            Msg::LetGo => {
+                self.release();
                 Task::none()
             }
         }
@@ -188,6 +195,81 @@ impl SecretsView {
                 )
             }
         }
+    }
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the signature iced's listen_with takes"
+)]
+pub(crate) fn let_go_event(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _id: iced::window::Id,
+) -> Option<Msg> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+        | iced::Event::Window(iced::window::Event::Unfocused) => Some(Msg::LetGo),
+        _ => None,
+    }
+}
+
+impl Host for SecretsView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        self.update(msg).into()
+    }
+
+    fn opened(&mut self, at: Roster<'_>, who: &Profiled) -> Step<Msg> {
+        let projects = at
+            .searchable()
+            .into_iter()
+            .map(|(p, _)| model::Project {
+                id: p.id,
+                name: p.name.clone(),
+            })
+            .collect();
+        self.model.set_projects(projects);
+        self.model.set_who(profile_dir(who));
+        self.open().into()
+    }
+
+    fn profile(&mut self, who: &Profiled, shown: bool) -> Step<Msg> {
+        if self.model.set_who(profile_dir(who)) && shown {
+            return self.open().into();
+        }
+        Step::none()
+    }
+
+    fn stage(&mut self, stage: Stage) -> Step<Msg> {
+        if !stage.now || stage.covered {
+            self.release();
+        }
+        Step::none()
+    }
+
+    fn quit(&mut self) {
+        self.clear_pending();
+    }
+
+    fn listen(&self) -> Option<Subscription<Msg>> {
+        self.model
+            .holding()
+            .then(|| iced::event::listen_with(let_go_event))
     }
 }
 

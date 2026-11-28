@@ -74,7 +74,7 @@ pub(crate) fn start_dir(
     let (binary, args) = dir_argv(command, dir, path_var, &is_executable)?;
     let shown = format!("{} {}", binary.display(), args.join(" "));
     let reaper =
-        mono_git::run::spawn_detached(&binary, &args).map_err(|e| format!("{shown}: {e}"))?;
+        mono_core::process::spawn_detached(&binary, &args).map_err(|e| format!("{shown}: {e}"))?;
     Ok((shown, reaper))
 }
 

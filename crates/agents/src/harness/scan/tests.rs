@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 
-use mono_git::run::GitError;
+use mono_core::process::Error as ProcessError;
 
 use super::*;
 use crate::harness::profiles::Home;
@@ -22,7 +22,7 @@ impl ToolRun for Canned {
         argv: &[&str],
         _path: &OsStr,
         _timeout: Duration,
-    ) -> Result<Raw, GitError> {
+    ) -> Result<Raw, ProcessError> {
         assert_eq!(argv, STATUS_ARGS);
         Ok(Raw {
             code: self.0,

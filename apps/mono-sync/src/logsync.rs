@@ -569,7 +569,7 @@ pub fn adopt(
         model: model_of(&text),
         started_at: now,
         ended_at: Some(now),
-        transcript_path: mono_agents::harness::transcript::transcript_path(a.data, id),
+        transcript_path: mono_core::store::sessions::transcript_path(a.data, id),
     };
     mono_core::store::sessions::insert(conn, &row)?;
     let origin = mono_core::store::sessions::Origin {

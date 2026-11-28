@@ -1,79 +1,19 @@
-use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use mono_core::domain::{RepoId, Skill, SkillId};
+use mono_core::identity::key;
 use mono_core::store::{Store, notes, profiles, skills};
-use mono_git::read;
+use mono_git::identity;
 use mono_git::run::Git;
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 pub const SHADOWS: &str = "shadows";
 pub const NAME: &str = ".monochrome";
-const HASH_HEX: usize = 12;
-const STEM_MAX: usize = 40;
 const OWNED: &str = "Written by Monochrome from this project's memory; edits here are overwritten.";
 
-pub fn identity(git: &Git, project: &Path) -> String {
-    let url = read::remote_url(git, project, "origin").ok();
-    if let Some(url) = url.filter(|u| !u.is_empty()) {
-        return normal_url(&url);
-    }
-    if let Some(first) = read::root_commits(git, project)
-        .ok()
-        .and_then(|roots| roots.last().cloned())
-    {
-        return format!("commit:{first}");
-    }
-    let path = project
-        .canonicalize()
-        .unwrap_or_else(|_| project.to_owned());
-    format!("path:{}", path.display())
-}
-
-pub fn normal_url(url: &str) -> String {
-    let url = url.trim();
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let rest = rest.rsplit_once('@').map_or(rest, |(_, r)| r);
-    let rest = if url.contains("://") {
-        rest.to_owned()
-    } else {
-        rest.replacen(':', "/", 1)
-    };
-    let rest = rest.trim_end_matches('/');
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    match rest.split_once('/') {
-        Some((host, path)) => format!("{}/{path}", host.to_lowercase()),
-        None => rest.to_lowercase(),
-    }
-}
-
-pub fn key(identity: &str) -> String {
-    let stem: String = identity
-        .rsplit(['/', ':'])
-        .find(|p| !p.is_empty())
-        .unwrap_or("project")
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(STEM_MAX)
-        .collect();
-    let hash = Sha256::digest(identity.as_bytes());
-    let mut out = format!("{stem}-");
-    for b in &hash[..HASH_HEX / 2] {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
-}
-
 pub fn root(data: &Path, git: &Git, project: &Path) -> PathBuf {
-    data.join(SHADOWS).join(key(&identity(git, project)))
+    data.join(SHADOWS).join(key(&identity::of(git, project)))
 }
 
 pub const EXPORTS: &str = "exports";
@@ -83,7 +23,7 @@ pub fn export_dir(data: &Path, profile: Option<&str>, git: &Git, project: &Path)
     let who = profile.map_or_else(|| ANY_PROFILE.to_owned(), key);
     data.join(EXPORTS)
         .join(who)
-        .join(key(&identity(git, project)))
+        .join(key(&identity::of(git, project)))
 }
 
 pub fn export_root(
@@ -120,7 +60,7 @@ pub struct Retire<'a> {
 }
 
 pub fn retire(store: &Store, r: &Retire<'_>, now: OffsetDateTime) -> Result<Retired, String> {
-    let key = key(&identity(r.git, r.project));
+    let key = key(&identity::of(r.git, r.project));
     let conn = store.conn();
     if profiles::retired(conn, &key).map_err(mono_core::err::text)? {
         return Ok(Retired::default());

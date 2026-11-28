@@ -487,7 +487,7 @@ fn backfill_events(db: Option<PathBuf>, home: mono_core::redact::Home) {
                 .map_err(|e| format!("{e:#}"))
                 .and_then(|s| {
                     let now = time::OffsetDateTime::now_utc();
-                    mono_agents::harness::delta::backfill(&s, &home, now)
+                    mono_core::store::events::lines::backfill(&s, &home, now)
                         .map_err(mono_core::err::text)
                 });
             match filled {

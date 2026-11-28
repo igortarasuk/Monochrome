@@ -580,3 +580,31 @@ fn a_near_vector_finds_what_the_words_miss_inside_one_profile_and_one_model() {
         "an orthogonal vector adds nothing; the word still finds"
     );
 }
+
+#[test]
+fn a_pass_reads_back_what_it_removed_and_a_damaged_list_reads_as_nothing() {
+    let pass = |removed: &str| Pass {
+        id: 1,
+        session: None,
+        at: datetime!(2026-01-01 00:00 UTC),
+        added: Vec::new(),
+        removed: removed.to_owned(),
+    };
+    let gone = pass(
+        r#"[{"id":"a:1","kind":"decision","text":"ship on fridays","paths":["src/a.rs"],"stale":false,"pinned":true,"source":"agent"}]"#,
+    )
+    .gone();
+    assert_eq!(
+        gone,
+        vec![Gone {
+            id: "a:1".into(),
+            kind: Kind::Decision,
+            text: "ship on fridays".into(),
+            paths: vec!["src/a.rs".into()],
+            pinned: true,
+            source: Source::Agent,
+        }]
+    );
+    assert!(pass("").gone().is_empty());
+    assert!(pass("not json").gone().is_empty());
+}

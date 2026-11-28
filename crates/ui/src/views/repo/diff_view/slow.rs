@@ -53,7 +53,7 @@ fn repo(dir: &Path) -> (mono_git::run::Git, String) {
     std::fs::create_dir_all(&home).unwrap();
     let git = crate::testing::isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&root, argv, Duration::from_secs(60))
+        git.raw(&root, argv, Duration::from_secs(60))
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
     };
     g(&["init", "-q", "-b", "main"]);

@@ -11,8 +11,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::widgets::virtual_list::Port;
-use iced::Task;
 use iced::widget::text_editor;
+use iced::{Element, Task};
+use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
 
 use self::model::detail::{Handoff, ProjectChoice};
 use self::model::{CalendarAction, CalendarModel, Editor};
@@ -21,6 +23,7 @@ use self::size::{SizeKey, Sizes, measure};
 pub(crate) use self::view::HEADER_ID;
 use self::view::Lists;
 pub(crate) use self::view::Pane;
+use crate::pages::{Ask, Env, Host, Roster, Stage, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use mono_core::domain::RepoId;
@@ -190,6 +193,54 @@ impl CalendarView {
     pub(crate) fn follow(&mut self, look: Look) {
         self.look = look;
         self.lists.follow(look);
+    }
+}
+
+impl Host for CalendarView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::SendToAgent(handoff) => Ask::SendToAgent(handoff).into(),
+            Msg::Planner => Ask::Planner.into(),
+            m => self.update(m).into(),
+        }
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.set_projects(at.list(), at.selected());
+        self.open().into()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        match event {
+            Event::WeekPlan(plan) => self.apply(model::Msg::Offered(plan.clone())).into(),
+            _ => Step::none(),
+        }
+    }
+
+    fn stage(&mut self, stage: Stage) -> Step<Msg> {
+        if stage.was != stage.now {
+            return self.apply(model::Msg::Visible(stage.now)).into();
+        }
+        Step::none()
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Escape))
     }
 }
 

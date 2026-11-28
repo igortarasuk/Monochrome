@@ -59,7 +59,7 @@ fn render_is_the_fixed_template() {
 fn merged(f: &Fixture) -> Workstream {
     let run = |argv: &[&str]| {
         f.git
-            .run(f.dir.path(), argv, Duration::from_secs(20))
+            .raw(f.dir.path(), argv, Duration::from_secs(20))
             .unwrap();
     };
     run(&["switch", "-q", "-c", "ENG-1-deploy"]);
@@ -160,7 +160,7 @@ fn a_fast_forwarded_or_open_branch_reads_its_own_commits() {
     let f = fixture();
     let run = |argv: &[&str]| {
         f.git
-            .run(f.dir.path(), argv, Duration::from_secs(20))
+            .raw(f.dir.path(), argv, Duration::from_secs(20))
             .unwrap();
     };
     run(&["switch", "-q", "-c", "open"]);

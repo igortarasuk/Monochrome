@@ -27,7 +27,7 @@ fn project(root: &Path, name: &str) -> Repo {
     let path = root.join(name);
     fs::create_dir_all(&path).unwrap();
     git()
-        .run(
+        .raw(
             &path,
             &["init", "-q", "-b", "main"],
             std::time::Duration::from_secs(10),
@@ -35,7 +35,7 @@ fn project(root: &Path, name: &str) -> Repo {
         .unwrap();
     let origin = format!("git@git.example.org:g/{name}.git");
     git()
-        .run(
+        .raw(
             &path,
             &["remote", "add", "origin", &origin],
             std::time::Duration::from_secs(10),

@@ -377,7 +377,7 @@ impl RepoView {
             self.follow_epoch += 1;
             let (epoch, path) = (self.follow_epoch, t.path.clone());
             self.follow = Some(Follow::new(t, epoch));
-            tasks.push(self.with_session(
+            tasks.push(self.jobs().with_session(
                 move |s| jobs::watch(s, &path).map(Arc::new),
                 move |r| Msg::FollowWatched(epoch, r.unwrap_or_else(died)),
             ));
@@ -442,7 +442,7 @@ impl RepoView {
         let (seq, epoch) = (f.seq, f.epoch);
         f.reading = Some(seq);
         let (snap, path, expanded) = (w.handle.latest(), f.target.path.clone(), f.expanded.clone());
-        self.with_session(
+        self.jobs().with_session(
             move |s| {
                 let default = &s.policy.default_branch;
                 read(&s.git, &path, &snap, (&expanded, default), seq).map(Arc::new)

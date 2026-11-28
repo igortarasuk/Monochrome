@@ -31,7 +31,7 @@ fn lists_a_directory_with_ignored_and_nested_entries() {
     std::fs::write(root.join("kept.log"), "tracked\n").unwrap();
     std::fs::write(root.join("target/debug/out"), "x").unwrap();
     commit_all(&git, root, "init");
-    git.run(
+    git.raw(
         root,
         &["add", "-f", "kept.log"],
         std::time::Duration::from_secs(10),

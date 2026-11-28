@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use mono_core::process::Program;
 use mono_core::rules::linear_flow::MAX_TAGS;
-use mono_git::run::Git;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -55,7 +55,7 @@ pub fn parse(stdout: &[u8]) -> Option<(String, Vec<String>)> {
 
 #[derive(Clone, Debug)]
 pub struct Claude {
-    pub runner: Git,
+    pub runner: Program,
 }
 
 impl Claude {

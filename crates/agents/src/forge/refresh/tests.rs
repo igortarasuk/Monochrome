@@ -328,7 +328,7 @@ fn a_repository_without_a_remote_refreshes_quietly() {
         .with_env("GIT_CONFIG_NOSYSTEM", "1")
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let dir = tempfile::tempdir().unwrap();
-    git.run(dir.path(), &["init", "-q"], Duration::from_secs(10))
+    git.raw(dir.path(), &["init", "-q"], Duration::from_secs(10))
         .unwrap();
     let s = seed();
     let repo = Repo {
@@ -396,9 +396,9 @@ fn the_refresh_reads_the_mode_and_stores_a_flip_to_merge_requests() {
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let work = tempfile::tempdir().unwrap();
     let wait = Duration::from_secs(10);
-    git.run(work.path(), &["init", "-q", "-b", "main"], wait)
+    git.raw(work.path(), &["init", "-q", "-b", "main"], wait)
         .unwrap();
-    git.run(
+    git.raw(
         work.path(),
         &[
             "remote",

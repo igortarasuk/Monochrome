@@ -40,7 +40,7 @@ impl Env {
     }
 
     fn out(&self, argv: &[&str]) -> String {
-        let o = self.git.run(self.dir(), argv, WAIT).unwrap();
+        let o = self.git.raw(self.dir(), argv, WAIT).unwrap();
         String::from_utf8(o.stdout).unwrap().trim().to_owned()
     }
 }
@@ -199,7 +199,7 @@ fn switching_forcing_and_fetching_branches() {
     assert_eq!(e.out(&["branch", "--show-current"]), "topic");
     let tracked = e
         .git
-        .run(e.dir(), &["config", "--get", "branch.topic.remote"], WAIT);
+        .raw(e.dir(), &["config", "--get", "branch.topic.remote"], WAIT);
     assert!(tracked.is_err(), "--no-track leaves no upstream");
     ops::switch_new(&e.git, e.dir(), "plain", None).unwrap();
     assert_eq!(e.out(&["branch", "--show-current"]), "plain");

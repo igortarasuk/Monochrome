@@ -9,8 +9,10 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 use mono_core::domain::RepoId;
+use mono_core::store::profiles::Profiled;
 
 use self::model::{Effect, InfraModel, Pane, Project};
+use crate::pages::{Env, Host, Roster, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
@@ -123,5 +125,30 @@ impl InfraView {
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
         view::page(self, l)
+    }
+}
+
+impl Host for InfraView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone())
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        self.update(msg).into()
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.set_projects(at.list(), at.selected());
+        self.open().into()
     }
 }

@@ -47,7 +47,7 @@ impl Behind {
     fn tip(&self, rev: &str) -> String {
         let out = self
             .git
-            .run(&self.work, &["log", "-1", "--format=%s", rev], LIMIT);
+            .raw(&self.work, &["log", "-1", "--format=%s", rev], LIMIT);
         String::from_utf8(out.unwrap().stdout)
             .unwrap()
             .trim()
