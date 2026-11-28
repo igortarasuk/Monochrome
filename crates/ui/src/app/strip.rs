@@ -291,10 +291,65 @@ pub(super) fn strip<'a>(
     l: Look,
     items: &[TabItem],
     scroll: Option<(iced::widget::Id, OnScroll<'a>)>,
-    hidden_left: bool,
+    offset: f32,
     end: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    strip_with_menu(l, items, None, scroll, (hidden_left, 0.0), end)
+    strip_with_menu(l, items, None, scroll, offset, end)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Geometry {
+    pub(super) widths: Vec<f32>,
+    pub(super) total: f32,
+    pub(super) view: f32,
+    pub(super) offset: f32,
+    pub(super) over: bool,
+}
+
+impl Geometry {
+    pub(super) fn of(l: Look, items: &[TabItem], bar: f32, offset: f32) -> Self {
+        let widths = fitted(l, items, bar);
+        let total: f32 = widths.iter().map(|w| w + TAB_SPACING).sum();
+        let over = total > bar;
+        let view = if over { bar - 2.0 * MARK_W } else { bar };
+        let offset = offset.clamp(0.0, (total - view).max(0.0));
+        Self {
+            widths,
+            total,
+            view,
+            offset,
+            over,
+        }
+    }
+
+    pub(super) fn of_view(l: Look, items: &[TabItem], view: f32, offset: f32) -> Self {
+        Self::of(l, items, view + 2.0 * MARK_W, offset)
+    }
+
+    pub(super) fn hidden_left(&self) -> bool {
+        self.over && self.offset > 0.5
+    }
+
+    pub(super) fn hidden_right(&self) -> bool {
+        self.over && self.total > self.offset + self.view + 0.5
+    }
+
+    pub(super) fn reveal(&self, active: usize) -> Option<f32> {
+        let x = tabs::reveal_offset(&self.widths, active, self.offset, self.view)?;
+        Some(x.min(self.total - self.view).max(0.0))
+    }
+}
+
+fn gutter<'a>(l: Look, shown: bool, glyph: Ui) -> Element<'a, Message> {
+    let face: Element<'a, Message> = if shown {
+        ui::view(glyph, l.meta()).into()
+    } else {
+        space().into()
+    };
+    container(face)
+        .center_x(MARK_W)
+        .center_y(tab_height(l))
+        .into()
 }
 
 pub(super) fn strip_with_menu<'a>(
@@ -302,20 +357,17 @@ pub(super) fn strip_with_menu<'a>(
     items: &[TabItem],
     project: Option<RepoId>,
     scroll: Option<(iced::widget::Id, OnScroll<'a>)>,
-    (hidden_left, offset): (bool, f32),
+    offset: f32,
     end: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let h = tab_height(l);
     let items = items.to_vec();
     let scroll = scroll.map(|(id, f)| (id, std::rc::Rc::new(f)));
     let bar = iced::widget::responsive(move |size| {
-        let ws = fitted(l, &items, size.width);
-        let total: f32 = ws.iter().map(|w| w + TAB_SPACING).sum();
-        let over = total > size.width + 0.5;
-        let hidden_right = over && total > offset + size.width - MARK_W + 0.5;
-        let tabs = row(items.iter().zip(ws).flat_map(|(i, w)| {
+        let g = Geometry::of(l, &items, size.width, offset);
+        let tabs = row(items.iter().zip(&g.widths).flat_map(|(i, w)| {
             [
-                tab_view(l, i, w, project),
+                tab_view(l, i, *w, project),
                 swatch(TAB_SPACING, h, l.border(), 0.0).into(),
             ]
         }));
@@ -325,26 +377,19 @@ pub(super) fn strip_with_menu<'a>(
             let on_scroll = on_scroll.clone();
             bar = bar.id(id.clone()).on_scroll(move |v| on_scroll(v));
         }
-        let mut line = row![bar].align_y(iced::alignment::Vertical::Center);
-        if hidden_right {
-            line = line.push(
-                container(ui::view(Ui::CaretRight, l.meta()))
-                    .center_x(MARK_W)
-                    .center_y(h),
-            );
+        if !g.over {
+            return bar.into();
         }
-        line.into()
+        row![
+            gutter(l, g.hidden_left(), Ui::CaretLeft),
+            bar,
+            gutter(l, g.hidden_right(), Ui::CaretRight),
+        ]
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
     });
-    let bar = container(bar).width(Length::Fill).height(h);
-    let mut line = row![].align_y(iced::alignment::Vertical::Center);
-    if hidden_left {
-        line = line.push(
-            container(ui::view(Ui::CaretLeft, l.meta()))
-                .center_x(MARK_W)
-                .center_y(h),
-        );
-    }
-    line = line.push(bar);
+    let mut line = row![container(bar).width(Length::Fill).height(h)]
+        .align_y(iced::alignment::Vertical::Center);
     if let Some(end) = end {
         line = line.push(end);
     }
@@ -404,7 +449,7 @@ pub(super) fn menu_view<'a>(l: Look, open: &StripMenu) -> Element<'a, Message> {
 
 pub(super) fn reveal(l: Look, items: &[TabItem], offset: f32, view: f32) -> Option<f32> {
     let active = items.iter().position(|i| i.on)?;
-    tabs::reveal_offset(&fitted(l, items, view + MARK_W), active, offset, view)
+    Geometry::of_view(l, items, view, offset).reveal(active)
 }
 
 #[derive(Clone, Debug, Default)]

@@ -22,6 +22,7 @@ a minor release can contain breaking changes.
 
 ### Fixed
 
+- A tab strip with more tabs than fit no longer jitters left and right after a tab opens.
 - Times are shown in the offset they had at that moment, not today's: a summer audit event no
   longer appears an hour off in winter, and "today", "7 days", the calendar day and "mute until
   tomorrow" follow the daylight saving switch, also in a session that stays open across one. The
