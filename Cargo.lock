@@ -3352,6 +3352,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mono-architecture"
+version = "0.1.0"
+
+[[package]]
 name = "mono-core"
 version = "0.1.0"
 dependencies = [
