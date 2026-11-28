@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -90,15 +89,8 @@ pub(crate) fn register(
 }
 
 fn project_root(git: &Git, path: &Path) -> PathBuf {
-    let out = git.run(
-        path,
-        &["rev-parse", "--show-toplevel"],
-        Duration::from_secs(10),
-    );
-    match out {
-        Ok(o) if !o.stdout.trim_ascii_end().is_empty() => {
-            PathBuf::from(OsStr::from_bytes(o.stdout.trim_ascii_end()))
-        }
+    match mono_git::read::toplevel(git, path) {
+        Ok(top) if !top.as_os_str().is_empty() => top,
         _ => path.to_owned(),
     }
 }

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::time::Duration;
 
 use mono_agents::forge::RunnerFor;
 use mono_agents::forge::create_mr::{MrRequest, PushGate, push_and_open};
@@ -118,12 +117,7 @@ pub fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) 
 }
 
 fn head_moved(s: &Session, root: &std::path::Path, branch: &str) -> Option<ErrorCard> {
-    let argv = ["symbolic-ref", "--short", "-q", "HEAD"];
-    let now = s.git.run(root, &argv, Duration::from_secs(10));
-    let now = match now {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        Err(_) => String::new(),
-    };
+    let now = mono_git::read::current_branch(&s.git, root).unwrap_or_default();
     if now == branch {
         return None;
     }

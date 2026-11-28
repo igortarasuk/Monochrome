@@ -4,6 +4,7 @@ use super::*;
 use crate::ops::{Error, OpOutcome, OpRequest, Policy, apply};
 use crate::parse::diff::FileStatus;
 use crate::parse::fixture;
+use crate::run::GitError;
 use crate::snapshot::{head_state, snapshot};
 use crate::state::{HeadState, Op, SequenceKind};
 use crate::worktree::tests::Scratch;
@@ -160,6 +161,8 @@ fn the_reads_agree_with_git_on_a_real_worktree() {
     assert_eq!(files.len(), 2);
     assert!(is_ancestor(git, &root, &main, &tip).unwrap());
     assert!(!is_ancestor(git, &root, &tip, &main).unwrap());
+    assert_eq!(ahead(git, &root, &main, &tip).unwrap(), 2);
+    assert!(ahead(git, &root, "-v", &tip).is_err());
     assert_eq!(resolve(git, &root, "no-such-branch").unwrap(), None);
     std::fs::write(p.wt.join("a"), "changed\n").unwrap();
     std::fs::write(p.wt.join("b"), "staged\n").unwrap();

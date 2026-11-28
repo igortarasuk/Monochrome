@@ -2,8 +2,8 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
+use mono_git::read::ReadError;
 use mono_git::run::Git;
 
 use super::super::file::inside;
@@ -174,17 +174,14 @@ pub fn run(root: &Path, git: &Git, op: &FsOp, trash: &TrashPlace) -> Result<FsDo
 }
 
 fn exclude_file(git: &Git, root: &Path) -> Result<PathBuf, FsError> {
-    let argv = ["rev-parse", "--git-path", "info/exclude"];
-    let out = git
-        .run(root, &argv, Duration::from_secs(10))
-        .map_err(|e| FsError::NoIgnoreFile(e.to_string()))?;
-    let text = String::from_utf8(out.stdout)
-        .map_err(|_| FsError::NoIgnoreFile("its path is not UTF-8".into()))?;
-    let path = text.trim_end_matches(['\n', '\r']);
-    if path.is_empty() {
-        return Err(FsError::NoIgnoreFile("git named no path".into()));
-    }
-    Ok(root.join(path))
+    use mono_git::parse::ParseError;
+    mono_git::read::info_exclude(git, root).map_err(|e| {
+        FsError::NoIgnoreFile(match e {
+            ReadError::Parse(ParseError::Invalid { .. }) => "its path is not UTF-8".into(),
+            ReadError::Parse(ParseError::Truncated { .. }) => "git named no path".into(),
+            other => other.to_string(),
+        })
+    })
 }
 
 fn append_line(target: &Path, line: &str) -> Result<(), FsError> {
@@ -316,6 +313,8 @@ fn to_trash(root: &Path, rel: &str, place: &TrashPlace) -> Result<FsDone, FsErro
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn tree() -> tempfile::TempDir {

@@ -11,7 +11,7 @@ use mono_core::events::Event;
 use mono_git::base::remote_for;
 use mono_git::read::{self, ReadError};
 use mono_git::run::Git;
-use mono_git::state::{Change, ChangeKind, Snapshot};
+use mono_git::state::{Change, Snapshot};
 
 use super::diff::DiffKey;
 use super::explorer_view::{
@@ -212,61 +212,15 @@ fn committed_rows(changes: Vec<Change>, folded: &HashSet<TreeId>) -> Vec<Row<Tre
 }
 
 fn committed(git: &Git, root: &Path, snap: &Snapshot, default: &str) -> Option<Vec<Change>> {
-    let wait = std::time::Duration::from_secs(10);
     let tracked = snap.upstream.clone().filter(|_| !snap.upstream_gone);
     let against = tracked
         .or_else(|| remote_for(git, root, default).map(|r| format!("{r}/{default}")))
         .unwrap_or_else(|| default.to_owned());
-    let argv = ["merge-base", "--end-of-options", "HEAD", &against];
-    let out = git.run(root, &argv, wait).ok()?;
-    let base = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    let argv = [
-        "--no-optional-locks",
-        "diff",
-        "--name-status",
-        "-z",
-        "-M",
-        "--end-of-options",
-        &base,
-        "HEAD",
-        "--",
-    ];
-    let out = git.run(root, &argv, wait).ok()?;
-    Some(name_status(&out.stdout))
-}
-
-pub(crate) fn name_status(raw: &[u8]) -> Vec<Change> {
-    let mut words = raw
-        .split(|b| *b == 0)
-        .map(|w| String::from_utf8_lossy(w).into_owned());
-    let mut out = Vec::new();
-    while let Some(status) = words.next() {
-        let Some(code) = status.chars().next() else {
-            break;
-        };
-        let kind = match code {
-            'A' => ChangeKind::Added,
-            'D' => ChangeKind::Deleted,
-            'R' | 'C' => ChangeKind::Renamed,
-            'T' => ChangeKind::TypeChanged,
-            _ => ChangeKind::Modified,
-        };
-        let from = matches!(code, 'R' | 'C').then(|| words.next()).flatten();
-        let Some(path) = words.next() else {
-            break;
-        };
-        out.push(Change { path, kind, from });
-    }
-    out
+    mono_git::committed::against(git, root, &against).ok()
 }
 
 fn ahead_of(git: &Git, root: &Path, default: &str) -> Option<u64> {
-    let range = format!("{default}..HEAD");
-    let argv = ["rev-list", "--count", "--end-of-options", &range];
-    let out = git
-        .run(root, &argv, std::time::Duration::from_secs(10))
-        .ok()?;
-    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    mono_git::sync::ahead(git, root, default, "HEAD").ok()
 }
 
 pub(crate) fn changed_words(doc: Option<&FollowDoc>) -> Option<String> {

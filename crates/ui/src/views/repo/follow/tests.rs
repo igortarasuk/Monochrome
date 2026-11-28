@@ -914,25 +914,6 @@ fn a_tool_result_recounts_the_sessions_lines_once_at_a_time() {
 }
 
 #[test]
-fn name_status_reads_kinds_and_renames() {
-    let raw = b"M\0a.txt\0A\0d.txt\0D\0gone.txt\0R100\0old.rs\0new.rs\0";
-    let got: Vec<(String, ChangeKind, Option<String>)> = name_status(raw)
-        .into_iter()
-        .map(|c| (c.path, c.kind, c.from))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            ("a.txt".into(), ChangeKind::Modified, None),
-            ("d.txt".into(), ChangeKind::Added, None),
-            ("gone.txt".into(), ChangeKind::Deleted, None),
-            ("new.rs".into(), ChangeKind::Renamed, Some("old.rs".into())),
-        ]
-    );
-    assert!(name_status(b"").is_empty());
-}
-
-#[test]
 fn changes_list_what_the_session_committed_and_open_the_review_there() {
     let (_dir, s, wt) = worktree();
     let git = s.git.clone();

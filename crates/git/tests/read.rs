@@ -495,3 +495,92 @@ fn the_user_name_is_the_projects_git_config_or_nothing() {
     e.g(&d, &["config", "user.name", "Acme Dev"]);
     assert_eq!(read::user_name(&e.git, &d).as_deref(), Some("Acme Dev"));
 }
+
+fn put(dir: &Path, name: &str, text: &str) {
+    let path = dir.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn blobs_come_back_whole_missing_or_too_large() {
+    let e = Env::new();
+    let d = e.repo("blobs");
+    put(&d, "a.txt", "hello\n");
+    commit_all(&e.git, &d, "one");
+    let spec = "HEAD:a.txt";
+    assert_eq!(
+        read::blob(&e.git, &d, spec, 1024).unwrap(),
+        read::Blob::Bytes(b"hello\n".to_vec())
+    );
+    assert_eq!(
+        read::blob(&e.git, &d, spec, 5).unwrap(),
+        read::Blob::TooLarge
+    );
+    assert_eq!(
+        read::blob(&e.git, &d, "HEAD:gone.txt", 1024).unwrap(),
+        read::Blob::Missing
+    );
+}
+
+#[test]
+fn numstat_untracked_and_the_hash_follow_the_work_tree() {
+    let e = Env::new();
+    let d = e.repo("tree");
+    put(&d, "a.txt", "one\ntwo\n");
+    commit_all(&e.git, &d, "one");
+    put(&d, "a.txt", "one\nthree\nfour\n");
+    put(&d, "new/b.txt", "x\n");
+    let stats = read::numstat(&e.git, &d, "HEAD").unwrap();
+    assert_eq!(stats.len(), 1);
+    assert_eq!((stats[0].added, stats[0].deleted), (Some(2), Some(1)));
+    assert_eq!(
+        read::untracked(&e.git, &d).unwrap(),
+        [PathBuf::from("new/b.txt")]
+    );
+    let blob = read::hash_object(&e.git, &d, "a.txt").unwrap();
+    assert_eq!(blob.len(), 40);
+    assert!(read::hash_object(&e.git, &d, "missing.txt").is_err());
+}
+
+#[test]
+fn the_branch_the_toplevel_the_exclude_file_and_the_commit_message_come_from_one_call_each() {
+    let e = Env::new();
+    let d = e.repo("facts");
+    assert_eq!(read::current_branch(&e.git, &d).as_deref(), Some("main"));
+    put(&d, "a.txt", "x\n");
+    commit_all(&e.git, &d, "subject\n\nbody");
+    let oid = String::from_utf8(e.out(&d, &["rev-parse", "HEAD"])).unwrap();
+    let oid = oid.trim();
+    assert_eq!(
+        read::commit_message(&e.git, &d, oid).unwrap().trim(),
+        "subject\n\nbody"
+    );
+    assert!(read::commit_message(&e.git, &d, "abc").is_err());
+    assert_eq!(
+        read::toplevel(&e.git, &d).unwrap(),
+        d.canonicalize().unwrap()
+    );
+    assert_eq!(
+        read::info_exclude(&e.git, &d).unwrap(),
+        d.join(".git/info/exclude")
+    );
+    e.g(&d, &["checkout", "-q", "--detach"]);
+    assert_eq!(read::current_branch(&e.git, &d), None);
+}
+
+#[test]
+fn remote_branches_list_only_the_remote_refs() {
+    let e = Env::new();
+    let d = e.repo("remote");
+    put(&d, "a.txt", "x\n");
+    commit_all(&e.git, &d, "one");
+    assert!(read::remote_branches(&e.git, &d).unwrap().is_empty());
+    e.g(&d, &["update-ref", "refs/remotes/up/dev", "HEAD"]);
+    let names: Vec<String> = read::remote_branches(&e.git, &d)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.name)
+        .collect();
+    assert_eq!(names, ["refs/remotes/up/dev"]);
+}

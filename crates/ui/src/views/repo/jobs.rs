@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -213,21 +212,15 @@ pub fn start(
     id: Option<RepoId>,
 ) -> Result<SessionRef, ErrorCard> {
     let title = "Cannot open the repository";
-    let out = git.run(
-        path,
-        &["rev-parse", "--show-toplevel"],
-        Duration::from_secs(10),
-    );
-    let root = match &out {
-        Ok(o) => PathBuf::from(std::ffi::OsStr::from_bytes(o.stdout.trim_ascii_end())),
-        Err(mono_git::run::GitError::Failed { .. })
-            if path.is_dir() && !mono_git::read::repo_above(path) =>
-        {
+    let top = read::toplevel(&git, path);
+    let root = match &top {
+        Ok(root) => root.clone(),
+        Err(GitError::Failed { .. }) if path.is_dir() && !mono_git::read::repo_above(path) => {
             path.to_owned()
         }
         Err(e) => return Err(ErrorCard::git(title, e)),
     };
-    let tracked = out.is_ok();
+    let tracked = top.is_ok();
     let repo_row = store
         .as_ref()
         .and_then(|s| repos::get_by_path(s.conn(), &root).ok().flatten());
@@ -239,15 +232,7 @@ pub fn start(
         None,
         mono_git::base::remote_for(&git, &root, &default).as_deref(),
     );
-    let head_ref = format!("refs/remotes/{remote}/HEAD");
-    let origin_head = git
-        .run(
-            &root,
-            &["symbolic-ref", "--short", &head_ref],
-            Duration::from_secs(10),
-        )
-        .ok()
-        .and_then(|o| parse_origin_head(&String::from_utf8_lossy(&o.stdout), &remote));
+    let origin_head = mono_git::base::origin_head(&git, &root, &remote);
     let policy = policy_in(&git, &root, repo_row.as_ref(), origin_head.as_deref());
     let id = id
         .or_else(|| repo_row.as_ref().map(|r| r.id))
@@ -553,17 +538,10 @@ fn lines_of(f: &mono_git::parse::diff::FileDiff) -> Vec<u8> {
 }
 
 fn blob(s: &Session, spec: &str) -> Option<Vec<u8>> {
-    let lock = "--no-optional-locks";
-    let size = git_line(s, &[lock, "cat-file", "-s", spec]).ok()?;
-    if size.parse::<u64>().ok()? > read::UNTRACKED_CAP {
-        return None;
+    match read::blob(&s.git, &s.root, spec, read::UNTRACKED_CAP) {
+        Ok(read::Blob::Bytes(bytes)) => Some(bytes),
+        _ => None,
     }
-    let out = s.git.run(
-        &s.root,
-        &[lock, "cat-file", "blob", spec],
-        Duration::from_secs(30),
-    );
-    out.ok().map(|o| o.stdout)
 }
 
 pub fn expand(
@@ -692,20 +670,9 @@ pub fn session_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
 
 pub fn session_numstat(s: &Session, wt: &Path) -> Option<(u64, u64)> {
     let base = session_base(s, wt)?;
-    let argv = [
-        "--no-optional-locks",
-        "diff",
-        "--numstat",
-        "-z",
-        &base,
-        "--",
-    ];
-    let out = s
-        .git
-        .run(wt, &argv, Duration::from_secs(30))
+    let stats = read::numstat(&s.git, wt, &base)
         .map_err(|e| tracing::debug!("session numstat: {e}"))
         .ok()?;
-    let stats = mono_git::parse::numstat::parse_numstat(&out.stdout).ok()?;
     let (added, removed) = model::sum_numstat(&stats);
     Some((added + untracked_lines(&s.git, wt)?, removed))
 }
@@ -713,20 +680,8 @@ pub fn session_numstat(s: &Session, wt: &Path) -> Option<(u64, u64)> {
 const UNTRACKED_CAP: u64 = 4 << 20;
 
 fn untracked_lines(git: &Git, wt: &Path) -> Option<u64> {
-    let argv = [
-        "--no-optional-locks",
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-    ];
-    let out = git.run(wt, &argv, Duration::from_secs(30)).ok()?;
-    let names = out.stdout.split(|b| *b == 0).filter(|n| !n.is_empty());
-    let lines = names.filter_map(|n| {
-        let rel = Path::new(std::ffi::OsStr::from_bytes(n));
-        if mono_git::worktree::is_worktree_path(rel) {
-            return None;
-        }
+    let names = read::untracked(git, wt).ok()?;
+    let lines = names.iter().filter_map(|rel| {
         let path = wt.join(rel);
         let meta = std::fs::symlink_metadata(&path).ok()?;
         if !meta.is_file() || meta.len() > UNTRACKED_CAP {
@@ -744,50 +699,21 @@ fn untracked_lines(git: &Git, wt: &Path) -> Option<u64> {
 }
 
 fn blob_text(git: &Git, root: &Path, spec: &str) -> Option<String> {
-    let exists = git.run(
-        root,
-        &["--no-optional-locks", "cat-file", "-s", spec],
-        Duration::from_secs(10),
-    );
-    match exists {
-        Ok(_) => {}
-        Err(mono_git::run::GitError::Failed { .. }) => return Some(String::new()),
+    match read::blob(git, root, spec, u64::MAX) {
+        Ok(read::Blob::Missing) => Some(String::new()),
+        Ok(read::Blob::Bytes(bytes)) => mono_core::editor::text::base_text(&bytes),
+        Ok(read::Blob::TooLarge) => None,
         Err(e) => {
-            tracing::debug!("base blob size: {e}");
-            return None;
-        }
-    }
-    let out = git.run(
-        root,
-        &["--no-optional-locks", "cat-file", "blob", spec],
-        Duration::from_secs(30),
-    );
-    mono_core::editor::text::base_text(&out.ok()?.stdout)
-}
-
-pub const BLAME_LIMIT: usize = 16 << 20;
-
-fn git_line(s: &Session, argv: &[&str]) -> Result<String, String> {
-    let out = s
-        .git
-        .run(&s.root, argv, Duration::from_secs(10))
-        .map_err(mono_core::err::text)?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
-
-pub fn commit_message(s: &Session, oid: &str) -> Option<String> {
-    let hex = matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit());
-    if !hex {
-        return None;
-    }
-    let argv = ["--no-optional-locks", "show", "-s", "--format=%B", oid];
-    match s.git.run(&s.root, &argv, Duration::from_secs(10)) {
-        Ok(out) => Some(String::from_utf8_lossy(&out.stdout).into_owned()),
-        Err(e) => {
-            tracing::debug!("commit message of {oid}: {e}");
+            tracing::debug!("base blob: {e}");
             None
         }
     }
+}
+
+pub fn commit_message(s: &Session, oid: &str) -> Option<String> {
+    read::commit_message(&s.git, &s.root, oid)
+        .map_err(|e| tracing::debug!("commit message of {oid}: {e}"))
+        .ok()
 }
 
 pub fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::BlameOut {
@@ -795,27 +721,22 @@ pub fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::
     if !file::inside(rel) {
         return BlameOut::Failed(format!("{rel}: not inside the work tree"));
     }
-    let lock = "--no-optional-locks";
-    let head = git_line(s, &[lock, "rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default();
-    let blob = match git_line(s, &[lock, "hash-object", "--", rel]) {
+    let head = mono_git::sync::resolve(&s.git, &s.root, "HEAD")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let blob = match read::hash_object(&s.git, &s.root, rel) {
         Ok(b) => b,
-        Err(e) => return BlameOut::Failed(e),
+        Err(e) => return BlameOut::Failed(mono_core::err::text(e)),
     };
     let key = BlameKey { head, blob };
     if known == Some(&key) {
         return BlameOut::Same(key);
     }
-    let argv = [lock, "blame", "--line-porcelain", "--", rel];
-    let run = s
-        .git
-        .run_any(&s.root, &argv, Duration::from_secs(30), Some(BLAME_LIMIT));
-    let out = match run {
-        Ok(out) if out.status.success() => out,
-        Ok(out) => return BlameOut::Failed(String::from_utf8_lossy(&out.stderr).trim().into()),
-        Err(e) => return BlameOut::Failed(e.to_string()),
-    };
-    match mono_git::parse::blame::parse_blame(&out.stdout) {
+    let wait = Duration::from_secs(30);
+    match ops::blame(&s.git, &s.root, rel, wait) {
         Ok(lines) => BlameOut::Fresh(key, Arc::new(lines)),
+        Err(ops::Error::Git(GitError::Failed { stderr, .. })) => BlameOut::Failed(stderr),
         Err(e) => BlameOut::Failed(e.to_string()),
     }
 }
@@ -854,23 +775,9 @@ pub fn committed(s: &Session, snap: &Snapshot) -> Option<mono_git::committed::Co
 }
 
 pub fn numstat(s: &Session) -> Option<(u64, u64)> {
-    let out = s
-        .git
-        .run(
-            &s.root,
-            &[
-                "--no-optional-locks",
-                "diff",
-                "--numstat",
-                "-z",
-                "HEAD",
-                "--",
-            ],
-            Duration::from_secs(30),
-        )
+    let stats = read::numstat(&s.git, &s.root, "HEAD")
         .map_err(|e| tracing::debug!("numstat: {e}"))
         .ok()?;
-    let stats = mono_git::parse::numstat::parse_numstat(&out.stdout).ok()?;
     Some(model::sum_numstat(&stats))
 }
 
@@ -883,11 +790,6 @@ pub fn log(s: &Session, scope: RefScope) -> Result<LogDoc, ErrorCard> {
     doc.mark(m.upstream.as_deref(), &m.upstream_only);
     doc.scope = scope;
     Ok(doc)
-}
-
-fn parse_origin_head(out: &str, remote: &str) -> Option<String> {
-    let name = out.trim().strip_prefix(remote)?.strip_prefix('/')?;
-    (!name.is_empty()).then(|| name.to_owned())
 }
 
 fn policy_for(repo_row: Option<&Repo>, guessed: Option<&str>, remote: Option<String>) -> Policy {
@@ -929,21 +831,8 @@ pub fn read_policy(s: &Session) -> Policy {
 }
 
 fn remote_branches(s: &Session, now: i64) -> Result<Vec<model::RemoteBranch>, ErrorCard> {
-    use mono_git::parse::branch::{FORMAT, parse_branches};
-    let title = "Cannot read the remote branches";
-    let fmt = format!("--format={FORMAT}");
-    let argv = [
-        "--no-optional-locks",
-        "for-each-ref",
-        &fmt,
-        "--sort=refname",
-        "refs/remotes",
-    ];
-    let out = s
-        .git
-        .run(&s.root, &argv, Duration::from_secs(10))
-        .map_err(|e| ErrorCard::git(title, &e))?;
-    let list = parse_branches(&out.stdout).map_err(|e| ErrorCard::plain(title, e.to_string()))?;
+    let list = read::remote_branches(&s.git, &s.root)
+        .map_err(|e| ErrorCard::read("Cannot read the remote branches", &e))?;
     Ok(list
         .iter()
         .filter_map(|b| model::remote_branch(b, now))
@@ -1165,6 +1054,8 @@ pub fn hunk(
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStrExt;
+
     use super::*;
     use mono_core::domain::RepoId;
 
@@ -1456,7 +1347,9 @@ mod tests {
     fn a_commit_card_goes_without_email_and_body_when_its_header_cannot_be_read() {
         let dir = crate::testing::temp_repo();
         let mut s = open_repo(&dir);
-        let head = git_line(&s, &["rev-parse", "HEAD"]).unwrap();
+        let head = mono_git::sync::resolve(&s.git, &s.root, "HEAD")
+            .unwrap()
+            .unwrap();
         let failing = crate::testing::failing_git(&dir.path().join("home"), "--format=%ae%x00%B");
         Arc::get_mut(&mut s).expect("the one reference").git = failing;
         let shown = diff(&s, &DiffKey::Commit(head)).unwrap();
@@ -1559,7 +1452,6 @@ mod tests {
             "outside"
         );
         assert!(matches!(blame(&s, "gone.txt", None), BlameOut::Failed(_)));
-        assert_eq!(BLAME_LIMIT, 16 * 1024 * 1024, "16 MiB");
         let oid = blame_oid(&s);
         assert_eq!(
             commit_message(&s, &oid).as_deref().map(str::trim),
@@ -1701,23 +1593,6 @@ mod tests {
             policy_in(&git, root, None, None).remote.as_deref(),
             Some("up")
         );
-    }
-
-    #[test]
-    fn origin_head_names_the_default_branch() {
-        assert_eq!(
-            parse_origin_head("origin/main\n", "origin"),
-            Some("main".into())
-        );
-        assert_eq!(
-            parse_origin_head("origin/release/1.x", "origin"),
-            Some("release/1.x".into())
-        );
-        assert_eq!(parse_origin_head("upstream/main", "origin"), None);
-        assert_eq!(parse_origin_head("origin/", "origin"), None);
-        assert_eq!(parse_origin_head("up/dev\n", "up"), Some("dev".into()));
-        assert_eq!(parse_origin_head("upstream/dev", "up"), None, "whole name");
-        assert_eq!(parse_origin_head("", "origin"), None);
     }
 
     #[test]
