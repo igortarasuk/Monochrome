@@ -65,6 +65,7 @@ use crate::tabs::{Tab, TabIcon};
 use crate::theme::{self, Look, color};
 use crate::views::session::{self, SessionEnv, SessionView};
 use crate::widgets::virtual_list::VirtualList;
+use crate::wiring::AgentWiring;
 
 const TREE_FLOOR_ROWS: usize = 3;
 const CHANGES_GAP: f32 = theme::MAX_PAD / 2.0;
@@ -261,7 +262,7 @@ pub(crate) struct RepoView {
     pub(crate) term_page: SessionView,
     term: terminal::TermPane,
     pub(crate) start: start::Start,
-    pub(crate) wiring: crate::wiring::AgentWiring,
+    pub(crate) wiring: AgentWiring,
     clip: Option<crate::widgets::clip::Open<clip::EditorAt>>,
     diff_clip: Option<crate::widgets::clip::Open<Option<String>>>,
     diff_all: u64,
@@ -288,6 +289,7 @@ impl RepoView {
         db: Option<PathBuf>,
         pool: Pool,
         bus: Bus,
+        wiring: AgentWiring,
     ) -> Self {
         let launch_env = LaunchEnv::from_env();
         let search_path = std::env::var_os("PATH");
@@ -297,11 +299,11 @@ impl RepoView {
             home: launch_env.home.clone(),
             mcp_command: launch_env.exe.clone(),
         };
-        let wiring = crate::wiring::current();
         let harness = start::harness(&wiring, launch_env.exe.as_deref());
-        let term_page =
-            SessionView::new(&name, session_env.clone(), harness.clone()).for_terminal();
-        let session_page = SessionView::new(&name, session_env, harness);
+        let ties = (wiring.clone(), bus.clone());
+        let term_page = SessionView::new(&name, session_env.clone(), harness.clone(), ties.clone())
+            .for_terminal();
+        let session_page = SessionView::new(&name, session_env, harness, ties);
         Self {
             id,
             name,
@@ -385,8 +387,10 @@ impl RepoView {
         harness: Arc<dyn mono_agents::harness::Harness>,
         env: SessionEnv,
     ) -> Self {
-        self.term_page = SessionView::new(&self.name, env.clone(), harness.clone()).for_terminal();
-        self.session_page = SessionView::new(&self.name, env, harness);
+        let ties = (self.wiring.clone(), self.bus.clone());
+        self.term_page =
+            SessionView::new(&self.name, env.clone(), harness.clone(), ties.clone()).for_terminal();
+        self.session_page = SessionView::new(&self.name, env, harness, ties);
         self
     }
 
@@ -1312,6 +1316,7 @@ mod tests {
             None,
             Pool::new(rt.handle().clone()),
             Bus::new(),
+            crate::wiring::AgentWiring::default(),
         );
         v.model = model;
         (v, rt)
@@ -1509,6 +1514,7 @@ mod tests {
             Some(db),
             Pool::new(rt.handle().clone()),
             bus,
+            crate::wiring::AgentWiring::default(),
         );
         pump(&mut v, |v| v.boot());
         (v, rt)

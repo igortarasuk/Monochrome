@@ -111,6 +111,19 @@ Checked:
   sync queue's driver error is `queue::Error`.
 - No production source file over 1500 lines (inline test modules not counted); larger files are
   frozen at their size and may only shrink: test `source_files_stay_under_the_line_budget`.
+- The UI has no service locator: test `the_ui_keeps_no_process_wide_state_but_the_frozen_list` (no
+  `static` holding a lock, once-cell, lazy value or atomic and no `thread_local!` in `crates/ui/src`
+  production code outside `FROZEN_UI_STATE`, which names a reason per file: the OS notification
+  callbacks, immutable constants built once, and render caches). The shell owns `AgentWiring` and
+  the `Bus` and hands each view the part it uses; tests build their own with `testing::wired`.
+- Free text reaches the store only as masked text, and a text column cannot be added without
+  saying so: the store binds every declared column through `mono_core::redact::Redacted`
+  (constructible only by the redaction rules), `store::remask::all` re-masks the same registry in
+  bounded batches, and test `every_text_column_is_masked_or_named_as_not_free_text` compares the
+  registry with the schema ([decisions/0009](decisions/0009-masked-text-at-the-store-boundary.md)).
+- The redaction rule list is written only through `edit_rules` and `edit_rules_marked` (the lock
+  around read and write); `Settings::write` refuses it and the unlocked writer is private to
+  `mono_core::settings`: test `the_rule_list_is_written_only_through_the_locked_editors`.
 - The declared `rust-version` is built in CI (`msrv` job, version read from `Cargo.toml`; test
   `the_msrv_job_reads_the_declared_rust_version`), and advisories are checked weekly (`advisories`
   job on a schedule).

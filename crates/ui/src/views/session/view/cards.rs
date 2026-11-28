@@ -341,7 +341,7 @@ impl SessionView {
             }
         }
         let preview = guard::preview(text, found);
-        let vault = crate::wiring::current().gate.is_some() && !storing;
+        let vault = self.wiring.gate.is_some() && !storing;
         let store = kit::button::primary(l, GUARD_STORE, vault.then_some(Msg::GuardStore(id)));
         let mut buttons = row![
             store,

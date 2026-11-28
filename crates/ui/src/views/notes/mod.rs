@@ -17,6 +17,7 @@ use crate::pages::{Ask, Env, Host, Roster, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST_ID: &str = "notes-list";
 const BODY_ID: &str = "notes-body";
@@ -50,6 +51,7 @@ pub(crate) struct NotesView {
     pool: Pool,
     db: Option<PathBuf>,
     offset: UtcOffset,
+    trust: Trust,
     pub(crate) model: NotesModel,
     list: VirtualList,
     body: VirtualList,
@@ -60,11 +62,12 @@ pub(crate) struct NotesView {
 }
 
 impl NotesView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
         Self {
             pool,
             db,
             offset,
+            trust,
             model: NotesModel::default(),
             list: VirtualList::token(LIST_ID, Look::row2),
             body: VirtualList::rows(BODY_ID).tracking_width(),
@@ -150,7 +153,7 @@ impl NotesView {
 
     fn effect(&self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
-        let db = self.db.clone();
+        let (db, trust) = (self.db.clone(), self.trust.clone());
         let done = |r: Option<Result<String, String>>| Msg::Model(M::Done(r.unwrap_or_else(died)));
         match e {
             Effect::Load {
@@ -184,14 +187,16 @@ impl NotesView {
             ),
             Effect::Run { repo, id, op } => {
                 let who = self.who.clone();
-                self.pool
-                    .task(move || jobs::run(db.as_deref(), (repo, &who), id, op), done)
+                self.pool.task(
+                    move || jobs::run(db.as_deref(), (repo, &who), id, op, &trust),
+                    done,
+                )
             }
             Effect::Preview { repo, id } => {
                 let who = self.who.clone();
                 let item = mono_sync::share::Item::Note(id);
                 self.pool.task(
-                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item),
+                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item, &trust),
                     move |r| Msg::Model(M::Previewed(id, r.unwrap_or_else(died))),
                 )
             }
@@ -203,6 +208,7 @@ impl NotesView {
                             db.as_deref(),
                             (s.repo, &who),
                             (&s.item, &s.dest, &s.seen),
+                            &trust,
                         )
                     },
                     done,
@@ -232,7 +238,12 @@ impl Host for NotesView {
     type Msg = Msg;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.offset,
+            env.wiring.trust(),
+        )
     }
 
     fn look(&mut self, look: Look) {

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use mono_core::domain::SessionId;
-use mono_core::redact::Home;
+use mono_core::redact::{Home, Redacted};
 use mono_core::store::events::lines::{Causes, log_line};
 use time::OffsetDateTime;
 
@@ -16,7 +16,7 @@ pub struct EventLog {
 }
 
 enum Job {
-    Line(SessionId, u64, String, OffsetDateTime),
+    Line(SessionId, u64, Redacted, OffsetDateTime),
     Flush(mpsc::Sender<()>),
 }
 
@@ -68,8 +68,8 @@ impl EventLog {
         log
     }
 
-    pub(crate) fn write(&self, session: SessionId, line: u64, text: &str, at: OffsetDateTime) {
-        let job = Job::Line(session, line, text.to_owned(), at);
+    pub(crate) fn write(&self, session: SessionId, line: u64, text: &Redacted, at: OffsetDateTime) {
+        let job = Job::Line(session, line, text.clone(), at);
         let _ = self.sender().send(job);
     }
 
@@ -128,7 +128,7 @@ impl Writer {
         }
     }
 
-    fn write(&mut self, session: SessionId, line: u64, text: &str, at: OffsetDateTime) {
+    fn write(&mut self, session: SessionId, line: u64, text: &Redacted, at: OffsetDateTime) {
         let causes = self.causes.entry(session).or_default();
         let mut wrote = None;
         let home = &self.home;

@@ -25,15 +25,26 @@ fn read_all(mut r: Box<dyn Read + Send>) -> String {
 const BIN: &str = "/usr/bin:/bin";
 
 fn start(b: &Path, a: &[OsString], c: &Path, p: &std::ffi::OsStr) -> Result<Started, String> {
-    super::start(b, a, c, p, &[])
+    super::start(b, a, c, p, &[], Box::new(|_| {}))
 }
+
+fn start_told(b: &Path, c: &Path) -> (Started, std::sync::mpsc::Receiver<io::ErrorKind>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let told = Box::new(move |kind| tx.send(kind).unwrap());
+    (
+        super::start(b, &[], c, BIN.as_ref(), &[], told).unwrap(),
+        rx,
+    )
+}
+
+const LARGE: usize = 1 << 20;
 
 #[test]
 fn extra_variables_reach_the_child() {
     let dir = tempfile::tempdir().unwrap();
     let bin = script(dir.path(), "printf '%s\\n' \"$CLAUDE_CONFIG_DIR\"");
     let env = [("CLAUDE_CONFIG_DIR".into(), "/srv/acme/cfg".into())];
-    let s = super::start(&bin, &[], dir.path(), BIN.as_ref(), &env).unwrap();
+    let s = super::start(&bin, &[], dir.path(), BIN.as_ref(), &env, Box::new(|_| {})).unwrap();
     assert!(read_all(s.reader).contains("/srv/acme/cfg"));
 }
 
@@ -102,8 +113,8 @@ fn input_is_not_echoed_and_long_lines_arrive_whole() {
             out.display()
         ),
     );
-    let mut s = start(&bin, &[], dir.path(), BIN.as_ref()).unwrap();
-    s.pty.write_line(&"x".repeat(9000)).unwrap();
+    let s = start(&bin, &[], dir.path(), BIN.as_ref()).unwrap();
+    s.pty.queue_line(&"x".repeat(9000)).unwrap();
     let mut child = s.child;
     let text = read_all(s.reader);
     assert_eq!(text, "done\n", "no echo, no carriage return");
@@ -203,4 +214,98 @@ fn a_binary_held_open_for_writing_is_retried_then_refused() {
             .unwrap()
             .success()
     );
+}
+
+#[test]
+fn queued_lines_return_at_once_and_arrive_whole_and_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("got");
+    let bin = script(
+        dir.path(),
+        &format!(
+            "sleep 1; head -n 3 | awk '{{ print substr($0, 1, 1), length($0) }}' > '{}'; echo done",
+            out.display()
+        ),
+    );
+    let (s, told) = start_told(&bin, dir.path());
+    let began = Instant::now();
+    for c in ["a", "b", "c"] {
+        s.pty.queue_line(&c.repeat(LARGE)).unwrap();
+    }
+    assert!(
+        began.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        began.elapsed()
+    );
+    let mut child = s.child;
+    assert_eq!(read_all(s.reader), "done\n");
+    assert!(child.wait().unwrap().success());
+    let want = format!("a {LARGE}\nb {LARGE}\nc {LARGE}\n");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), want);
+    assert!(told.try_recv().is_err(), "nothing went undelivered");
+}
+
+#[test]
+fn a_write_to_a_closed_input_is_told_once_and_later_lines_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = script(dir.path(), "exec 0<&-; echo up; sleep 60");
+    let (s, told) = start_told(&bin, dir.path());
+    let mut reader = s.reader;
+    let mut first = [0u8; 3];
+    reader.read_exact(&mut first).unwrap();
+    s.pty.queue_line("hello").unwrap();
+    let kind = told.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(kind, io::ErrorKind::BrokenPipe);
+    let end = Instant::now() + Duration::from_secs(10);
+    while s.pty.queue_line("again").is_ok() {
+        assert!(Instant::now() < end, "the writer never stopped");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(told.try_recv().is_err(), "told once");
+    assert!(s.pty.kill_group());
+}
+
+#[test]
+fn a_kill_ends_a_write_the_child_never_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = script(dir.path(), "echo up; sleep 60");
+    let (s, told) = start_told(&bin, dir.path());
+    let mut reader = s.reader;
+    let mut first = [0u8; 3];
+    reader.read_exact(&mut first).unwrap();
+    s.pty.queue_line(&"x".repeat(LARGE)).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(told.try_recv().is_err(), "still waiting for the reader");
+    assert!(s.pty.kill_group());
+    let kind = told.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(kind, io::ErrorKind::BrokenPipe);
+    let mut child = s.child;
+    assert!(!child.wait().unwrap().success());
+}
+
+#[test]
+fn the_writer_stops_when_the_child_is_gone_though_a_grandchild_holds_its_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let setsid = if cfg!(target_os = "macos") {
+        "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'"
+    } else {
+        "setsid"
+    };
+    let bin = script(
+        dir.path(),
+        &format!("{setsid} sleep 5 &\nsleep 0.5\nexit 0"),
+    );
+    let (s, told) = start_told(&bin, dir.path());
+    s.pty.queue_line(&"x".repeat(LARGE)).unwrap();
+    let group = s.pty.group();
+    group.wait_exit().unwrap();
+    group.mark_gone();
+    let kind = told.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(kind, io::ErrorKind::BrokenPipe);
+    assert_eq!(
+        s.pty.queue_line("late").unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+    let mut child = s.child;
+    assert!(child.wait().unwrap().success());
 }

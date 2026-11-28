@@ -192,6 +192,7 @@ fn a_pool_that_is_gone_ends_every_job_with_its_own_words() {
         None,
         Pool::new(dead),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     let seen = pump(&mut fresh, |v| v.boot());
     assert!(
@@ -373,6 +374,7 @@ fn a_real_file_is_edited_saved_marked_against_head_and_its_layout_restored() {
         Some(dir.path().join("m.db")),
         v.pool.clone(),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     pump(&mut again, |v| v.boot());
     assert_eq!(again.model.tabs.layout().groups().len(), 2);

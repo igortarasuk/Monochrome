@@ -64,6 +64,11 @@ impl Pool {
         }
     }
 
+    /// A job nobody waits for. It still counts as in flight while it runs.
+    pub(crate) fn detach(&self, f: impl FnOnce() + Send + 'static) {
+        self.0.spawn(self.run(f));
+    }
+
     pub(crate) fn sleep(
         &self,
         d: std::time::Duration,

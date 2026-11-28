@@ -2,6 +2,7 @@ pub mod base;
 pub mod committed;
 pub mod graph;
 pub mod identity;
+pub mod limit;
 pub mod ops;
 pub mod parse;
 pub mod read;

@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -92,6 +93,7 @@ impl Rig {
             Pool::new(self.rt.handle().clone()),
             Some(self.db.clone()),
             UtcOffset::UTC,
+            Trust::default(),
         );
         if shut {
             v.env.gate = None;
@@ -249,7 +251,12 @@ fn an_empty_catalog_and_a_failed_read_say_so() {
     let mut v = r.page(false);
     open(&mut v);
     assert!(has(&v, "No secrets yet: add one with New secret"));
-    let mut broken = SecretsView::new(Pool::new(r.rt.handle().clone()), None, UtcOffset::UTC);
+    let mut broken = SecretsView::new(
+        Pool::new(r.rt.handle().clone()),
+        None,
+        UtcOffset::UTC,
+        Trust::default(),
+    );
     open(&mut broken);
     assert!(has(&broken, "the settings are not open"));
 }

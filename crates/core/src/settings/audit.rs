@@ -196,7 +196,7 @@ pub enum EditError {
 fn write_rules(settings: &Settings, rules: &[Rule]) -> Result<()> {
     let text = serde_json::to_string(rules)?;
     let parsed = Setting::AuditRules.parse(&text).map_err(Error::Invalid)?;
-    settings.write(&Scope::Global, Setting::AuditRules, &parsed)
+    settings.write_unlocked(&Scope::Global, Setting::AuditRules, &parsed)
 }
 
 /// The only way to change the stored rule list: the read, the edit and the write happen under one

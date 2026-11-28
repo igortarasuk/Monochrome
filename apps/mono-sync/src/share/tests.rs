@@ -7,6 +7,7 @@ use mono_core::audit::TrailError;
 use mono_core::domain::{RepoMeta, Session};
 use mono_core::embed::{Embedder, Role};
 use mono_core::memory::{Draft, Link, Source};
+use mono_core::redact::Redacted;
 use mono_core::store::profiles;
 
 use super::*;
@@ -173,14 +174,23 @@ fn record(
             .collect(),
         evidence: vec![],
     };
-    memory::insert(
+    let id = memory::insert(
         d.store.conn(),
         d.repo.id,
         OffsetDateTime::now_utc(),
         &[draft],
     )
     .unwrap()[0]
-        .clone()
+        .clone();
+    // The store masks what it is given; these tests need a row written before it did.
+    d.store
+        .conn()
+        .execute(
+            "UPDATE memory SET text = ?3 WHERE actor = ?1 AND clock = ?2",
+            rusqlite::params![id.actor, i64::try_from(id.clock).unwrap(), text],
+        )
+        .unwrap();
+    id
 }
 
 pub(crate) fn rules() -> Rules {
@@ -321,9 +331,9 @@ async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_co
         a.repo.id,
         OffsetDateTime::now_utc(),
         &notes::NewNote {
-            title: "t".into(),
-            body: "b".into(),
-            kind: "note".into(),
+            title: Redacted::new("t"),
+            body: Redacted::new("b"),
+            kind: Redacted::new("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,
@@ -463,9 +473,9 @@ async fn team_gets_global_memory_only_and_never_a_note() {
         a.repo.id,
         now,
         &notes::NewNote {
-            title: "t".into(),
-            body: "b".into(),
-            kind: "note".into(),
+            title: Redacted::new("t"),
+            body: Redacted::new("b"),
+            kind: Redacted::new("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,

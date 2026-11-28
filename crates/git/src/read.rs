@@ -3,6 +3,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::limit::{self, TooLarge};
 use crate::parse::ParseError;
 use crate::parse::branch::{self, Branch};
 use crate::parse::cat_file::{Entry, parse_batch_check};
@@ -11,7 +12,7 @@ use crate::parse::log::{Commit, parse_log};
 use crate::parse::numstat::{FileStat, parse_numstat};
 use crate::run::{Git, GitError, LOCAL};
 
-pub const UNTRACKED_CAP: u64 = 8 * 1024 * 1024;
+pub const UNTRACKED_CAP: u64 = limit::FILE;
 const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D";
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +21,8 @@ pub enum ReadError {
     Git(#[from] GitError),
     #[error(transparent)]
     Parse(#[from] ParseError),
+    #[error(transparent)]
+    TooLarge(#[from] TooLarge),
     #[error("cannot read {path}: {source}")]
     Io {
         path: String,
@@ -191,7 +194,7 @@ pub fn diff_path(git: &Git, repo: &Path, path: &str, staged: bool) -> Result<Vec
         argv.push("--cached");
     }
     argv.extend(["--", path]);
-    let out = git.run(repo, &argv, LOCAL)?;
+    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", limit::DIFF))?;
     Ok(parse_diff(&out.stdout)?)
 }
 
@@ -284,7 +287,7 @@ pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
     ];
     argv.extend(DIFF_OPTS);
     argv.extend([oid, "--"]);
-    let out = git.run(repo, &argv, LOCAL)?;
+    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the commit", limit::DIFF))?;
     parse_show(&out.stdout)
 }
 
@@ -418,7 +421,7 @@ pub fn commit_detail(git: &Git, repo: &Path, oid: &str) -> Result<CommitDetail> 
         oid,
         "--",
     ];
-    let out = git.run(repo, &argv, LOCAL)?;
+    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the commit", limit::DIFF))?;
     parse_commit_detail(&out.stdout)
 }
 
@@ -600,6 +603,11 @@ pub fn current_branch(git: &Git, repo: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+pub fn is_clean(git: &Git, cwd: &Path) -> bool {
+    git.run(cwd, &["status", "--porcelain"], LOCAL)
+        .is_ok_and(|o| o.stdout.iter().all(u8::is_ascii_whitespace))
+}
+
 pub fn branch_remote(git: &Git, repo: &Path, branch: &str) -> Option<String> {
     let key = format!("branch.{branch}.remote");
     let out = git.run(repo, &["config", "--get", &key], LOCAL).ok()?;
@@ -645,7 +653,7 @@ pub fn head_tips(git: &Git, repo: &Path) -> std::result::Result<Vec<(String, Str
         .collect())
 }
 
-const HASH_LIMIT: usize = 8 << 20;
+const HASH_LIMIT: usize = limit::REPLY;
 
 pub fn hash_files(
     git: &Git,
@@ -734,7 +742,7 @@ pub struct StagedText {
 pub fn staged_text(git: &Git, repo: &Path) -> StagedText {
     StagedText {
         stat: text_or_empty(git, repo, &["diff", "--cached", "--stat", "--", "."]),
-        patch: text_or_empty(git, repo, &["diff", "--cached", "--no-ext-diff", "--", "."]),
+        patch: patch_text(git, repo, &["diff", "--cached", "--no-ext-diff", "--", "."]),
     }
 }
 
@@ -751,7 +759,17 @@ pub fn range_text(git: &Git, repo: &Path, base_ref: &str) -> RangeText {
     RangeText {
         subjects: text_or_empty(git, repo, &["log", "--format=%s", &since]),
         stat: text_or_empty(git, repo, &["diff", "--stat", &span]),
-        patch: text_or_empty(git, repo, &["diff", "--no-ext-diff", &span]),
+        patch: patch_text(git, repo, &["diff", "--no-ext-diff", &span]),
+    }
+}
+
+/// The patch, or a one-line note in its place when it is over [`limit::PROMPT`], so the reader
+/// of the text can tell a skipped patch from an empty one.
+fn patch_text(git: &Git, repo: &Path, argv: &[&str]) -> String {
+    match limit::run::<ReadError>(git, repo, argv, LOCAL, ("the patch", limit::PROMPT)) {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Err(ReadError::TooLarge(t)) => format!("[patch left out: over {}]", t.limit_text()),
+        Err(_) => String::new(),
     }
 }
 

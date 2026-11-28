@@ -5,6 +5,7 @@ use time::Date;
 use uuid::Uuid;
 
 use super::codec::{Error, Result, uuid_col, uuid_text};
+use crate::redact::Redacted;
 use crate::rules::sprint::{format_date, parse_date};
 
 pub type EntryId = Uuid;
@@ -67,7 +68,7 @@ pub fn add_entry(conn: &Connection, e: &Entry) -> Result<()> {
             e.identifier,
             format_date(e.day),
             e.hours,
-            e.note,
+            Redacted::new(&e.note),
             e.created_at
         ],
     )?;
@@ -89,7 +90,7 @@ pub fn log(
         identifier: identifier.to_owned(),
         day,
         hours,
-        note: note.to_owned(),
+        note: Redacted::new(note).into_string(),
         created_at: now_ms,
     };
     add_entry(conn, &e)?;

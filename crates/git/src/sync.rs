@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::limit;
 use crate::parse::diff::{FileDiff, parse_diff};
 use crate::parse::log::{Commit, parse_log};
 use crate::parse::work::{WorkCommit, parse_merge_parents, parse_work_log};
@@ -133,7 +134,7 @@ pub fn diff_range(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<Vec<F
     let mut argv = vec!["-c", "core.quotePath=false", "--no-optional-locks", "diff"];
     argv.extend(DIFF_OPTS);
     argv.extend([base, tip, "--"]);
-    let out = git.run(repo, &argv, LOCAL)?;
+    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", limit::DIFF))?;
     Ok(parse_diff(&out.stdout)?)
 }
 
@@ -144,7 +145,7 @@ pub fn uncommitted(git: &Git, root: &Path, staged: bool) -> Result<Vec<FileDiff>
         argv.push("--cached");
     }
     argv.push("--");
-    let out = git.run(root, &argv, LOCAL)?;
+    let out = limit::run::<ReadError>(git, root, &argv, LOCAL, ("the diff", limit::DIFF))?;
     Ok(parse_diff(&out.stdout)?)
 }
 
@@ -276,8 +277,8 @@ fn work_span(git: &Git, repo: &Path, default: &str, tip: &str) -> Result<Vec<Str
     if let Some(m) = merges.iter().find(|m| m.iter().skip(2).any(|p| p == tip)) {
         return Ok(vec![format!("{}..{tip}", m[1])]);
     }
-    match merge_base(git, repo, &base, tip)? {
-        Some(fork) if fork != tip => Ok(vec![format!("{fork}..{tip}")]),
+    match merge_base(git, repo, &base, tip) {
+        Ok(Some(fork)) if fork != tip => Ok(vec![format!("{fork}..{tip}")]),
         _ => Ok(lone()),
     }
 }

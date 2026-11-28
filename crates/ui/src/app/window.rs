@@ -40,8 +40,7 @@ impl App {
         let relayout = self.relayout_selected();
         match self.db.clone() {
             Some(db) => {
-                self.width_seq += 1;
-                let (seq, gate) = (self.width_seq, self.width_gate.clone());
+                let (seq, gate) = self.width.next();
                 Task::batch([
                     relayout,
                     self.pool.task(
@@ -61,8 +60,7 @@ impl App {
         let relayout = self.relayout_selected();
         match self.db.clone() {
             Some(db) => {
-                self.rail_width_seq += 1;
-                let (seq, gate) = (self.rail_width_seq, self.rail_width_gate.clone());
+                let (seq, gate) = self.rail_width.next();
                 Task::batch([
                     relayout,
                     self.pool.task(

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use mono_core::domain::{RepoId, SessionId};
 use std::collections::HashMap;
 
+use mono_core::redact::Redacted;
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, notes, repos, sessions, shares, tenancy};
 use time::{OffsetDateTime, UtcOffset};
@@ -13,6 +14,7 @@ use crate::views::board::jobs::open;
 use crate::views::secrets::model::stamp;
 use crate::views::session::transcript::{self, Entry, Transcript};
 use crate::views::share::{self, Mark};
+use crate::wiring::Trust;
 
 fn line(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -93,6 +95,7 @@ pub(crate) fn run(
     (repo, who): (RepoId, &Profiled),
     id: i64,
     op: Op,
+    trust: &Trust,
 ) -> Result<String, String> {
     let store = open(db)?;
     known(&store, repo)?;
@@ -109,7 +112,7 @@ pub(crate) fn run(
             if !notes::delete(c, id).map_err(line)? {
                 return Err("the note is gone".into());
             }
-            let word = if share::retract(db, (repo, who), &live)? > 0 {
+            let word = if share::retract(db, (repo, who), &live, trust)? > 0 {
                 "deleted here and in the tenant"
             } else {
                 "deleted"
@@ -137,7 +140,15 @@ pub(crate) fn save(
     known(&store, repo)?;
     let now = OffsetDateTime::now_utc();
     if let Some(id) = id {
-        let ok = notes::edit(store.conn(), id, title, body, kind, now).map_err(line)?;
+        let ok = notes::edit(
+            store.conn(),
+            id,
+            &Redacted::new(title),
+            &Redacted::new(body),
+            &Redacted::new(kind),
+            now,
+        )
+        .map_err(line)?;
         return if ok {
             Ok("saved".into())
         } else {
@@ -145,9 +156,9 @@ pub(crate) fn save(
         };
     }
     let n = notes::NewNote {
-        title: title.to_owned(),
-        body: body.to_owned(),
-        kind: kind.to_owned(),
+        title: Redacted::new(title),
+        body: Redacted::new(body),
+        kind: Redacted::new(kind),
         source: notes::Source::Engineer,
         session: None,
         event: None,
@@ -175,9 +186,9 @@ pub(crate) fn capture(
         .ok_or_else(|| "the session has no project".to_owned())?;
     known(&store, repo)?;
     let n = notes::NewNote {
-        title: String::new(),
-        body: text.to_owned(),
-        kind: notes::DEFAULT_KIND.to_owned(),
+        title: Redacted::default(),
+        body: Redacted::new(text),
+        kind: Redacted::new(notes::DEFAULT_KIND),
         source: notes::Source::Session,
         session,
         event: None,

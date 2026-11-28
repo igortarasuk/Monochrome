@@ -496,6 +496,7 @@ pub(crate) struct LoadSpec {
     pub(crate) repo: Option<RepoId>,
     pub(crate) session: Option<Arc<jobs::Session>>,
     pub(crate) audit: Option<Arc<AuditStore>>,
+    pub(crate) gate: Option<Arc<Gatekeeper>>,
     pub(crate) now: i64,
     pub(crate) known: std::collections::HashMap<SessionId, String>,
     pub(crate) sync: Option<PathBuf>,
@@ -676,9 +677,9 @@ fn project_names(spec: &LoadSpec) -> Vec<String> {
         return Vec::new();
     };
     let raw = mono_sync::share::project_of(&s.git, &s.root);
-    let rules = spec
-        .repo
-        .and_then(|r| crate::views::memory::jobs::share_rules(spec.db.as_deref(), r).ok());
+    let rules = spec.repo.and_then(|r| {
+        crate::views::memory::jobs::share_rules(spec.db.as_deref(), r, spec.gate.as_deref()).ok()
+    });
     let masked = rules.map(|r| {
         let wire = r.apply(&raw, &mono_core::redact::Ctx::wire()).text;
         r.home().mask(&wire)

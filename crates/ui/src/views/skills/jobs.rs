@@ -14,6 +14,7 @@ use time::{OffsetDateTime, UtcOffset};
 use super::model::{Op, SkillRow, SkillsDoc, SourceRow, Status};
 use crate::views::board::jobs::{git_for, open};
 use crate::views::share::{self, Mark};
+use crate::wiring::Trust;
 
 const SHORT: usize = 8;
 
@@ -162,6 +163,7 @@ pub(crate) fn run(
     id: SkillId,
     op: Op,
     seen: &str,
+    trust: &Trust,
 ) -> Result<String, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
@@ -182,7 +184,7 @@ pub(crate) fn run(
         &r,
         (id, op, seen),
     )?;
-    if share::retract(db, (repo, who), &live)? > 0 {
+    if share::retract(db, (repo, who), &live, trust)? > 0 {
         return Ok(format!("{done} here and in the tenant"));
     }
     Ok(done)

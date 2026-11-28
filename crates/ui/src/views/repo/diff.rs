@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use mono_core::settings::DiffLayout;
 use mono_core::syntax::{self, Lang};
+use mono_git::limit::TooLarge;
 use mono_git::parse::diff::{FileDiff, FileStatus, LineKind};
 use mono_git::parse::log::Commit;
 use mono_git::read::CommitHeader;
@@ -358,6 +359,7 @@ impl DiffDoc {
                 hunk_op: self.hunk_op,
                 file_ops: self.file_ops.clone(),
                 cap: self.cap,
+                notice: None,
             },
             &ends,
         );
@@ -595,6 +597,7 @@ struct Input {
     hunk_op: HunkOp,
     file_ops: Vec<HunkOp>,
     cap: usize,
+    notice: Option<String>,
 }
 
 #[derive(Default)]
@@ -779,6 +782,7 @@ pub fn build(
             hunk_op,
             file_ops: Vec::new(),
             cap,
+            notice: None,
         },
         &ends,
     )
@@ -795,9 +799,28 @@ pub fn build_review(key: DiffKey, files: Vec<(FileDiff, HunkOp)>, cap: usize) ->
             hunk_op: HunkOp::None,
             file_ops,
             cap,
+            notice: None,
         },
         &ends,
     )
+}
+
+/// The document of a diff git printed too much of to read: the commit card when there is one
+/// and a note where the files would be.
+pub fn too_large(key: DiffKey, card: Option<CommitCard>, e: &TooLarge) -> DiffDoc {
+    let input = Input {
+        key,
+        card,
+        files: Vec::new(),
+        hunk_op: HunkOp::None,
+        file_ops: Vec::new(),
+        cap: LONG_LINE,
+        notice: Some(format!(
+            "diff too large to display (over {})",
+            e.limit_text()
+        )),
+    };
+    build_with(input, &[])
 }
 
 fn head_rows(out: &mut Out, card: Option<&CommitCard>, empty: bool, key: &DiffKey) {
@@ -911,10 +934,19 @@ fn build_with(input: Input, known: &[Option<u32>]) -> DiffDoc {
         hunk_op,
         file_ops,
         cap,
+        notice,
     } = input;
     let mut lines: Vec<HLine> = Vec::new();
     let mut out = Out::default();
-    head_rows(&mut out, card.as_ref(), files.is_empty(), &key);
+    head_rows(
+        &mut out,
+        card.as_ref(),
+        files.is_empty() && notice.is_none(),
+        &key,
+    );
+    if let Some(note) = notice {
+        out.both(&Row::Note(note), RowAt::default());
+    }
     let heads = key == DiffKey::Changes;
     let grows = edges_for(&key);
     let mut stats = Vec::with_capacity(files.len());

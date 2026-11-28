@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use mono_core::domain::{Session, SessionId, WorkstreamId};
-use mono_core::redact::{Ctx, Named, Rules, builtin_rules};
+use mono_core::redact::{Named, Redacted, Rules, builtin_rules};
 use mono_core::store::Store;
 use mono_core::store::sessions::{self, TRANSCRIPTS, transcript_path};
 use time::OffsetDateTime;
@@ -130,17 +130,12 @@ fn conversation_of(line: &str) -> Option<String> {
     super::is_conversation_id(id).then(|| id.to_owned())
 }
 
-fn clean_line(line: &str) -> String {
+fn clean_line(line: &str) -> Redacted {
     clean_with(Rules::builtin(), line)
 }
 
-fn clean_with(rules: &Rules, line: &str) -> String {
-    let mut out = rules
-        .apply(line.trim_end_matches(['\n', '\r']), &Ctx::archive())
-        .text;
-    out = out.replace(['\n', '\r'], " ");
-    out.push('\n');
-    out
+fn clean_with(rules: &Rules, line: &str) -> Redacted {
+    rules.mask(line.trim_end_matches(['\n', '\r'])).flatten()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,6 +215,7 @@ fn remask_file(dir: &Path, name: &str, rules: &Rules) -> std::io::Result<bool> {
             clean.push('\n');
         } else {
             clean.push_str(&clean_with(rules, line));
+            clean.push('\n');
         }
     }
     if clean == text {
@@ -328,7 +324,7 @@ impl Recorder {
         if let Some(log) = &self.events {
             log.write(self.id, n, &text, OffsetDateTime::now_utc());
         }
-        file.write_all(text.as_bytes())?;
+        file.write_all(format!("{text}\n").as_bytes())?;
         file.flush()
     }
 

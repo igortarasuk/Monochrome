@@ -409,3 +409,20 @@ fn a_branch_without_commits_of_its_own_is_never_merged() {
     assert_eq!(again, Outcome::Keep, "right after a switch: not merged");
     assert!(has_own_commits(&merged_rig.git, &merged_rig.work, "feat"));
 }
+
+#[test]
+fn a_tree_is_judged_clean_from_a_subdirectory_too() {
+    let rig = Rig::new();
+    let sub = rig.work.join("nested");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("kept"), "x\n").unwrap();
+    rig.run(&["add", "-A"]);
+    rig.run(&["commit", "-q", "-m", "nested"]);
+    assert!(tree_clean(&rig.git, &rig.work));
+    assert!(
+        tree_clean(&rig.git, &sub),
+        "a subdirectory is still the repo"
+    );
+    std::fs::write(sub.join("kept"), "y\n").unwrap();
+    assert!(!tree_clean(&rig.git, &sub));
+}

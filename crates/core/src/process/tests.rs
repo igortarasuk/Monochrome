@@ -244,3 +244,57 @@ fn errors_never_show_credentials() {
         .unwrap_err();
     assert!(!format!("{e:?}").contains("secret"));
 }
+
+fn with_mode(dir: &Path, name: &str, mode: u32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    path
+}
+
+#[test]
+fn find_on_path_returns_only_executable_files_by_absolute_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = with_mode(dir.path(), "glab", 0o755);
+    with_mode(dir.path(), "gh", 0o644);
+    let path = std::env::join_paths([dir.path()]).unwrap();
+    assert_eq!(find_on_path(&path, "glab"), Some(run));
+    assert_eq!(find_on_path(&path, "gh"), None);
+    assert_eq!(find_on_path(&path, "nothing"), None);
+    let relative = std::env::join_paths(["relative/bin"]).unwrap();
+    assert_eq!(find_on_path(&relative, "glab"), None);
+}
+
+#[test]
+fn find_on_path_skips_a_relative_entry_and_goes_on_to_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let want = with_mode(dir.path(), "glab", 0o755);
+    let path = std::env::join_paths([Path::new("."), Path::new("bin"), dir.path()]).unwrap();
+    assert_eq!(find_on_path(&path, "glab"), Some(want));
+}
+
+#[test]
+fn find_where_asks_the_caller_what_runs() {
+    let only_a = |p: &Path| p.ends_with("a");
+    let path = OsStr::new("/x:/y");
+    assert_eq!(find_where(path, "a", &only_a), Some("/x/a".into()));
+    assert_eq!(find_where(path, "b", &only_a), None);
+    assert_eq!(find_where(OsStr::new("rel"), "a", &only_a), None);
+}
+
+#[test]
+fn executable_check_reads_metadata_and_follows_symlinks() {
+    assert!(is_executable(Path::new("/bin/sh")));
+    assert!(!is_executable(Path::new("/")));
+    assert!(!is_executable(Path::new("/no/such/file")));
+    let dir = tempfile::tempdir().unwrap();
+    let target = with_mode(dir.path(), "real", 0o755);
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(is_executable(&link));
+    let plain = with_mode(dir.path(), "plain", 0o600);
+    let dead = dir.path().join("dead");
+    std::os::unix::fs::symlink(&plain, &dead).unwrap();
+    assert!(!is_executable(&dead));
+}

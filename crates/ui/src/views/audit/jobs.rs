@@ -76,9 +76,17 @@ pub(super) fn remask_stored(
 ) -> Result<String, String> {
     use mono_core::redact::{Rules, builtin_rules};
     let own = Rules::compile(&builtin_rules(), values).map_err(|e| e.to_string())?;
-    let (n, m) =
-        mono_core::store::notes::remask_all(store.conn(), &own).map_err(|e| e.to_string())?;
-    Ok(format!("{n} notes, {m} memory records"))
+    let done = mono_core::store::remask::all(store.conn(), &own).map_err(|e| e.to_string())?;
+    let (notes, memory) = (
+        done.rows("note"),
+        done.rows("memory") + done.rows("memory_evidence"),
+    );
+    let mut said = format!("{notes} notes, {memory} memory records");
+    let others = done.total() - notes - memory;
+    if others > 0 {
+        let _ = write!(said, ", {others} other rows");
+    }
+    Ok(said)
 }
 
 pub(super) fn query(

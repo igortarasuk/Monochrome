@@ -15,7 +15,7 @@ that removes it lands.
 
 | State | Where | Verdict |
 | --- | --- | --- |
-| `WIRING`, `BUS` | `ui/wiring.rs` | service locator; becomes values in `Config` (task 9) |
+| ~~`WIRING`, `BUS`~~ | `ui/wiring.rs` | removed: values in `Config`, handed to the views; a test checks no locator returns |
 | `SOURCES`, `OPENERS` | `core/store/secrets.rs` | registry keyed by database path; a write with no source installed falls back to plaintext (open) |
 | `CLICKS`, `SHOWN`, `BADGE` | `ui/notify/*` | bridges from OS callbacks; legitimate, unbounded queue to cap |
 | `OPEN` | `agents/harness/transcript.rs` | registry of open recorders, needed by remask; legitimate |
@@ -38,6 +38,5 @@ that removes it lands.
 | --- | --- | --- |
 | crate edges | `ui -> sync` | 20 |
 | errors keep their type | `ui/views/share.rs::shut_line` compares `Preview::team_denied` with `share::NOTE_MINE`; `agents/forge*` branch on git and CLI stderr (`No such remote`, `404 Not found`, `no pipeline`) | open |
-| redaction at one choke point | masking is called per store function; `remask_all` covers notes and memory only | 21 |
 | mono-ui public surface | `pub mod repo { diff, jobs, model }` exists only for `crates/ui/tests/repo_*.rs`; the binary needs `run` and `AgentWiring` only. Closing it means moving those tests into the crate and demoting ~1100 `pub` items | 7 |
 | workspace lints apply everywhere | mono-git does not inherit them | 22 |

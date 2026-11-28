@@ -48,6 +48,7 @@ fn view_with(p: Option<Pipeline>, open: bool) -> (RepoView, tokio::runtime::Runt
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     v.model.snapshot = Some(at(1));
     let _ = v.apply(model::Msg::Pipeline(p.map(|p| Box::new((4, p)))));

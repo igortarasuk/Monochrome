@@ -7,6 +7,7 @@ use super::codec::{
     opt_uuid_col, uuid_col, uuid_text,
 };
 use crate::domain::{Stage, Task, TaskId};
+use crate::redact::Redacted;
 
 fn from_row(row: &Row) -> Result<Task> {
     Ok(Task {
@@ -38,8 +39,8 @@ pub fn insert(conn: &Connection, t: &Task) -> Result<()> {
             uuid_text(t.id.0),
             t.parent.map(|p| uuid_text(p.0)),
             json_text(&t.source)?,
-            t.title,
-            t.purpose,
+            Redacted::new(&t.title),
+            Redacted::new(&t.purpose),
             enum_text(&t.stage)?,
             json_text(&t.tags)?,
             json_text(&t.blocked_by)?,
@@ -83,8 +84,8 @@ pub fn update(conn: &Connection, t: &Task) -> Result<bool> {
             uuid_text(t.id.0),
             t.parent.map(|p| uuid_text(p.0)),
             json_text(&t.source)?,
-            t.title,
-            t.purpose,
+            Redacted::new(&t.title),
+            Redacted::new(&t.purpose),
             enum_text(&t.stage)?,
             json_text(&t.tags)?,
             json_text(&t.blocked_by)?,
@@ -94,7 +95,7 @@ pub fn update(conn: &Connection, t: &Task) -> Result<bool> {
     Ok(n > 0)
 }
 
-pub fn set_purpose(conn: &Connection, id: TaskId, purpose: &str) -> Result<bool> {
+pub fn set_purpose(conn: &Connection, id: TaskId, purpose: &Redacted) -> Result<bool> {
     let n = conn.execute(
         "UPDATE task SET purpose = ?2, updated_at = ?3 WHERE id = ?1",
         params![uuid_text(id.0), purpose, now_text()?],
@@ -238,12 +239,12 @@ pub(crate) mod tests {
         let mut t = sample("t", None);
         t.tags = vec!["kept".into()];
         insert(c, &t).unwrap();
-        assert!(set_purpose(c, t.id, "why").unwrap());
+        assert!(set_purpose(c, t.id, &Redacted::new("why")).unwrap());
         assert!(set_stage(c, t.id, Stage::Doing).unwrap());
         let got = get(c, t.id).unwrap().unwrap();
         assert_eq!((got.purpose.as_str(), got.stage), ("why", Stage::Doing));
         assert_eq!(got.tags, ["kept"]);
-        assert!(!set_purpose(c, TaskId::new(), "x").unwrap());
+        assert!(!set_purpose(c, TaskId::new(), &Redacted::new("x")).unwrap());
         assert!(!set_stage(c, TaskId::new(), Stage::Todo).unwrap());
     }
 

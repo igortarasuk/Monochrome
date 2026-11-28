@@ -250,7 +250,7 @@ pub fn merged(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool> {
     is_ancestor(git, repo, rev, onto).map_err(|e| match e {
         ReadError::Git(g) => WorktreeError::Git(g),
         ReadError::Parse(p) => WorktreeError::Parse(p),
-        other @ ReadError::Io { .. } => WorktreeError::Invalid {
+        other @ (ReadError::Io { .. } | ReadError::TooLarge(_)) => WorktreeError::Invalid {
             what: "worktree argument",
             reason: other.to_string(),
         },

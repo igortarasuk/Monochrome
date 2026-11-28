@@ -95,7 +95,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Pin
+            Op::Pin,
+            &Trust::default()
         )
         .unwrap(),
         "pinned"
@@ -116,7 +117,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Unpin
+            Op::Unpin,
+            &Trust::default()
         )
         .unwrap(),
         "unpinned"
@@ -126,7 +128,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Delete
+            Op::Delete,
+            &Trust::default()
         )
         .unwrap(),
         "deleted"
@@ -136,7 +139,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Pin
+            Op::Pin,
+            &Trust::default()
         )
         .unwrap_err(),
         "the record is gone"
@@ -147,7 +151,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
-            Op::Delete
+            Op::Delete,
+            &Trust::default()
         )
         .unwrap(),
         "deleted"
@@ -157,7 +162,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
-            Op::ShareTo
+            Op::ShareTo,
+            &Trust::default()
         )
         .is_err()
     );
@@ -180,18 +186,32 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
     };
     assert_eq!(shown(&f), (Some(Audience::Team), Op::KeepPersonal));
     assert_eq!(
-        run(db, (f.repo.id, &who), &id, Op::KeepPersonal).unwrap(),
+        run(
+            db,
+            (f.repo.id, &who),
+            &id,
+            Op::KeepPersonal,
+            &Trust::default()
+        )
+        .unwrap(),
         "kept personal"
     );
     assert_eq!(shown(&f), (Some(Audience::Personal), Op::PublishTeam));
-    run(db, (f.repo.id, &who), &id, Op::PublishTeam).unwrap();
+    run(
+        db,
+        (f.repo.id, &who),
+        &id,
+        Op::PublishTeam,
+        &Trust::default(),
+    )
+    .unwrap();
     assert_eq!(shown(&f), (Some(Audience::Team), Op::KeepPersonal));
 }
 
 #[test]
 fn a_preview_masks_what_the_rules_mask() {
     let f = fx();
-    let rules = share_rules(Some(f.db.as_path()), f.repo.id).unwrap();
+    let rules = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap();
     let p = rules.apply(
         "key AKIAABCDEFGHIJKLMNOP",
         &mono_core::redact::Ctx::default(),
@@ -233,7 +253,7 @@ fn a_share_masks_with_the_projects_own_rules() {
     let mut all = builtin_rules();
     all.insert(0, own);
     store_rules(&f, &all);
-    let rules = share_rules(Some(f.db.as_path()), f.repo.id).unwrap();
+    let rules = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap();
     let p = rules.apply("ship zephyr-42 first", &mono_core::redact::Ctx::default());
     assert!(!p.text.contains("zephyr-42"), "{}", p.text);
     assert_eq!(p.hits[0].rule, "acme-codename");
@@ -248,13 +268,13 @@ fn a_share_is_refused_while_the_stored_rules_are_refused() {
     let mut all = builtin_rules();
     all.insert(0, bad);
     store_rules(&f, &all);
-    let err = share_rules(Some(f.db.as_path()), f.repo.id).unwrap_err();
+    let err = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap_err();
     assert!(
         err.starts_with("share refused: the redaction rules are refused"),
         "{err}"
     );
     assert!(
-        share_rules(None, f.repo.id)
+        share_rules(None, f.repo.id, None)
             .unwrap_err()
             .contains("settings are not open")
     );

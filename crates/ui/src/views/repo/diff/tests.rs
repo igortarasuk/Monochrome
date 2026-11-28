@@ -792,3 +792,20 @@ fn the_combined_tab_heads_each_hunk_and_a_file_diff_does_not() {
         [Row::Note("working tree clean".into())]
     );
 }
+
+#[test]
+fn a_diff_git_printed_too_much_of_is_a_note_not_an_empty_diff() {
+    let e = TooLarge {
+        what: "the diff",
+        limit: 32 << 20,
+    };
+    let key = DiffKey::Path {
+        section: Section::Unstaged,
+        path: "big.lock".into(),
+    };
+    let d = too_large(key, None, &e);
+    let note = Row::Note("diff too large to display (over 32 MiB)".into());
+    assert_eq!(d.rows(Mode::Mirror), std::slice::from_ref(&note));
+    assert_eq!(d.rows(Mode::Stacked), [note]);
+    assert!(d.files.is_empty());
+}

@@ -34,6 +34,7 @@ impl App {
                 self.db.clone(),
                 self.pool.clone(),
                 self.bus.0.clone(),
+                self.agents.clone(),
             );
             v = v
                 .with_runners(self.runners.clone())
@@ -202,8 +203,7 @@ impl App {
         let Some(db) = self.db.clone() else {
             return apply;
         };
-        self.ignored_seq += 1;
-        let (seq, gate) = (self.ignored_seq, self.ignored_gate.clone());
+        let (seq, gate) = self.ignored.next();
         Task::batch([
             apply,
             self.pool.task(

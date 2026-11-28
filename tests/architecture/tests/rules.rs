@@ -92,6 +92,83 @@ const LINT_BYPASSES: &[&str] = &[
     "allow(clippy::print_stderr",
 ];
 
+const UI_HOME: &str = "crates/ui/src/";
+
+const STATE_HOLDERS: &[&str] = &["OnceLock", "Mutex", "RwLock", "LazyLock", "Atomic"];
+
+/// Process-wide state in the UI crate: what it is and why a value passed down cannot replace it.
+const FROZEN_UI_STATE: &[(&str, usize, &str)] = &[
+    (
+        "crates/ui/src/notify/linux.rs",
+        4,
+        "click queue, shown-notification map, D-Bus connection and badge channel: written by \
+         the notification server's callbacks on threads the UI does not own",
+    ),
+    (
+        "crates/ui/src/notify/macos.rs",
+        2,
+        "click queue and the retained delegate: written by the notification center's callback \
+         and kept alive for it",
+    ),
+    (
+        "crates/ui/src/glyphs.rs",
+        2,
+        "the person glyph parsed once and the rendered-glyph cache: immutable constant and a \
+         render cache of pure data",
+    ),
+    (
+        "crates/ui/src/kit/activity.rs",
+        1,
+        "the instant the shimmer measures from: a constant that must exist once per process",
+    ),
+    (
+        "crates/ui/src/kit/avatar/sprites.rs",
+        1,
+        "the sprite frames expanded once from the const specs: immutable table",
+    ),
+    (
+        "crates/ui/src/views/calendar/detail_view.rs",
+        2,
+        "two hint strings built once from key names: immutable constants",
+    ),
+    (
+        "crates/ui/src/views/repo/commit_panel.rs",
+        1,
+        "a placeholder string built once from a key name: immutable constant",
+    ),
+    (
+        "crates/ui/src/views/repo/comments_view.rs",
+        1,
+        "a placeholder string built once from a key name: immutable constant",
+    ),
+    (
+        "crates/ui/src/views/repo/preview_view.rs",
+        2,
+        "two tooltip strings built once from key names: immutable constants",
+    ),
+    (
+        "crates/ui/src/views/session/term_view.rs",
+        1,
+        "the measured cell size per font: a pure memo read by `cell`, which has no state to \
+         hang it on",
+    ),
+    (
+        "crates/ui/src/views/session/view.rs",
+        1,
+        "a placeholder string built once from a key name: immutable constant",
+    ),
+    (
+        "crates/ui/src/widgets/hatch.rs",
+        1,
+        "hatch paths by size: a render cache of pure data",
+    ),
+    (
+        "crates/ui/src/widgets/menu.rs",
+        1,
+        "the pointer position the last event saw, read by widgets that draw outside an event",
+    ),
+];
+
 struct Rule {
     name: &'static str,
     statement: &'static str,
@@ -415,6 +492,35 @@ fn lints_are_not_switched_off_in_production_code() {
     };
     let found = count_matches(|_| false, |l| contains_any(l, LINT_BYPASSES));
     rule.ratchet(&found, FROZEN_LINT_BYPASSES, true, "FROZEN_LINT_BYPASSES");
+}
+
+fn declares_ui_state(line: &str) -> bool {
+    let t = line.trim_start();
+    let t = t
+        .strip_prefix("pub(crate) ")
+        .or_else(|| t.strip_prefix("pub(super) "))
+        .or_else(|| t.strip_prefix("pub "))
+        .unwrap_or(t);
+    let hidden_in_a_thread = t.starts_with("thread_local!");
+    let static_state = t.starts_with("static ") && contains_any(t, STATE_HOLDERS);
+    hidden_in_a_thread || static_state
+}
+
+#[test]
+fn the_ui_keeps_no_process_wide_state_but_the_frozen_list() {
+    let rule = Rule {
+        name: "no service locator in the UI",
+        statement: "production code in crates/ui/src declares no `static` holding a lock, a \
+                    once-cell, a lazy value or an atomic and no `thread_local!` outside \
+                    FROZEN_UI_STATE",
+        why: "a view that reaches its gate, audit or bus through a global gets a silent default \
+              when the shell forgot to install it, and two tests share one hidden bus. The shell \
+              owns `AgentWiring` and the `Bus` and hands each view what it uses; \
+              `testing::wired` gives a test its own",
+    };
+    let found = count_matches(|path| !path.starts_with(UI_HOME), declares_ui_state);
+    let frozen: Vec<(&str, usize)> = FROZEN_UI_STATE.iter().map(|&(f, n, _)| (f, n)).collect();
+    rule.ratchet(&found, &frozen, true, "FROZEN_UI_STATE");
 }
 
 #[test]

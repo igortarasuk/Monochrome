@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::{Mono, Session};
+use crate::redact::Redacted;
 use crate::store::{Store, monos, sessions};
 use time::macros::datetime;
 
@@ -45,8 +46,8 @@ fn failed_and_expired_runs_close_and_leave_the_open_count() {
     let fresh = ask(c, m, t);
     let gone = ask(c, m, t);
     assert_eq!(open_count(c, m).unwrap(), 3);
-    assert!(fail(c, gone, "the mono has no project", t).unwrap());
-    assert!(!fail(c, gone, "again", t).unwrap());
+    assert!(fail(c, gone, &Redacted::new("the mono has no project"), t).unwrap());
+    assert!(!fail(c, gone, &Redacted::new("again"), t).unwrap());
     assert_eq!(
         expire(c, t - time::Duration::minutes(10), t).unwrap(),
         vec![old]

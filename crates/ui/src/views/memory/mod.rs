@@ -18,6 +18,7 @@ use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::menu;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST_ID: &str = "memory-list";
 pub(crate) const SEARCH_ID: &str = "memory-search";
@@ -43,6 +44,7 @@ pub(crate) struct MemoryView {
     pool: Pool,
     db: Option<PathBuf>,
     offset: UtcOffset,
+    trust: Trust,
     pub(crate) model: MemoryModel,
     list: VirtualList,
     key: u64,
@@ -51,11 +53,12 @@ pub(crate) struct MemoryView {
 }
 
 impl MemoryView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
         Self {
             pool,
             db,
             offset,
+            trust,
             model: MemoryModel::default(),
             list: VirtualList::token(LIST_ID, Look::row2),
             key: 0,
@@ -116,7 +119,7 @@ impl MemoryView {
 
     fn effect(&self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
-        let db = self.db.clone();
+        let (db, trust) = (self.db.clone(), self.trust.clone());
         let done = |r: Option<Result<String, String>>| Msg::Model(M::Done(r.unwrap_or_else(died)));
         match e {
             Effect::Load {
@@ -139,7 +142,7 @@ impl MemoryView {
             Effect::Run { repo, id, op } => {
                 let who = self.who.clone();
                 self.pool.task(
-                    move || jobs::run(db.as_deref(), (repo, &who), &id, op),
+                    move || jobs::run(db.as_deref(), (repo, &who), &id, op, &trust),
                     done,
                 )
             }
@@ -148,7 +151,7 @@ impl MemoryView {
                 let again = id.clone();
                 let item = mono_sync::share::Item::Record(id);
                 self.pool.task(
-                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item),
+                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item, &trust),
                     move |r| Msg::Model(M::SyncPreviewed(again, r.unwrap_or_else(died))),
                 )
             }
@@ -160,6 +163,7 @@ impl MemoryView {
                             db.as_deref(),
                             (s.repo, &who),
                             (&s.item, &s.dest, &s.seen),
+                            &trust,
                         )
                     },
                     done,
@@ -194,7 +198,12 @@ impl Host for MemoryView {
     type Msg = Msg;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.offset,
+            env.wiring.trust(),
+        )
     }
 
     fn look(&mut self, look: Look) {

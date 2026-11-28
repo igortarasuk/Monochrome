@@ -177,6 +177,7 @@ fn app() -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: None,
         bus: Bus::new(),
+        agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
@@ -232,6 +233,7 @@ fn with_projects(names: &[&str]) -> (App, tokio::runtime::Runtime, Vec<RepoId>) 
                 None,
                 Pool::new(rt.handle().clone()),
                 Bus::new(),
+                crate::wiring::AgentWiring::default(),
             ),
         );
         let fake = mono_agents::harness::fake::FakeHarness::replay(Vec::new());
@@ -911,6 +913,7 @@ fn with_real_repo(dir: &std::path::Path) -> (App, tokio::runtime::Runtime, RepoI
         paths: vec![],
         db: Some(dir.join("m.db")),
         bus: Bus::new(),
+        agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
@@ -1283,6 +1286,7 @@ fn app_on(db: &std::path::Path) -> (App, tokio::runtime::Runtime) {
         paths: vec![],
         db: Some(db.to_owned()),
         bus: Bus::new(),
+        agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
@@ -3022,6 +3026,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
+            agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
@@ -3074,6 +3079,7 @@ mod forge {
             paths: vec![],
             db: Some(db.to_owned()),
             bus: Bus::new(),
+            agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
@@ -3158,6 +3164,7 @@ mod forge {
             paths: vec![],
             db: Some(dir.path().to_owned()),
             bus: Bus::new(),
+            agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
@@ -3202,6 +3209,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
+            agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
@@ -3440,6 +3448,7 @@ mod forge {
             paths: vec![],
             db: Some(db),
             bus: Bus::new(),
+            agents: crate::wiring::AgentWiring::default(),
             pool: Pool::new(rt.handle().clone()),
             offset: time::UtcOffset::UTC,
         });
@@ -5076,6 +5085,7 @@ fn booting_over_a_database_reads_the_saved_layout_off_the_ui_thread() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
+        agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });

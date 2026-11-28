@@ -10,9 +10,11 @@ use super::term;
 use super::transcript;
 use super::{Ctx, Msg, SessionView, Shared};
 use crate::views::repo::jobs;
+use crate::wiring::Ties;
 
 pub(super) fn end_task(
     ctx: &Ctx<'_>,
+    ties: Ties,
     recorder: mono_agents::harness::Recorder,
     model: Option<String>,
     outcome: &'static str,
@@ -23,7 +25,7 @@ pub(super) fn end_task(
         move || {
             before();
             let end = |s: &mono_core::store::Store| {
-                agent::end_row(s, &recorder, model.as_deref(), outcome)
+                agent::end_row(s, &recorder, model.as_deref(), outcome, &ties)
             };
             let open = repo.filter(|r| jobs::with_store(r, |_| ()).is_some());
             match (open, db) {
@@ -118,7 +120,7 @@ impl SessionView {
                 outcome,
             } => {
                 let stored = recorder.clone();
-                end_task(ctx, recorder, model, outcome, move || {
+                end_task(ctx, self.ties(ctx), recorder, model, outcome, move || {
                     if let Err(e) = stored.append_picks(&choice.picks()) {
                         tracing::warn!("session picks not stored: {:?}", e.kind());
                     }
@@ -142,7 +144,7 @@ impl SessionView {
                 self.archive_decision(id, &d, ctx)
             }
             Effect::Cache { id, session } => {
-                let Some(store) = crate::wiring::current().audit else {
+                let Some(store) = self.wiring.audit.clone() else {
                     return Task::none();
                 };
                 let pool = ctx.pool.clone();
@@ -160,7 +162,7 @@ impl SessionView {
                 request_ids,
                 lookup,
             } => {
-                let Some(store) = crate::wiring::current().audit else {
+                let Some(store) = self.wiring.audit.clone() else {
                     let why = transcript::gate::NO_ARCHIVE.to_owned();
                     return Task::done(Msg::Gated(id, request_ids, Err(why), lookup));
                 };

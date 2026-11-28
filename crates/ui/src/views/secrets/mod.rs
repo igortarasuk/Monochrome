@@ -17,6 +17,7 @@ use crate::pages::{Env, Host, Roster, Stage, Step, profile_dir};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST: &str = "secrets-list";
 const TRAIL: &str = "secrets-trail";
@@ -45,14 +46,13 @@ pub(crate) struct SecretsView {
 }
 
 impl SecretsView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
-        let wiring = crate::wiring::current();
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
         Self {
             pool,
             env: jobs::Env {
                 db,
-                gate: wiring.gate,
-                archive: wiring.audit,
+                gate: trust.gate,
+                archive: trust.audit,
             },
             offset,
             model: SecretsModel::default(),
@@ -219,7 +219,12 @@ impl Host for SecretsView {
     const COVERS: bool = true;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.offset,
+            env.wiring.trust(),
+        )
     }
 
     fn look(&mut self, look: Look) {

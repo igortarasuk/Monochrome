@@ -80,7 +80,7 @@ fn on() -> bool {
 pub fn installed(path_env: &std::ffi::OsStr) -> Vec<Tool> {
     Tool::ALL
         .into_iter()
-        .filter(|t| crate::forge::find_in(path_env, t.binary()).is_some())
+        .filter(|t| mono_core::process::find_on_path(path_env, t.binary()).is_some())
         .collect()
 }
 

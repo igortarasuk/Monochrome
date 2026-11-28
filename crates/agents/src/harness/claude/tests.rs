@@ -701,6 +701,106 @@ fn kill_ends_the_group_quietly() {
     assert!(!s.kill(), "nothing is signalled after the child is reaped");
 }
 
+const STREAMED: usize = 4000;
+const LARGE: usize = 1 << 20;
+
+fn send_off_thread(mut s: Session, text: String) -> Session {
+    let pid = s.pid().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let sent = s.send(&text);
+        tx.send((s, sent)).unwrap();
+    });
+    let Ok((s, sent)) = rx.recv_timeout(Duration::from_secs(5)) else {
+        crate::harness::pty::kill_group(pid);
+        panic!("the send blocked while the session's events were unread");
+    };
+    sent.unwrap();
+    s
+}
+
+#[test]
+fn a_large_send_while_the_agent_streams_returns_before_the_agent_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = fake_claude(
+        dir.path(),
+        &format!(
+            "i=0; while [ $i -lt {STREAMED} ]; do echo \"streamed line $i of the turn\"; \
+             i=$((i+1)); done\nhead -n 1 | wc -c > '{}.tmp'; mv '{0}.tmp' '{0}'",
+            got.display()
+        ),
+    );
+    let s = spawn(spec(dir.path(), &path, None)).unwrap();
+    let text = "x".repeat(LARGE);
+    let wire = user_message(&text, &[]).len() + 1;
+    let mut s = send_off_thread(s, text);
+    let events = drain(&mut s);
+    let streamed = events.iter().filter(|e| e.kind() == K::Text).count();
+    assert_eq!(streamed, STREAMED, "{:?}", events.last());
+    assert_eq!(wait_for(&got).trim(), wire.to_string());
+}
+
+fn first_event(s: &mut Session) -> SessionEvent {
+    let end = Instant::now() + WAIT;
+    loop {
+        match s.events().try_recv() {
+            Ok(e) => return e,
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => panic!("no first event: {e}"),
+        }
+    }
+}
+
+#[test]
+fn a_kill_ends_the_session_while_a_large_send_waits_for_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fake_claude(dir.path(), "echo up\nsleep 60");
+    let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
+    assert_eq!(
+        first_event(&mut s),
+        SessionEvent::Text { text: "up".into() }
+    );
+    let mut s = send_off_thread(s, "x".repeat(LARGE));
+    let began = Instant::now();
+    assert!(s.kill());
+    assert!(drain(&mut s).is_empty(), "a kill is quiet");
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn input_the_agent_never_gets_is_an_error_event_and_later_sends_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fake_claude(dir.path(), "exec 0<&-\necho up\nsleep 60");
+    let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
+    assert_eq!(
+        first_event(&mut s),
+        SessionEvent::Text { text: "up".into() }
+    );
+    s.send("hello").unwrap();
+    let told = first_event(&mut s);
+    assert_eq!(
+        told,
+        SessionEvent::Error {
+            message: format!("{UNDELIVERED}: BrokenPipe")
+        }
+    );
+    let end = Instant::now() + WAIT;
+    let refused = loop {
+        match s.send("again") {
+            Err(e) => break e,
+            Ok(()) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+            Ok(()) => panic!("sends kept being taken"),
+        }
+    };
+    assert_eq!(refused.kind(), std::io::ErrorKind::BrokenPipe);
+    assert!(s.kill());
+}
+
 #[test]
 fn dropping_the_session_kills_the_child() {
     let dir = tempfile::tempdir().unwrap();

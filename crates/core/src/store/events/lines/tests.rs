@@ -2,6 +2,7 @@ use time::macros::datetime;
 
 use super::*;
 use crate::domain::Session;
+use crate::redact::Redacted;
 
 const MEMORY_FIX: &str = include_str!("../../../../../../tests/fixtures/claude/memory-fix.jsonl");
 const AT: OffsetDateTime = datetime!(2026-11-14 10:00 UTC);
@@ -35,7 +36,15 @@ fn a_logged_session_is_back_filled_once_from_its_transcript() {
     sessions::insert(store.conn(), &row).unwrap();
     let home = Home::new("/home/acme");
     let first = MEMORY_FIX.lines().next().unwrap();
-    log_line(&store, &mut Causes::default(), &home, (id, 0), first, AT).unwrap();
+    log_line(
+        &store,
+        &mut Causes::default(),
+        &home,
+        (id, 0),
+        &Redacted::new(first),
+        AT,
+    )
+    .unwrap();
     let kept: Vec<&str> = MEMORY_FIX
         .lines()
         .filter(|l| !UNLOGGED.contains(&shape(l).kind.as_str()))

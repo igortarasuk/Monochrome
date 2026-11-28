@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use mono_core::domain::{SessionId, TaskId};
+use mono_core::domain::TaskId;
 use serde_json::{Map, Value};
 
+use super::caller::Caller;
 use super::{State, blocking, field, with_store};
 use crate::memory::tools::{self, Note, Search, ToolError};
 use crate::rpc::proto::RpcError;
@@ -21,9 +22,10 @@ fn paths(p: &Map<String, Value>) -> Result<Vec<String>, RpcError> {
 
 pub(super) async fn note_write(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let note = Note {
         kind: field(p, "kind")?,
         text: field(p, "text")?,
@@ -46,9 +48,10 @@ pub(super) async fn note_write(
 
 pub(super) async fn task_note(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
 ) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+    let session = who.session();
     let task: TaskId = field(p, "task")?;
     let text: String = field(p, "text")?;
     let now = time::OffsetDateTime::now_utc();
@@ -58,8 +61,12 @@ pub(super) async fn task_note(
     .await
 }
 
-pub(super) async fn search(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
+pub(super) async fn search(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let session = who.session();
     let q = Search {
         query: field(p, "query")?,
         paths: paths(p)?,

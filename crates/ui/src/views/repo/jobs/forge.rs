@@ -211,8 +211,8 @@ pub fn open_url(
     url: &str,
     path_var: Option<&OsStr>,
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
-    use crate::views::repo::editor::{OPENER, find_program, is_executable};
-    let binary = find_program(OPENER, path_var, &is_executable)
+    use crate::views::repo::editor::{OPENER, find_program};
+    let binary = find_program(OPENER, path_var, &mono_core::process::is_executable)
         .ok_or(format!("`{OPENER}` not found on PATH"))?;
     mono_core::process::spawn_detached(&binary, &[url.to_owned()])
         .map_err(|e| format!("{}: {e}", binary.display()))

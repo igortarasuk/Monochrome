@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mono_git::run::Git;
-use mono_git::{ops, read, sync, worktree};
+use mono_git::{ops, read, sync};
 
 const NETWORK: Duration = Duration::from_secs(60);
 
@@ -102,7 +102,7 @@ pub fn merged(git: &Git, cwd: &Path, branch: &str, remote: &str, default: &str) 
 }
 
 pub fn tree_clean(git: &Git, cwd: &Path) -> bool {
-    worktree::changes(git, cwd).is_ok_and(|n| n == 0)
+    read::is_clean(git, cwd)
 }
 
 pub fn told(branch: &str) -> String {

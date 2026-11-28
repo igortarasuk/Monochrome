@@ -29,6 +29,7 @@ use self::watch::watch_policy;
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::AgentWiring;
 
 pub(crate) const SEARCH_ID: &str = "settings-search";
 const REPO_LIST: &str = "settings-repos";
@@ -79,6 +80,7 @@ pub(crate) enum Msg {
 
 pub(crate) struct SettingsView {
     pool: Pool,
+    wiring: AgentWiring,
     settings: Option<SettingsRef>,
     db: Option<PathBuf>,
     pub(crate) model: SettingsModel,
@@ -101,12 +103,13 @@ fn search_path() -> Option<std::ffi::OsString> {
 }
 
 impl SettingsView {
-    pub(crate) fn new(pool: Pool) -> Self {
+    pub(crate) fn new(pool: Pool, wiring: AgentWiring) -> Self {
         let sync = sync::SyncView::new(pool.clone());
-        let embed = embed::EmbedView::new(pool.clone());
-        let tools = tools::ToolsView::new(pool.clone());
+        let embed = embed::EmbedView::new(pool.clone(), wiring.vectors.clone());
+        let tools = tools::ToolsView::new(pool.clone(), wiring.clone());
         Self {
             pool,
+            wiring,
             settings: None,
             db: None,
             model: SettingsModel::default(),
@@ -319,7 +322,7 @@ impl SettingsView {
         let seq = self.model.next_scan();
         let (pool, open) = (self.pool.clone(), self.settings.clone());
         let path = self.search_path.clone().unwrap_or_default();
-        let home = crate::wiring::current().home;
+        let home = self.wiring.home.clone();
         Task::future(async move {
             let r = pool
                 .run(move || jobs::scan_profiles(open.as_ref().map(|s| &*s.0), &path, &home))
@@ -366,6 +369,7 @@ impl SettingsView {
 
     fn run_env(&self, effect: env::Effect) -> Task<Msg> {
         let (pool, open) = (self.pool.clone(), self.settings.clone());
+        let gate = self.wiring.gate.clone();
         Task::future(async move {
             let stopped = || Err("the settings job stopped".to_owned());
             let msg = match effect {
@@ -390,7 +394,7 @@ impl SettingsView {
                     let result = match open {
                         None => Err(NOT_OPEN.into()),
                         Some(s) => pool
-                            .run(move || jobs::env_edit(&s.0, &s2, op))
+                            .run(move || jobs::env_edit(&s.0, &s2, op, gate.as_deref()))
                             .await
                             .unwrap_or_else(stopped),
                     };

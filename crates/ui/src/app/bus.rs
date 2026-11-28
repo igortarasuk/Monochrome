@@ -8,6 +8,9 @@ use tokio::sync::broadcast::error::RecvError;
 
 use super::{App, Message, keyed};
 use crate::views::repo::RepoView;
+use crate::views::session::Shared;
+use crate::wiring::AgentWiring;
+use mono_agents::approver::Note;
 
 #[derive(Clone)]
 pub(super) struct BusHandle(pub(super) Bus);
@@ -16,6 +19,20 @@ impl Hash for BusHandle {
     fn hash<H: Hasher>(&self, state: &mut H) {
         "mono-core-bus".hash(state);
     }
+}
+
+/// The inbox of approval notes, taken once by the subscription that starts first.
+#[derive(Clone)]
+pub(super) struct ApprovalFeed(pub(super) AgentWiring);
+
+impl Hash for ApprovalFeed {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        "agent-approvals".hash(state);
+    }
+}
+
+pub(super) fn approval_notes(feed: &ApprovalFeed) -> impl Stream<Item = Shared<Note>> + use<> {
+    crate::wiring::approval_notes(&feed.0)
 }
 
 pub(super) fn bus_events(handle: &BusHandle) -> impl Stream<Item = Message> + use<> {

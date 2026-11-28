@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 
-use crate::forge::find_in;
+use mono_core::process::{find_on_path, is_executable};
 
 const PIPE_GRACE: Duration = Duration::from_millis(200);
 
@@ -51,13 +51,7 @@ pub(crate) fn resolve(program: &str, path_env: &str) -> Result<PathBuf, String> 
     if program.contains('/') || program.is_empty() {
         return Err("the command must be a name or an absolute path".into());
     }
-    find_in(path_env.as_ref(), program).ok_or_else(|| "the command is not on PATH".into())
-}
-
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    find_on_path(path_env.as_ref(), program).ok_or_else(|| "the command is not on PATH".into())
 }
 
 pub(crate) fn run(spec: &Spec<'_>) -> std::io::Result<Raw> {

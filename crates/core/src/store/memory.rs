@@ -12,6 +12,7 @@ use crate::memory::{
     Audience, Clock, CoChange, Draft, Evidence, Kind, Link, Record, RecordId, Signals, Source,
     fts_query, fuse,
 };
+use crate::redact::Redacted;
 
 pub fn clock(conn: &Connection) -> Result<Clock> {
     let (actor, next): (String, i64) = conn.query_row(
@@ -86,7 +87,7 @@ fn insert_all(
             d.session.map(|s| uuid_text(s.0)),
             enum_text(&d.kind)?,
             enum_text(&d.source)?,
-            d.text,
+            Redacted::new(&d.text),
             at,
         ])?;
         let seq = conn.last_insert_rowid();
@@ -99,7 +100,7 @@ fn insert_all(
                 seq,
                 i64::try_from(i).unwrap_or(i64::MAX),
                 e.event,
-                e.excerpt,
+                Redacted::new(&e.excerpt),
                 cause.as_ref().map(|c| c.actor.clone()),
                 cause.as_ref().map(clock_int),
             ])?;
@@ -351,7 +352,7 @@ pub fn apply_pass(
     session: SessionId,
     at: OffsetDateTime,
     (drafts, gone): (&[Draft], &[RecordId]),
-    removed: &str,
+    removed: &Redacted,
 ) -> Result<Vec<RecordId>> {
     let at = ts_text(at)?;
     atomic(conn, || {
@@ -503,47 +504,6 @@ pub fn undo_pass(
     })
 }
 
-pub fn remask(conn: &Connection, rules: &crate::redact::Rules) -> Result<usize> {
-    use super::notes::{masked, rebuild_index};
-    let (changed, evidence) = atomic(conn, || -> Result<_> {
-        let mut read = conn.prepare("SELECT seq, text FROM memory")?;
-        let rows = read
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut write = conn.prepare("UPDATE memory SET text = ?2 WHERE seq = ?1")?;
-        let mut changed = 0;
-        for (seq, text) in rows {
-            let t = masked(rules, &text);
-            if t != text {
-                changed += write.execute(params![seq, t])?;
-            }
-        }
-        let mut read = conn.prepare("SELECT memory, ord, excerpt FROM memory_evidence")?;
-        let rows = read
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut write =
-            conn.prepare("UPDATE memory_evidence SET excerpt = ?3 WHERE memory = ?1 AND ord = ?2")?;
-        let mut evidence = 0;
-        for (memory, ord, excerpt) in rows {
-            let e = masked(rules, &excerpt);
-            if e != excerpt {
-                evidence += write.execute(params![memory, ord, e])?;
-            }
-        }
-        Ok((changed, evidence))
-    })?;
-    if changed > 0 {
-        rebuild_index(conn, "memory_fts")?;
-    }
-    Ok(changed + evidence)
-}
 pub fn bump_uses(conn: &Connection, ids: &[RecordId]) -> Result<()> {
     let mut stmt =
         conn.prepare("UPDATE memory SET uses = uses + 1 WHERE actor = ?1 AND clock = ?2")?;

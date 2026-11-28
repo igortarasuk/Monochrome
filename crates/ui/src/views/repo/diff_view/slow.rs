@@ -188,6 +188,7 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
         None,
         Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     v.model = m;
     crate::testing::load_fonts();

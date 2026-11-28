@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::sync::Arc;
 
 use mono_agents::audit::{AuditStore, Entry, Kind, Source};
@@ -23,7 +24,12 @@ fn page(store: Option<Arc<AuditStore>>) -> (AuditView, tokio::runtime::Runtime) 
         .enable_time()
         .build()
         .unwrap();
-    let v = AuditView::new(Pool::new(rt.handle().clone()), store, None, UtcOffset::UTC);
+    let v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::audited(store),
+        None,
+        UtcOffset::UTC,
+    );
     (v, rt)
 }
 
@@ -390,7 +396,12 @@ fn a_pause_in_typing_ends_with_the_settle_message_itself() {
         .enable_time()
         .build()
         .unwrap();
-    let mut v = AuditView::new(Pool::new(rt.handle().clone()), None, None, UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        None,
+        UtcOffset::UTC,
+    );
     let _guard = rt.enter();
     let (t, _) = v.apply(M::Text("curl".into()));
     let ticket = v.model.generation();
@@ -465,7 +476,7 @@ fn a_pool_that_is_gone_ends_every_effect_with_its_own_words() {
         .unwrap();
     let pool = Pool::new(rt.handle().clone());
     drop(rt);
-    let mut v = AuditView::new(pool, None, None, UtcOffset::UTC);
+    let mut v = AuditView::new(pool, Trust::default(), None, UtcOffset::UTC);
     let effects = [
         Effect::Query {
             generation: 1,
@@ -760,7 +771,7 @@ fn a_rule_made_from_a_stored_request_masks_the_next_one_through_the_proxy() {
             .unwrap();
         let v = AuditView::new(
             Pool::new(page_rt.handle().clone()),
-            Some(s.clone()),
+            Trust::audited(Some(s.clone())),
             Some(db.clone()),
             UtcOffset::UTC,
         );
@@ -956,7 +967,7 @@ fn the_rules_page_shows_the_list_and_its_form_sends_what_is_typed() {
     let db = dir.path().join("settings.db");
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1188,7 +1199,7 @@ fn the_test_hits_are_a_virtual_list_and_only_the_visible_rows_are_built() {
     let db = dir.path().join("settings.db");
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1231,7 +1242,7 @@ fn the_rules_page_re_masks_the_archive_off_the_ui_thread_and_says_what_changed()
     let s = store(dir.path());
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        Some(s),
+        Trust::audited(Some(s)),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1271,7 +1282,7 @@ fn rules_page() -> (AuditView, tokio::runtime::Runtime, tempfile::TempDir) {
     let db = dir.path().join("settings.db");
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1604,7 +1615,7 @@ fn the_rules_page_words_every_state_it_can_be_in() {
     let db = dir.path().join("settings.db");
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1714,7 +1725,7 @@ fn a_press_on_a_rules_switch_asks_to_toggle_that_rule() {
     let db = dir.path().join("settings.db");
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1752,7 +1763,7 @@ fn a_secret_rule_is_drawn_above_an_allow_placed_first_and_says_so() {
     jobs::save_rules(Some(&db), None, &base, &list).unwrap();
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db),
         UtcOffset::UTC,
     );
@@ -1794,7 +1805,7 @@ fn the_rules_page_marks_a_refused_stored_rule_and_removing_it_saves() {
     drop(store);
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        None,
+        Trust::default(),
         Some(db.clone()),
         UtcOffset::UTC,
     );

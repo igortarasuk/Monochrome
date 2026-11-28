@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 use super::resolve;
 use crate::pool::Pool;
 use crate::views::repo::jobs;
+use crate::wiring::Ties;
 
 #[derive(Clone)]
 pub(crate) struct AgentSpec {
@@ -43,6 +44,7 @@ pub(crate) struct AgentSpec {
     pub(crate) checkout: Checkout,
     pub(crate) from_default: bool,
     pub(crate) gate: Option<Arc<Gatekeeper>>,
+    pub(crate) ties: Ties,
     pub(crate) main_busy: Option<String>,
     pub(crate) live: Vec<SessionId>,
     pub(crate) resume: Option<Continue>,
@@ -232,8 +234,7 @@ fn skill_plugin(spec: &AgentSpec) -> Vec<PathBuf> {
 }
 
 fn profile_identity(spec: &AgentSpec) -> Option<String> {
-    let home = crate::wiring::current().home;
-    mono_agents::harness::profiles::identity(spec.profile.as_ref(), &home)
+    mono_agents::harness::profiles::identity(spec.profile.as_ref(), &spec.ties.wiring.home)
 }
 
 fn context_of(
@@ -548,7 +549,7 @@ fn last(
         Ok(at) => at,
         Err(why) => {
             if let Some(r) = &recorder {
-                let _ = end_row(store, r, None, &format!("start failed: {why}"));
+                let _ = end_row(store, r, None, &format!("start failed: {why}"), &spec.ties);
             }
             return Err(why);
         }
@@ -565,7 +566,13 @@ fn last(
         .and_then(|r| sessions::repo_of(store.conn(), r.id()).ok().flatten());
     let base = context_of(store, spec, (ws.as_ref(), repo), at.as_ref());
     let row = recorder.as_ref().map(Recorder::id);
-    let base = crate::views::monos::start::bind(store, spec.mono.as_ref(), row, base);
+    let base = crate::views::monos::start::bind(
+        store,
+        spec.ties.wiring.audit.as_deref(),
+        spec.mono.as_ref(),
+        row,
+        base,
+    );
     Ok(Begun {
         ws,
         task: line,
@@ -835,7 +842,7 @@ fn end_start(
     outcome: &str,
 ) {
     if let Some(r) = recorder {
-        jobs::with_store(&spec.repo, |s| end_row(s, r, None, outcome));
+        jobs::with_store(&spec.repo, |s| end_row(s, r, None, outcome, &spec.ties));
     }
     if let Some(w) = worktree
         && let Err(why) = retire(&spec.repo, spec.gate.as_deref(), w)
@@ -1067,15 +1074,14 @@ pub(crate) fn end_row(
     recorder: &Recorder,
     model: Option<&str>,
     outcome: &str,
+    ties: &Ties,
 ) -> Result<bool, String> {
     let _ = recorder.append(&outcome_line(outcome));
     crate::views::infra::harness::forget(recorder.path());
     let now = time::OffsetDateTime::now_utc();
     let ended = recorder.finish(store, model, now);
     sync_ended(store, recorder.id());
-    crate::wiring::announce(mono_core::events::Event::SessionEnded(recorder.id()));
-    crate::wiring::index_vectors();
-    crate::wiring::publish_team();
+    ties.ended(recorder.id());
     ended.map_err(mono_core::err::text)
 }
 

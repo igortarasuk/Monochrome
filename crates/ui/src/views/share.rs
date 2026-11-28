@@ -16,6 +16,7 @@ use crate::icons::ui::{self, Ui};
 use crate::kit;
 use crate::theme::{self, Look, color};
 use crate::views::board::jobs::{git_for, open};
+use crate::wiring::Trust;
 
 pub(crate) const TITLE: &str = "Share to…";
 pub(crate) const MY_DEVICES: &str = "My devices";
@@ -601,10 +602,11 @@ pub(crate) fn sync_dir(data: &Path, who: &Profiled) -> PathBuf {
 fn scope_parts(
     db: Option<&Path>,
     repo: RepoId,
+    trust: &Trust,
 ) -> Result<(Store, mono_git::run::Git, mono_core::redact::Rules), String> {
     let store = open(db)?;
     let git = git_for(db)?;
-    let rules = crate::views::memory::jobs::share_rules(db, repo)?;
+    let rules = crate::views::memory::jobs::share_rules(db, repo, trust.gate.as_deref())?;
     Ok((store, git, rules))
 }
 
@@ -612,8 +614,9 @@ pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     item: &Item,
+    trust: &Trust,
 ) -> Result<Arc<Loaded>, String> {
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -630,8 +633,9 @@ pub(crate) fn send(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     (item, dest, seen): (&Item, &Dest, &str),
+    trust: &Trust,
 ) -> Result<String, String> {
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -640,13 +644,13 @@ pub(crate) fn send(
     let data = db
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
-    let audit = crate::wiring::current().audit;
+    let audit = trust.audit.as_deref();
     let now = time::OffsetDateTime::now_utc();
     mono_sync::share::share(
         &scope,
         &sync_dir(data, who),
         (item, dest, seen),
-        audit.as_deref().map(|a| a as &dyn Trail),
+        audit.map(|a| a as &dyn Trail),
         now,
     )
     .map_err(|e| format!("share refused: {e}"))?;
@@ -657,20 +661,19 @@ pub(crate) fn send(
     Ok(format!("shared to {to}"))
 }
 
-pub(crate) fn publish_team(db: Option<&Path>) -> Result<usize, String> {
+pub(crate) fn publish_team(db: Option<&Path>, trust: &Trust) -> Result<usize, String> {
     let data = db
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let store = open(db)?;
     let git = git_for(db)?;
-    let audit = crate::wiring::current().audit;
     let team = mono_sync::share::Team {
         store: &store,
         git: &git,
         data,
-        audit: audit.as_deref().map(|a| a as &dyn Trail),
+        audit: trust.audit.as_deref().map(|a| a as &dyn Trail),
     };
-    let rules_for = |repo| crate::views::memory::jobs::share_rules(db, repo);
+    let rules_for = |repo| crate::views::memory::jobs::share_rules(db, repo, trust.gate.as_deref());
     mono_sync::share::publish_team(&team, rules_for, time::OffsetDateTime::now_utc())
         .map_err(|e| e.to_string())
 }
@@ -679,11 +682,12 @@ pub(crate) fn retract(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     shares: &[RecordId],
+    trust: &Trust,
 ) -> Result<usize, String> {
     if shares.is_empty() {
         return Ok(0);
     }
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -693,8 +697,7 @@ pub(crate) fn retract(
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let dir = sync_dir(data, who);
-    let audit = crate::wiring::current().audit;
-    let trail = audit.as_deref().map(|a| a as &dyn Trail);
+    let trail = trust.audit.as_deref().map(|a| a as &dyn Trail);
     let now = time::OffsetDateTime::now_utc();
     for s in shares {
         mono_sync::share::retract(&scope, &dir, s, trail, now)

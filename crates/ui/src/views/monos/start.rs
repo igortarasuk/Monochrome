@@ -51,16 +51,6 @@ pub(crate) fn launch(l: &Launch, start: Option<&MonoStart>) -> Launch {
 
 pub(crate) fn bind(
     store: &Store,
-    start: Option<&MonoStart>,
-    id: Option<SessionId>,
-    base: Option<String>,
-) -> Option<String> {
-    let audit = crate::wiring::current().audit;
-    bind_with(store, audit.as_deref(), start, id, base)
-}
-
-fn bind_with(
-    store: &Store,
     audit: Option<&AuditStore>,
     start: Option<&MonoStart>,
     id: Option<SessionId>,

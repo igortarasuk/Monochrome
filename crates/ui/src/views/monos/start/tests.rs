@@ -83,7 +83,7 @@ fn an_engineer_start_after_a_mono_start_runs_unbound_under_its_own_profile() {
     let (mut model, mut effort, mut profile) = (None, None, None);
     adopt(refused, &mut model, &mut effort, &mut profile);
     assert_eq!(profile, None, "own profile");
-    let text = bind_with(&store, None, refused, Some(row), Some("base".into()));
+    let text = bind(&store, None, refused, Some(row), Some("base".into()));
     assert_eq!(text.as_deref(), Some("base"), "no soul");
     assert_eq!(
         monos::lineage(store.conn(), row).unwrap(),
@@ -106,8 +106,8 @@ fn of_two_close_starts_only_the_monos_is_bound_audited_and_led_by_its_soul() {
     sessions::insert(store.conn(), &row).unwrap();
     s.parent = Some(plain);
     let base = Some("base".into());
-    let led = bind_with(&store, Some(&audit), Some(&s), Some(other), base.clone()).unwrap();
-    let unled = bind_with(&store, Some(&audit), None, Some(plain), base);
+    let led = bind(&store, Some(&audit), Some(&s), Some(other), base.clone()).unwrap();
+    let unled = bind(&store, Some(&audit), None, Some(plain), base);
     assert!(led.starts_with("## Mono: Laya\nChecks twice."), "{led}");
     assert!(led.contains("- notes.md") && led.ends_with("\n\nbase"));
     assert_eq!(unled.as_deref(), Some("base"));
@@ -122,12 +122,12 @@ fn of_two_close_starts_only_the_monos_is_bound_audited_and_led_by_its_soul() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].subject, "session start");
     assert_eq!(mine[0].session, other.0.to_string());
-    let alone = bind_with(&store, None, Some(&s), None, None).unwrap();
+    let alone = bind(&store, None, Some(&s), None, None).unwrap();
     assert!(
         alone.starts_with("## Mono: Laya"),
         "no row: the block alone"
     );
-    assert_eq!(bind(&store, None, None, None), None);
+    assert_eq!(bind(&store, None, None, None, None), None);
 }
 
 #[test]

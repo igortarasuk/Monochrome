@@ -4,6 +4,9 @@ pub const PROTOCOL: u32 = 4;
 
 pub const MAX_LINE: usize = 1024 * 1024;
 
+pub const SESSION: &str = "session";
+pub const TOKEN: &str = "token";
+
 pub mod code {
     pub const PARSE: i64 = -32700;
     pub const INVALID_REQUEST: i64 = -32600;
@@ -91,6 +94,19 @@ pub struct Method {
     pub ready: bool,
 }
 
+impl Method {
+    pub fn takes_session(&self) -> bool {
+        self.params.iter().any(|p| p.name == SESSION)
+    }
+
+    fn accepted(&self) -> impl Iterator<Item = &Param> {
+        let proof = self.takes_session().then_some(&PROOF);
+        self.params.iter().chain(proof)
+    }
+}
+
+const PROOF: Param = opt(TOKEN, Kind::Str);
+
 const fn req(name: &'static str, kind: Kind) -> Param {
     Param {
         name,
@@ -142,6 +158,7 @@ pub const METHODS: &[Method] = &[
             req("workstream", Kind::Id),
             req("stage", Kind::Str),
             opt("note", Kind::Str),
+            opt("session", Kind::Id),
         ],
     ),
     ready(
@@ -183,7 +200,10 @@ pub const METHODS: &[Method] = &[
     ),
     ready("infra.find", &[req("query", Kind::Str)]),
     ready("infra.get", &[req("id", Kind::Id)]),
-    ready("infra.upsert", &[req("node", Kind::Object)]),
+    ready(
+        "infra.upsert",
+        &[req("node", Kind::Object), opt("session", Kind::Id)],
+    ),
     later("infra.check", &[req("id", Kind::Id)]),
     ready("infra.tools", &[opt("session", Kind::Id)]),
     ready(
@@ -224,10 +244,7 @@ pub const METHODS: &[Method] = &[
             opt("session", Kind::Id),
         ],
     ),
-    ready(
-        "secret.list",
-        &[opt("session", Kind::Id), opt("token", Kind::Str)],
-    ),
+    ready("secret.list", &[opt("session", Kind::Id)]),
     ready(
         "secret.run",
         &[
@@ -236,7 +253,6 @@ pub const METHODS: &[Method] = &[
             req("argv", Kind::Strings),
             opt("as_file", Kind::Bool),
             opt("session", Kind::Id),
-            opt("token", Kind::Str),
         ],
     ),
     ready(
@@ -244,7 +260,6 @@ pub const METHODS: &[Method] = &[
         &[
             req("name", Kind::Str),
             opt("session", Kind::Id),
-            opt("token", Kind::Str),
             opt("into", Kind::Str),
         ],
     ),
@@ -388,14 +403,14 @@ fn fits(kind: Kind, value: &Value) -> bool {
 pub(crate) fn check_params(spec: &Method, params: &Map<String, Value>) -> Result<(), RpcError> {
     if let Some(key) = params
         .keys()
-        .find(|k| !spec.params.iter().any(|p| p.name == k.as_str()))
+        .find(|k| !spec.accepted().any(|p| p.name == k.as_str()))
     {
         return Err(RpcError::invalid_params(&format!(
             "unknown parameter `{}`",
             clip(key)
         )));
     }
-    for p in spec.params {
+    for p in spec.accepted() {
         match params.get(p.name) {
             None | Some(Value::Null) if p.required => {
                 return Err(RpcError::invalid_params(&format!(

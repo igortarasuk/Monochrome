@@ -307,7 +307,12 @@ pub fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
             let files = match section {
                 Section::Staged | Section::Unstaged => {
                     let staged = *section == Section::Staged;
-                    read::diff_path(&s.git, &s.root, path, staged).map_err(fail)?
+                    match read::diff_path(&s.git, &s.root, path, staged) {
+                        Err(ReadError::TooLarge(e)) => {
+                            return Ok(diff::too_large(key.clone(), None, &e));
+                        }
+                        read => read.map_err(fail)?,
+                    }
                 }
                 Section::Untracked => vec![read::untracked_file(&s.root, path).map_err(fail)?],
                 Section::Conflicted => {
@@ -360,7 +365,10 @@ pub(crate) fn commit_diff(
     cap: usize,
 ) -> Result<DiffDoc, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the diff", &e);
-    let mut shown = read::show_commit(git, root, oid).map_err(fail)?;
+    let mut shown = match read::show_commit(git, root, oid) {
+        Err(ReadError::TooLarge(e)) => return Ok(diff::too_large(key.clone(), None, &e)),
+        read => read.map_err(fail)?,
+    };
     if let DiffKey::CommitFile { path, .. } = key {
         shown.files.retain(|f| touches(f, path));
     }

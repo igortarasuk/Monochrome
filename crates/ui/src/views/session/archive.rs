@@ -37,7 +37,7 @@ impl SessionView {
         images: &[Attachment],
         ctx: &Ctx<'_>,
     ) -> Task<Msg> {
-        let Some(store) = crate::wiring::current().audit else {
+        let Some(store) = self.wiring.audit.clone() else {
             return Task::none();
         };
         let a = self.model.agent(id);
@@ -62,7 +62,7 @@ impl SessionView {
     }
 
     pub(super) fn archive_decision(&self, id: TabId, d: &Decision, ctx: &Ctx<'_>) -> Task<Msg> {
-        let Some(store) = crate::wiring::current().audit else {
+        let Some(store) = self.wiring.audit.clone() else {
             return Task::none();
         };
         let a = self.model.agent(id);

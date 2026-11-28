@@ -28,8 +28,9 @@ use tokio::task::JoinSet;
 
 use super::proto::{self, MAX_LINE, PROTOCOL, RpcError};
 use crate::audit::{AuditStore, Filters};
-use crate::broker::{self, Broker, Caller, Revealed, RunRequest};
+use crate::broker::{self, Broker, Revealed, RunRequest};
 use crate::policy::Gatekeeper;
+use caller::Caller;
 pub use linear_tools::{LinearAccess, LinearClient};
 use zeroize::Zeroizing;
 
@@ -467,25 +468,27 @@ fn route(name: &str) -> Option<Route> {
 async fn dispatch(
     state: &Arc<State>,
     name: &str,
-    params: Map<String, Value>,
+    mut params: Map<String, Value>,
     gone: Arc<AtomicBool>,
 ) -> Result<Answer, RpcError> {
     let spec = proto::method(name).ok_or_else(RpcError::method_not_found)?;
     proto::check_params(spec, &params)?;
+    let caller = caller::verify(spec, &mut params)?;
     let Some(route) = route(spec.name) else {
         return Err(RpcError::not_implemented(spec.name));
     };
-    if route == Route::SecretReveal {
-        return reveal(state, &params).await;
+    match route {
+        Route::SecretReveal => reveal(state, caller, &params).await,
+        Route::SecretRun => secret_run(state, caller, &params, gone)
+            .await
+            .map(Answer::Json),
+        _ => routed(state, route, caller, params).await.map(Answer::Json),
     }
-    if route == Route::SecretRun {
-        return secret_run(state, &params, gone).await.map(Answer::Json);
-    }
-    routed(state, route, params).await.map(Answer::Json)
 }
 
 async fn secret_run(
     state: &Arc<State>,
+    who: Caller,
     p: &Map<String, Value>,
     gone: Arc<AtomicBool>,
 ) -> Result<Value, RpcError> {
@@ -495,14 +498,18 @@ async fn secret_run(
         argv: field(p, "argv")?,
         as_file: field::<Option<bool>>(p, "as_file")?.unwrap_or(false),
     };
-    let (broker, caller) = secret_caller(state, p).await?;
+    let (broker, caller) = secret_caller(state, who).await?;
     blocking(move || broker.run(&req, &caller, &gone).map_err(broker_error)).await
 }
 
-async fn reveal(state: &Arc<State>, p: &Map<String, Value>) -> Result<Answer, RpcError> {
+async fn reveal(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Answer, RpcError> {
     let name: String = field(p, "name")?;
     let into: Option<String> = field(p, "into")?;
-    let (broker, caller) = secret_caller(state, p).await?;
+    let (broker, caller) = secret_caller(state, who).await?;
     let shown = tokio::task::spawn_blocking(move || {
         let value = broker
             .reveal_into(&name, &caller, into.as_deref())
@@ -517,10 +524,12 @@ async fn reveal(state: &Arc<State>, p: &Map<String, Value>) -> Result<Answer, Rp
 async fn routed(
     state: &Arc<State>,
     route: Route,
+    who: Caller,
     params: Map<String, Value>,
 ) -> Result<Value, RpcError> {
     let p = &params;
     let bus = state.bus.clone();
+    let session = who.session();
     match route {
         Route::Version => Ok(json!({"protocol": PROTOCOL, "app": env!("CARGO_PKG_VERSION")})),
         Route::TaskGet => {
@@ -539,7 +548,7 @@ async fn routed(
                 note: field(p, "note")?,
             };
             with_store(state, move |s| {
-                let w = set_stage(s, a)?;
+                let w = set_stage(s, who, a)?;
                 bus.publish(Event::TaskChanged(w.task));
                 Ok(w)
             })
@@ -578,14 +587,10 @@ async fn routed(
             let git = state.git.clone();
             with_store(state, move |s| branch_for_task(s, &git, a)).await
         }
-        Route::SkillList => {
-            let session: Option<SessionId> = field(p, "session")?;
-            with_store(state, move |s| listed_skills(s, session)).await
-        }
+        Route::SkillList => with_store(state, move |s| listed_skills(s, session)).await,
         Route::SkillGet => {
             let name: String = field(p, "name")?;
             let repo: Option<RepoId> = field(p, "repo")?;
-            let session: Option<SessionId> = field(p, "session")?;
             with_store(state, move |s| skill_named(s, repo, session, &name)).await
         }
         Route::SkillPropose => {
@@ -596,7 +601,6 @@ async fn routed(
                 repo: field(p, "repo")?,
                 audience: field(p, "audience")?,
             };
-            let session: Option<SessionId> = field(p, "session")?;
             with_store(state, move |s| propose_as(s, a, session)).await
         }
         Route::InfraFind => {
@@ -609,10 +613,10 @@ async fn routed(
         }
         Route::InfraUpsert => {
             let node: InfraNode = field(p, "node")?;
-            with_store(state, move |s| upsert(s, node)).await
+            with_store(state, move |s| upsert(s, who, node)).await
         }
         Route::SecretList => {
-            let (broker, caller) = secret_caller(state, p).await?;
+            let (broker, caller) = secret_caller(state, who).await?;
             blocking(move || {
                 let listed = broker.list(&caller).map_err(broker_error)?;
                 Ok(json!({ "secrets": listed }))
@@ -644,27 +648,27 @@ async fn routed(
             })
             .await
         }
-        Route::InfraTools => ops_tools::infra_tools(state, p).await,
-        Route::InfraCall => ops_tools::infra_call(state, p).await,
-        Route::SessionStart => ops_tools::session_start(state, p).await,
-        Route::SessionWait => ops_tools::session_wait(state, p).await,
-        Route::SessionResult => ops_tools::session_result(state, p).await,
-        Route::ReportAppend => ops_tools::report_append(state, p).await,
-        Route::TaskNote => memory_tools::task_note(state, p).await,
-        Route::NoteWrite => memory_tools::note_write(state, p).await,
-        Route::MemorySearch => memory_tools::search(state, p).await,
-        Route::LintReport => lint_tools::report(state, p).await,
+        Route::InfraTools => ops_tools::infra_tools(state, who).await,
+        Route::InfraCall => ops_tools::infra_call(state, who, p).await,
+        Route::SessionStart => ops_tools::session_start(state, who, p).await,
+        Route::SessionWait => ops_tools::session_wait(state, who, p).await,
+        Route::SessionResult => ops_tools::session_result(state, who, p).await,
+        Route::ReportAppend => ops_tools::report_append(state, who, p).await,
+        Route::TaskNote => memory_tools::task_note(state, who, p).await,
+        Route::NoteWrite => memory_tools::note_write(state, who, p).await,
+        Route::MemorySearch => memory_tools::search(state, who, p).await,
+        Route::LintReport => lint_tools::report(state, who, p).await,
         Route::LinearCatalog => linear_tools::catalog(state).await,
         Route::LinearSprint => linear_tools::sprint(state, p).await,
         Route::LinearIssue => linear_tools::issue(state, p).await,
-        Route::LinearCreate => linear_tools::create(state, p).await,
+        Route::LinearCreate => linear_tools::create(state, who, p).await,
         Route::LinearUpdate => linear_tools::update(state, p).await,
         Route::LinearStart => linear_tools::start(state, p).await,
         Route::LinearClose => linear_tools::close(state, p).await,
         Route::LinearComment => linear_tools::comment(state, p).await,
-        Route::LinearTag => linear_tools::tag(state, p).await,
-        Route::LinearPlan => linear_tools::plan(state, p).await,
-        Route::LinearHygiene => linear_tools::hygiene(state, p).await,
+        Route::LinearTag => linear_tools::tag(state, who, p).await,
+        Route::LinearPlan => linear_tools::plan(state, who, p).await,
+        Route::LinearHygiene => linear_tools::hygiene(state, who, p).await,
         Route::AppQuick => {
             let text: Option<String> = field(p, "text")?;
             bus.publish(Event::Quick(text.filter(|t| !t.trim().is_empty())));
@@ -675,22 +679,17 @@ async fn routed(
 
 async fn secret_caller(
     state: &Arc<State>,
-    p: &Map<String, Value>,
-) -> Result<(Arc<Broker>, Caller), RpcError> {
-    let session: Option<SessionId> = field(p, "session")?;
-    let token = field::<Option<String>>(p, "token")?.map(Zeroizing::new);
+    who: Caller,
+) -> Result<(Arc<Broker>, broker::Caller), RpcError> {
     let broker = state
         .broker
         .clone()
         .ok_or_else(|| RpcError::internal("the secret broker is not running"))?;
-    if let Some(id) = session {
-        proven(id, token.as_deref().map(String::as_str))?;
-    }
     let store = state.store.clone();
     let caller = tokio::task::spawn_blocking(move || {
         resolve_caller(
             &store.lock().unwrap_or_else(PoisonError::into_inner),
-            session,
+            who.session(),
         )
     })
     .await
@@ -698,19 +697,9 @@ async fn secret_caller(
     Ok((broker, caller))
 }
 
-fn proven(session: SessionId, token: Option<&str>) -> Result<(), RpcError> {
-    if token.is_some_and(|t| broker::proof::holds(&session.0.to_string(), t)) {
-        Ok(())
-    } else {
-        Err(RpcError::refused(
-            "the session is not proven: secret calls for a session come from that session",
-        ))
-    }
-}
-
-fn resolve_caller(s: &Store, session: Option<SessionId>) -> Result<Caller, RpcError> {
+fn resolve_caller(s: &Store, session: Option<SessionId>) -> Result<broker::Caller, RpcError> {
     let Some(id) = session else {
-        return Ok(Caller::default());
+        return Ok(broker::Caller::default());
     };
     if sessions::get(s.conn(), id)?.is_none() {
         return Err(RpcError::invalid_params("no such session"));
@@ -719,7 +708,7 @@ fn resolve_caller(s: &Store, session: Option<SessionId>) -> Result<Caller, RpcEr
         Some(r) => repos::get(s.conn(), r)?,
         None => None,
     };
-    Ok(Caller {
+    Ok(broker::Caller {
         session: Some(id),
         repo: repo.as_ref().map(|r| r.id),
         cwd: repo.map(|r| r.path),
@@ -753,6 +742,11 @@ fn panicked(_: tokio::task::JoinError) -> RpcError {
 }
 
 fn field<T: DeserializeOwned>(params: &Map<String, Value>, name: &str) -> Result<T, RpcError> {
+    if name == proto::SESSION || name == proto::TOKEN {
+        return Err(RpcError::internal(
+            "the session comes from the verified caller",
+        ));
+    }
     let value = params.get(name).cloned().unwrap_or(Value::Null);
     serde_json::from_value(value)
         .map_err(|_| RpcError::invalid_params(&format!("parameter `{name}` has the wrong shape")))
@@ -804,16 +798,20 @@ struct ProposeArgs {
     audience: Option<Audience>,
 }
 
-fn set_stage(s: &Store, a: StageArgs) -> Result<Workstream, RpcError> {
+fn set_stage(s: &Store, who: Caller, a: StageArgs) -> Result<Workstream, RpcError> {
     let Some(mut w) = workstreams::get(s.conn(), a.workstream)? else {
         return Err(RpcError::invalid_params("no such workstream"));
     };
+    let note = match a.note {
+        Some(text) => Some(Note {
+            text,
+            provenance: provenance(s, who)?,
+        }),
+        None => None,
+    };
     let evidence = Evidence {
         merge_request: w.merge_request.clone(),
-        note: a.note.map(|text| Note {
-            text,
-            provenance: caller(),
-        }),
+        note,
     };
     can_transition(w.stage, a.stage, &evidence).map_err(|e| RpcError::refused(&e.to_string()))?;
     w.stage = a.stage;
@@ -821,12 +819,23 @@ fn set_stage(s: &Store, a: StageArgs) -> Result<Workstream, RpcError> {
     Ok(w)
 }
 
-fn caller() -> Provenance {
-    Provenance {
-        author: Author::Engineer,
-        session: None,
+fn provenance(s: &Store, who: Caller) -> Result<Provenance, RpcError> {
+    let author = match who.session() {
+        None => Author::Engineer,
+        Some(id) => {
+            let row = sessions::get(s.conn(), id)?
+                .ok_or_else(|| RpcError::invalid_params("no such session"))?;
+            Author::Agent {
+                harness: row.harness,
+                model: row.model,
+            }
+        }
+    };
+    Ok(Provenance {
+        author,
+        session: who.session(),
         at: time::OffsetDateTime::now_utc(),
-    }
+    })
 }
 
 fn create_child(s: &Store, a: ChildArgs) -> Result<Task, RpcError> {
@@ -946,8 +955,8 @@ fn skill_named(
     Ok(found.filter(|k| !k.stale && !held.contains(&k.id)))
 }
 
-fn upsert(s: &Store, mut node: InfraNode) -> Result<InfraNode, RpcError> {
-    node.provenance = caller();
+fn upsert(s: &Store, who: Caller, mut node: InfraNode) -> Result<InfraNode, RpcError> {
+    node.provenance = provenance(s, who)?;
     if infra::get(s.conn(), node.id)?.is_some() {
         infra::update(s.conn(), &node)?;
     } else {
@@ -956,6 +965,7 @@ fn upsert(s: &Store, mut node: InfraNode) -> Result<InfraNode, RpcError> {
     Ok(node)
 }
 
+mod caller;
 mod linear_tools;
 mod lint_tools;
 mod memory_tools;

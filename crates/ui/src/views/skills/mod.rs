@@ -17,6 +17,7 @@ use crate::pages::{Env, Host, Roster, Step};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST_ID: &str = "skills-list";
 const LINES_ID: &str = "skills-lines";
@@ -42,6 +43,7 @@ pub(crate) struct SkillsView {
     pool: Pool,
     db: Option<PathBuf>,
     offset: UtcOffset,
+    trust: Trust,
     pub(crate) model: SkillsModel,
     list: VirtualList,
     lines: VirtualList,
@@ -50,11 +52,12 @@ pub(crate) struct SkillsView {
 }
 
 impl SkillsView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
         Self {
             pool,
             db,
             offset,
+            trust,
             model: SkillsModel::default(),
             list: VirtualList::token(LIST_ID, Look::row2),
             lines: VirtualList::rows(LINES_ID),
@@ -129,7 +132,7 @@ impl SkillsView {
     }
 
     fn effect(&self, e: Effect) -> Task<Msg> {
-        let db = self.db.clone();
+        let (db, trust) = (self.db.clone(), self.trust.clone());
         match e {
             Effect::Load { generation, repo } => {
                 let (offset, who) = (self.offset, self.who.clone());
@@ -147,7 +150,7 @@ impl SkillsView {
             Effect::Run { repo, id, op, seen } => {
                 let who = self.who.clone();
                 self.pool.task(
-                    move || jobs::run(db.as_deref(), (repo, &who), id, op, &seen),
+                    move || jobs::run(db.as_deref(), (repo, &who), id, op, &seen, &trust),
                     |r| Msg::Model(model::Msg::Done(r.unwrap_or_else(died))),
                 )
             }
@@ -155,7 +158,7 @@ impl SkillsView {
                 let who = self.who.clone();
                 let item = mono_sync::share::Item::Skill(id);
                 self.pool.task(
-                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item),
+                    move || crate::views::share::load(db.as_deref(), (repo, &who), &item, &trust),
                     move |r| Msg::Model(model::Msg::Previewed(id, r.unwrap_or_else(died))),
                 )
             }
@@ -167,6 +170,7 @@ impl SkillsView {
                             db.as_deref(),
                             (s.repo, &who),
                             (&s.item, &s.dest, &s.seen),
+                            &trust,
                         )
                     },
                     |r| Msg::Model(model::Msg::Done(r.unwrap_or_else(died))),
@@ -184,7 +188,12 @@ impl Host for SkillsView {
     type Msg = Msg;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.offset,
+            env.wiring.trust(),
+        )
     }
 
     fn look(&mut self, look: Look) {

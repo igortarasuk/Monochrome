@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::super::proto::RpcError;
+use super::caller::Caller;
 use super::{State, blocking, field};
 use crate::linear::classify::Claude;
 use crate::linear::client::Client;
@@ -67,7 +68,6 @@ fn claude_for(a: &LinearAccess, config_dir: Option<PathBuf>) -> Option<Claude> {
 
 fn fields(p: &Map<String, Value>) -> Result<Fields, RpcError> {
     let mut map = p.clone();
-    map.remove("session");
     map.remove("id");
     serde_json::from_value(Value::Object(map))
         .map_err(|_| RpcError::invalid_params("the issue fields have the wrong shape"))
@@ -109,10 +109,14 @@ pub(super) async fn issue(state: &Arc<State>, p: &Map<String, Value>) -> Result<
     .await
 }
 
-pub(super) async fn create(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
+pub(super) async fn create(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let session = who.session();
     let a = access(state)?;
     let f = fields(p)?;
-    let session: Option<SessionId> = field(p, "session")?;
     let store = state.store.clone();
     blocking(move || {
         let dir = profile_dir(&store, session)?;
@@ -184,10 +188,14 @@ pub(super) async fn comment(state: &Arc<State>, p: &Map<String, Value>) -> Resul
     .await
 }
 
-pub(super) async fn tag(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
+pub(super) async fn tag(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let session = who.session();
     let a = access(state)?;
     let id: String = field(p, "id")?;
-    let session: Option<SessionId> = field(p, "session")?;
     let store = state.store.clone();
     blocking(move || {
         let dir = profile_dir(&store, session)?;
@@ -237,9 +245,13 @@ fn count(p: &Map<String, Value>, name: &str) -> Result<Option<u32>, RpcError> {
     .transpose()
 }
 
-pub(super) async fn hygiene(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
+pub(super) async fn hygiene(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let session = who.session();
     let a = access(state)?;
-    let session: Option<SessionId> = field(p, "session")?;
     let ask = flow::HygieneAsk {
         assignee: field(p, "assignee")?,
         days: count(p, "days")?,
@@ -255,10 +267,14 @@ pub(super) async fn hygiene(state: &Arc<State>, p: &Map<String, Value>) -> Resul
     .await
 }
 
-pub(super) async fn plan(state: &Arc<State>, p: &Map<String, Value>) -> Result<Value, RpcError> {
+pub(super) async fn plan(
+    state: &Arc<State>,
+    who: Caller,
+    p: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let session = who.session();
     let a = access(state)?;
     let spec: Option<String> = field(p, "cycle")?;
-    let session: Option<SessionId> = field(p, "session")?;
     let items: Vec<Value> = field(p, "items")?;
     let rows: Vec<PlanRow> = serde_json::from_value(Value::Array(items)).map_err(|e| {
         RpcError::invalid_params(&format!(

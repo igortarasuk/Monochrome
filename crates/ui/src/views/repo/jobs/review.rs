@@ -7,6 +7,7 @@ use mono_agents::policy::Gatekeeper;
 use mono_agents::session_checkout::{self as checkout, Step};
 use mono_core::domain::{CommentPart, RepoId, ReviewComment, SessionId};
 use mono_core::events::Event;
+use mono_core::redact::Redacted;
 use mono_core::store::{review_comments, sessions};
 use mono_git::ops::{self, OpOutcome, OpRequest, Policy};
 use mono_git::parse::diff::FileDiff;
@@ -201,7 +202,9 @@ pub fn comment(
                 n.at = now;
                 review_comments::add(c, &n).map(|_| ())
             }
-            CommentAct::Edit(id, body) => review_comments::edit(c, id, &body, now).map(|_| ()),
+            CommentAct::Edit(id, body) => {
+                review_comments::edit(c, id, &Redacted::new(&body), now).map(|_| ())
+            }
             CommentAct::Delete(id) => review_comments::delete(c, id).map(|_| ()),
             CommentAct::Sent(ids) => review_comments::mark_sent(c, &ids, now).map(|_| ()),
         }

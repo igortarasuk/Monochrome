@@ -23,6 +23,7 @@ use crate::views::projects::{self, ProjectsView};
 use crate::views::repo::model::{self as repo_model};
 use crate::views::repo::{self, RepoView};
 use crate::views::settings::SettingsView;
+use crate::wiring::AgentWiring;
 use bus::BusHandle;
 use strip::StripState;
 
@@ -119,6 +120,7 @@ enum Overlay {
 
 struct App {
     bus: BusHandle,
+    agents: AgentWiring,
     pool: Pool,
     db: Option<PathBuf>,
     pages: Pages,
@@ -126,16 +128,12 @@ struct App {
     loose: Tabs,
     panes: Panes,
     splitter: Splitter,
-    width_seq: u64,
-    width_gate: layout::WriteGate,
+    width: layout::Saved,
     rail_splitter: Splitter,
-    rail_width_seq: u64,
-    rail_width_gate: layout::WriteGate,
+    rail_width: layout::Saved,
     show_ignored: bool,
-    ignored_seq: u64,
-    ignored_gate: layout::WriteGate,
-    window_profile_seq: u64,
-    window_profile_gate: layout::WriteGate,
+    ignored: layout::Saved,
+    window_profile_write: layout::Saved,
     diff_wrap: bool,
     wrap_top: Option<(RepoId, usize)>,
     overlay: Option<Overlay>,
@@ -303,7 +301,8 @@ impl App {
         let mut subs = vec![
             iced::event::listen_with(chords::chord_of),
             Subscription::run_with(self.bus.clone(), bus::bus_events),
-            Subscription::run(crate::wiring::approval_notes).map(Message::Approval),
+            Subscription::run_with(bus::ApprovalFeed(self.agents.clone()), bus::approval_notes)
+                .map(Message::Approval),
             refreshers::watches(self),
             iced::window::close_requests().map(|_| Message::CloseRequested),
             self.pages.listen().map(Message::Page),

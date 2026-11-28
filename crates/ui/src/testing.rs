@@ -28,6 +28,43 @@ pub(crate) fn counting_pool(
     (crate::pool::Pool::new(handle).counting(busy.clone()), busy)
 }
 
+/// A wiring with its own bus, as the shell hands them to a view.
+pub(crate) fn wired(
+    wiring: crate::wiring::AgentWiring,
+) -> (crate::wiring::AgentWiring, mono_core::events::Bus) {
+    (wiring, mono_core::events::Bus::new())
+}
+
+/// Ties to an empty wiring on a pool whose runtime runs no thread of its own: for specs that end
+/// sessions and have nothing to publish.
+pub(crate) fn idle_ties() -> crate::wiring::Ties {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let pool = crate::pool::Pool::new(rt.handle().clone());
+    std::mem::forget(rt);
+    crate::wiring::Ties {
+        wiring: crate::wiring::AgentWiring::default(),
+        bus: mono_core::events::Bus::new(),
+        pool,
+    }
+}
+
+/// Whether an event that `want` accepts is waiting on the receiver.
+pub(crate) fn heard(
+    rx: &mut tokio::sync::broadcast::Receiver<mono_core::events::Event>,
+    want: impl Fn(&mono_core::events::Event) -> bool,
+) -> bool {
+    use tokio::sync::broadcast::error::TryRecvError;
+    loop {
+        match rx.try_recv() {
+            Ok(e) if want(&e) => return true,
+            Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 pub(crate) fn load_fonts() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

@@ -48,6 +48,7 @@ fn view() -> (tempfile::TempDir, RepoView, tokio::runtime::Runtime) {
         Some(dir.path().join("monochrome.db")),
         Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     v.model = loaded();
     v.session = Some(s);

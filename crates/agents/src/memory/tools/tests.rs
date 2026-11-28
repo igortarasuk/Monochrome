@@ -2,6 +2,7 @@ use std::fs;
 use std::time::Duration;
 
 use mono_core::domain::{RepoId, RepoMeta, Session};
+use mono_core::redact::Redacted;
 use time::macros::datetime;
 
 use super::*;
@@ -437,7 +438,7 @@ fn a_note_names_the_last_event_of_its_session_as_its_cause() {
         parent: None,
         kind: "assistant".into(),
         at: T0,
-        body: "{\"type\":\"assistant\"}".into(),
+        body: Redacted::new("{\"type\":\"assistant\"}"),
         request_id: Some("req_0001".into()),
     };
     let cause = mono_core::store::events::append(f.store.conn(), &call)

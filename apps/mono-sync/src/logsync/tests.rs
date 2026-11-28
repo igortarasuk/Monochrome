@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use mono_core::domain::{Repo, RepoMeta, Session};
+use mono_core::redact::Redacted;
 use mono_core::store::events::NewEvent;
 use mono_core::store::{profiles, sessions};
 
@@ -168,7 +169,7 @@ fn session_with_log(a: &Dev) -> String {
             parent: None,
             kind,
             at: OffsetDateTime::now_utc(),
-            body: line.to_owned(),
+            body: Redacted::new(line),
             request_id: None,
         };
         events::append(c, &e).unwrap();
@@ -438,7 +439,7 @@ fn run_here(d: &Dev, session: &str, home: &Path) {
             parent: None,
             kind: "system/init".into(),
             at: OffsetDateTime::now_utc(),
-            body: init,
+            body: Redacted::new(&init),
             request_id: None,
         },
     )

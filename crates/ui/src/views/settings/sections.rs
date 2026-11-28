@@ -260,7 +260,7 @@ impl SettingsView {
         } else if setting == Setting::LinearTeam && self.model.teams().len() > 1 {
             self.team_control(l, target, &field)
         } else if matches!(setting, Setting::AgentModel | Setting::AgentEffort) {
-            let w = crate::wiring::current();
+            let w = &self.wiring;
             let help = w.cached_models().and_then(Result::ok);
             let offered = suggestions(setting, help.as_ref(), &w.reported_models());
             suggested_control(l, target, &field, offered)
