@@ -89,13 +89,13 @@ pub(crate) fn run_as(spec: &Spec<'_>, arg0: Option<&Path>) -> std::io::Result<Ra
                 }
                 break s.code().map_or(Exit::Signal, Exit::Code);
             }
-            Ok(None) if let Some(why) = ended(spec, start) => {
-                let _ = killpg(pgid, Signal::SIGKILL);
-                let _ = child.wait();
-                drain(&done_rx, readers, PIPE_GRACE);
-                break why;
-            }
             Ok(None) => {
+                if let Some(why) = ended(spec, start) {
+                    let _ = killpg(pgid, Signal::SIGKILL);
+                    let _ = child.wait();
+                    drain(&done_rx, readers, PIPE_GRACE);
+                    break why;
+                }
                 std::thread::sleep(nap);
                 nap = (nap * 2).min(Duration::from_millis(5));
             }
