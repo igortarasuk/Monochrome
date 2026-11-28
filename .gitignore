@@ -12,3 +12,6 @@
 
 # local tooling, not part of the repo
 /scripts/render-icon.swift
+
+# architecture notes stay local
+/architecture/
