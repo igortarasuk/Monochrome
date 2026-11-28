@@ -1077,3 +1077,25 @@ fn a_sent_request_reads_its_body_masks_omitted_and_parts_typed() {
         crate::audit::Sent::default()
     );
 }
+
+#[test]
+fn an_archive_from_a_newer_build_is_refused_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audit.db");
+    drop(AuditStore::open(&path, None).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 6)
+        .unwrap();
+    let said = AuditStore::open(&path, None).unwrap_err().to_string();
+    assert_eq!(
+        said,
+        "audit store: the audit database is at schema 6, newer than this build understands (5); \
+         update Monochrome before opening it"
+    );
+    let v: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 6);
+}

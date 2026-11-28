@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use mono_core::store::migration::{self, Ladder, Step};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -56,6 +57,22 @@ CREATE TABLE IF NOT EXISTS status (
   value TEXT NOT NULL
 );
 ";
+
+const LADDER: Ladder = Ladder {
+    name: "the sync queue",
+    base: 1,
+    steps: &[Step::Sql(SCHEMA)],
+};
+
+fn refused(e: migration::Error) -> rusqlite::Error {
+    match e {
+        migration::Error::Step { sql, .. } | migration::Error::Sql { sql, .. } => sql,
+        refusal => rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+            Some(refusal.to_string()),
+        ),
+    }
+}
 
 pub(crate) fn stamp(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_default()
@@ -155,10 +172,10 @@ impl Queue {
     pub fn open(dir: &Path) -> rusqlite::Result<Self> {
         let _ = private_dir(dir);
         let _ = private_db(&dir.join(FILE));
-        let conn = Connection::open(dir.join(FILE))?;
+        let mut conn = Connection::open(dir.join(FILE))?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
-        conn.execute_batch(SCHEMA)?;
+        LADDER.apply(&mut conn).map_err(refused)?;
         Ok(Self {
             conn,
             dir: dir.to_owned(),
@@ -434,3 +451,6 @@ impl Queue {
 pub(crate) fn now_text() -> String {
     stamp(OffsetDateTime::now_utc())
 }
+
+#[cfg(test)]
+mod tests;

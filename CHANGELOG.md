@@ -12,7 +12,8 @@ a minor release can contain breaking changes.
 
 - Agents prove their session to the app before the secret tools answer for it; a session id alone
   is no longer enough.
-- A database written by a newer Monochrome is refused instead of opened.
+- A database written by a newer Monochrome is refused instead of opened: the main and audit
+  databases, and in `mono-sync` the server database, tenant logs and queue.
 - `mono-sync`: an actor name stays with the person who enrolled it first, and a team admin's code
   cannot reuse it for someone else.
 - Replace all is refused when the search stopped at its match cap, and rewrites only files with
