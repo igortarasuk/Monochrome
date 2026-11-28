@@ -129,7 +129,7 @@ pub(crate) enum Msg {
     Split(Axis),
     Unsplit,
     Zoom,
-    AgentStarted(TabId, Result<Shared<Started>, agent::Failed>, Instant),
+    AgentStarted(TabId, u64, Result<Shared<Started>, agent::Failed>, Instant),
     EnvAnswer(TabId, u64, Answer),
     Abandoned,
     Agent(TabId, u64, u64, Instant, Out),
@@ -332,6 +332,9 @@ pub(crate) struct SessionView {
     shots: HashMap<TabId, Vec<clipboard::Pasted>>,
     unsent: HashMap<TabId, (String, Vec<clipboard::Pasted>)>,
     checking: std::collections::HashSet<TabId>,
+    /// What the composer held when a branch check began: the text and the
+    /// pictures that belong to the message being checked.
+    submitted: HashMap<TabId, (Option<String>, Vec<clipboard::Pasted>)>,
     checked: std::collections::HashSet<TabId>,
     leads: HashMap<TabId, String>,
     warned: std::collections::HashSet<TabId>,
@@ -374,6 +377,7 @@ impl SessionView {
             shots: HashMap::new(),
             unsent: HashMap::new(),
             checking: std::collections::HashSet::new(),
+            submitted: HashMap::new(),
             checked: std::collections::HashSet::new(),
             leads: HashMap::new(),
             warned: std::collections::HashSet::new(),
@@ -1135,8 +1139,21 @@ impl SessionView {
     }
 
     fn dispatch(&mut self, id: TabId, text: &str, ctx: &Ctx<'_>) -> Task<Msg> {
-        let images: Vec<Attachment> = self
-            .shots_of(id)
+        let shots = self.shots_of(id).to_vec();
+        self.dispatch_with(id, text, shots, true, ctx)
+    }
+
+    /// Sends `text` with `shots`. `clear` empties the composer; a send that
+    /// outlived an edit passes false and keeps what was typed since.
+    fn dispatch_with(
+        &mut self,
+        id: TabId,
+        text: &str,
+        shots: Vec<clipboard::Pasted>,
+        clear: bool,
+        ctx: &Ctx<'_>,
+    ) -> Task<Msg> {
+        let images: Vec<Attachment> = shots
             .iter()
             .map(|s| Attachment {
                 media_type: "image/png".to_owned(),
@@ -1157,9 +1174,19 @@ impl SessionView {
             return Task::none();
         };
         self.leads.remove(&id);
-        let shots = self.shots.remove(&id).unwrap_or_default();
+        let mut later = self.shots.remove(&id).unwrap_or_default();
+        for sent in &shots {
+            if let Some(at) = later.iter().position(|p| p == sent) {
+                later.remove(at);
+            }
+        }
+        if !later.is_empty() {
+            self.shots.insert(id, later);
+        }
         self.unsent.insert(id, (text.to_owned(), shots));
-        self.composers.insert(id, text_editor::Content::new());
+        if clear {
+            self.composers.insert(id, text_editor::Content::new());
+        }
         let note = self.archive_message(id, text, &images, ctx);
         let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
         Task::batch([note, jobs, self.jump_to_end(id)])
@@ -1214,6 +1241,8 @@ impl SessionView {
         let default = repo.policy.default_branch.clone();
         let remote = mono_git::base::choose_remote(None, repo.policy.remote.as_deref());
         self.checking.insert(id);
+        self.submitted
+            .insert(id, (self.composer_text(id), self.shots_of(id).to_vec()));
         let text = text.to_owned();
         Some(ctx.pool.task(
             move || {
@@ -1410,7 +1439,9 @@ impl SessionView {
                 self.model.zoom();
                 return self.restore();
             }
-            Msg::AgentStarted(id, r, at) => return self.agent_started(id, r, at, ctx),
+            Msg::AgentStarted(id, launch, r, at) => {
+                return self.agent_started(id, launch, r, at, ctx);
+            }
             Msg::EnvAnswer(id, seq, answer) => self.model.answer(id, seq, answer),
             Msg::Agent(id, run, seq, at, out) => {
                 if let Out::Event(e) = &out {
@@ -1556,7 +1587,10 @@ impl SessionView {
                     self.leads.insert(id, l);
                 }
                 self.checked.insert(id);
-                tasks.push(self.dispatch(id, &text, ctx));
+                let (typed, shots) = self.submitted.remove(&id).unzip();
+                let shots = shots.unwrap_or_default();
+                let clear = typed.is_none_or(|t| self.composer_text(id) == t);
+                tasks.push(self.dispatch_with(id, &text, shots, clear, ctx));
                 self.checked.remove(&id);
                 return Task::batch(tasks);
             }
@@ -1695,12 +1729,20 @@ impl SessionView {
     fn agent_started(
         &mut self,
         id: TabId,
+        launch: u64,
         r: Result<Shared<Started>, agent::Failed>,
         at: Instant,
         ctx: &Ctx<'_>,
     ) -> Task<Msg> {
+        // A start the user stopped and then began again is superseded: its
+        // session is torn down and its failure says nothing about the new one.
+        let stale = self.model.superseded(id, launch);
         let opened = match r.map(|s| s.take()) {
             Ok(Some(Started::Opened(o))) => *o,
+            Ok(Some(Started::Asked(p))) if stale => {
+                return self.effect(Effect::Abandon(p), ctx);
+            }
+            Err(_) if stale => return Task::none(),
             Ok(Some(Started::Asked(p))) => {
                 let fx = self.model.agent_asked(id, p);
                 return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
@@ -1754,7 +1796,12 @@ impl SessionView {
         };
         let (link, rx) = AgentLink::new();
         let kept = recorder.clone();
-        let Some(run) = self.model.agent_ready(id, link, header, recorder) else {
+        let ready = if stale {
+            None
+        } else {
+            self.model.agent_ready(id, link, header, recorder)
+        };
+        let Some(run) = ready else {
             let (repo, gate) = (ctx.repo.clone(), ctx.gate.clone());
             let gone = move || {
                 drop(session);
@@ -1817,13 +1864,13 @@ impl SessionView {
         })
     }
 
-    fn open_task(ctx: &Ctx<'_>, id: TabId, spec: AgentSpec) -> Task<Msg> {
+    fn open_task(ctx: &Ctx<'_>, id: TabId, launch: u64, spec: AgentSpec) -> Task<Msg> {
         ctx.pool.task(
             move || (agent::open(spec).map(Shared::new), Instant::now()),
             move |r| {
                 let (r, at) =
                     r.unwrap_or_else(|| (Err("the session job was lost".into()), Instant::now()));
-                Msg::AgentStarted(id, r, at)
+                Msg::AgentStarted(id, launch, r, at)
             },
         )
     }
@@ -1900,7 +1947,7 @@ impl SessionView {
             mono: None,
             images,
         };
-        Self::open_task(ctx, id, spec)
+        Self::open_task(ctx, id, self.model.launch_of(id), spec)
     }
 
     fn start_effect(&mut self, ctx: &Ctx<'_>, id: TabId, resolve: bool) -> Task<Msg> {
@@ -1969,7 +2016,7 @@ impl SessionView {
             images: Vec::new(),
             mono: self.mono_next.take(),
         };
-        Self::open_task(ctx, id, spec)
+        Self::open_task(ctx, id, self.model.launch_of(id), spec)
     }
 
     fn main_busy(&self, ctx: &Ctx<'_>) -> Option<String> {
@@ -2013,20 +2060,23 @@ impl SessionView {
                 }
                 task
             }
-            Effect::Resume { id, paused, answer } => ctx.pool.task(
-                move || {
-                    (
-                        agent::resume(paused, answer).map(Shared::new),
-                        Instant::now(),
-                    )
-                },
-                move |r| {
-                    let (r, at) = r.unwrap_or_else(|| {
-                        (Err("the session job was lost".into()), Instant::now())
-                    });
-                    Msg::AgentStarted(id, r, at)
-                },
-            ),
+            Effect::Resume { id, paused, answer } => {
+                let launch = self.model.launch_of(id);
+                ctx.pool.task(
+                    move || {
+                        (
+                            agent::resume(paused, answer).map(Shared::new),
+                            Instant::now(),
+                        )
+                    },
+                    move |r| {
+                        let (r, at) = r.unwrap_or_else(|| {
+                            (Err("the session job was lost".into()), Instant::now())
+                        });
+                        Msg::AgentStarted(id, launch, r, at)
+                    },
+                )
+            }
             Effect::Abandon(paused) => ctx.pool.task(
                 move || {
                     let why = "closed before it started".to_owned();

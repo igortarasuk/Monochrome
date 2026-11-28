@@ -297,7 +297,7 @@ fn resolve_with_agent_runs_the_fake_session_to_its_end() {
     };
     let mut v = page(None);
     let first = drain(v.resolve(&c));
-    assert!(matches!(&first[..], [Msg::AgentStarted(_, Ok(_), _)]));
+    assert!(matches!(&first[..], [Msg::AgentStarted(_, _, Ok(_), _)]));
     settle(&mut v, &c, first);
     let id = v.model.active.unwrap();
     let a = v.model.agent(id).unwrap();
@@ -605,7 +605,7 @@ fn an_agent_without_an_open_repository_fails_visibly() {
         RunState::Failed(w) if w.contains("not open")
     ));
     let _ = v.update(
-        Msg::AgentStarted(id, Err("late".into()), Instant::now()),
+        Msg::AgentStarted(id, 0, Err("late".into()), Instant::now()),
         &c,
     );
     assert!(matches!(
@@ -636,10 +636,10 @@ fn an_agent_start_for_a_closed_tab_ends_the_session() {
     let ended = drain(v.update(started[0].clone(), &c));
     assert!(matches!(&ended[..], [Msg::Finished(Ok(true))]), "{ended:?}");
     assert!(running_rows(&repo).is_empty(), "the row was ended");
-    let Msg::AgentStarted(_, Ok(shared), at) = &started[0] else {
+    let Msg::AgentStarted(_, _, Ok(shared), at) = &started[0] else {
         panic!()
     };
-    assert!(drain(v.update(Msg::AgentStarted(id, Ok(shared.clone()), *at), &c)).is_empty());
+    assert!(drain(v.update(Msg::AgentStarted(id, 0, Ok(shared.clone()), *at), &c)).is_empty());
 }
 
 #[test]
@@ -1626,7 +1626,7 @@ fn a_pool_that_is_gone_ends_the_session_jobs_in_their_own_words() {
     );
     let got = drain(v.effect(model::Effect::StartAgent { id, resolve: false }, &c));
     assert!(
-        matches!(&got[..], [Msg::AgentStarted(_, Err(e), _)] if e.contains("lost")),
+        matches!(&got[..], [Msg::AgentStarted(_, _, Err(e), _)] if e.contains("lost")),
         "{got:?}"
     );
     let got = drain(end_task(&c, rec, None, "ended", || ()));
@@ -4304,6 +4304,97 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
         Some("now on branch x")
     );
     assert!(v.checked.is_empty(), "nothing is left checked");
+}
+
+#[test]
+fn a_superseded_start_does_not_take_the_place_of_the_newer_one() {
+    let rt = runtime();
+    let pool = Pool(rt.handle().clone());
+    let (dir, repo) = opened_repo();
+    let c = Ctx {
+        pool: &pool,
+        root: &repo.root,
+        repo: Some(repo.clone()),
+        snapshot: Some(repo.handle.latest()),
+        store_dir: Some(dir.path().to_owned()),
+        db: Some(dir.path().join("mono.db")),
+        gate: None,
+        dirty_buffers: false,
+    };
+    let (mut v, h, id) = ended_session(&c);
+    // Settles everything except the start results, which are held back.
+    let held = |v: &mut SessionView, msgs: Vec<Msg>| -> Vec<Msg> {
+        let mut queue: std::collections::VecDeque<Msg> = msgs.into();
+        let mut starts = Vec::new();
+        while let Some(m) = queue.pop_front() {
+            for next in drain(v.update(m, &c)) {
+                if matches!(next, Msg::AgentStarted(..)) {
+                    starts.push(next);
+                } else {
+                    queue.push_back(next);
+                }
+            }
+        }
+        starts
+    };
+    let type_in = |t: &str| text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(t.into())));
+    let first = held(
+        &mut v,
+        vec![Msg::Composer(id, type_in("one")), Msg::Send(id)],
+    );
+    assert_eq!(first.len(), 1, "the resume started");
+    held(&mut v, vec![Msg::Stop(id)]);
+    let second = held(
+        &mut v,
+        vec![Msg::Composer(id, type_in("two")), Msg::Send(id)],
+    );
+    assert_eq!(second.len(), 1, "a second start was spawned");
+    held(&mut v, first);
+    let a = v.model.agent(id).unwrap();
+    assert_eq!(a.state, RunState::Starting, "the old start is not accepted");
+    held(&mut v, second);
+    let a = v.model.agent(id).unwrap();
+    assert_ne!(a.state, RunState::Starting, "the newer start took the tab");
+    let sent = h.sent.lock().unwrap().join("\n");
+    assert!(sent.contains("two"), "{sent}");
+}
+
+#[test]
+fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
+    let rt = runtime();
+    let pool = Pool(rt.handle().clone());
+    let (dir, repo) = opened_repo();
+    let c = Ctx {
+        pool: &pool,
+        root: &repo.root,
+        repo: Some(repo.clone()),
+        snapshot: Some(repo.handle.latest()),
+        store_dir: Some(dir.path().to_owned()),
+        db: Some(dir.path().join("mono.db")),
+        gate: None,
+        dirty_buffers: false,
+    };
+    let (mut v, h, id) = ended_session(&c);
+    let first = shot();
+    let rgba: Vec<u8> = (0..8 * 8).flat_map(|_| [20, 20, 220, 255]).collect();
+    let second = crate::clipboard::take(8, 8, &rgba).unwrap();
+    assert_ne!(first, second);
+    v.composers
+        .insert(id, text_editor::Content::with_text("hello"));
+    v.shots.insert(id, vec![first.clone()]);
+    v.checking.insert(id);
+    v.submitted.insert(id, (Some("hello".into()), vec![first]));
+    // typed and pasted while the check runs
+    v.composers
+        .insert(id, text_editor::Content::with_text("hello and more"));
+    v.shots.entry(id).or_default().push(second.clone());
+    let ok = Ok(mono_agents::session_branch::Outcome::Keep);
+    settle(&mut v, &c, vec![Msg::BranchChecked(id, "hello".into(), ok)]);
+    assert_eq!(v.composer_text(id).as_deref(), Some("hello and more"));
+    assert_eq!(v.shots_of(id), [second], "the later picture stays");
+    let sent = h.sent.lock().unwrap().join("\n");
+    assert!(sent.contains("\"text\":\"hello\""), "{sent}");
+    assert_eq!(sent.matches("image/png").count(), 2, "one picture: {sent}");
 }
 
 #[test]

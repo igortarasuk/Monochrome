@@ -61,7 +61,14 @@ fn is_executable(p: &Path) -> bool {
 }
 
 pub(crate) fn run(spec: &Spec<'_>) -> std::io::Result<Raw> {
+    run_as(spec, None)
+}
+
+pub(crate) fn run_as(spec: &Spec<'_>, arg0: Option<&Path>) -> std::io::Result<Raw> {
     let mut cmd = Command::new(spec.binary);
+    if let Some(name) = arg0 {
+        cmd.arg0(name);
+    }
     cmd.args(spec.args)
         .current_dir(spec.cwd)
         .env_clear()

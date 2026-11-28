@@ -111,6 +111,33 @@ impl std::fmt::Debug for Queue {
     }
 }
 
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
+pub(crate) fn private_db(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(path)?;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub fn alive(pid: i64) -> bool {
     let Ok(pid) = i32::try_from(pid) else {
         return false;
@@ -126,7 +153,8 @@ pub fn alive(pid: i64) -> bool {
 
 impl Queue {
     pub fn open(dir: &Path) -> rusqlite::Result<Self> {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = private_dir(dir);
+        let _ = private_db(&dir.join(FILE));
         let conn = Connection::open(dir.join(FILE))?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
@@ -270,7 +298,8 @@ impl Queue {
 
     pub(crate) fn pending(&self, limit: usize) -> rusqlite::Result<Vec<Queued>> {
         let mut stmt = self.conn.prepare(
-            "SELECT seq, tenant, session, actor, clock, kind, body FROM outbox ORDER BY seq LIMIT ?1",
+            "SELECT seq, tenant, session, actor, clock, kind, body FROM outbox \
+             ORDER BY actor, clock, seq LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
             Ok(Queued {

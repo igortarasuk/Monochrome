@@ -74,7 +74,17 @@ pub fn encode_dir(path: &Path) -> String {
         .collect()
 }
 
+pub fn conversation_id(text: &str) -> bool {
+    (1..=128).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 pub fn claude_transcript(config: &Path, conversation: &str) -> Option<PathBuf> {
+    if !conversation_id(conversation) {
+        return None;
+    }
     let file = format!("{conversation}.jsonl");
     let mut found: Vec<PathBuf> = std::fs::read_dir(config.join("projects"))
         .ok()?
@@ -93,7 +103,8 @@ fn conversation_of(store: &Store, session: SessionId) -> Result<Option<String>, 
         .find_map(|e| {
             let v: serde_json::Value = serde_json::from_str(&e.body).ok()?;
             v["session_id"].as_str().map(str::to_owned)
-        });
+        })
+        .filter(|c| conversation_id(c));
     Ok(found)
 }
 
@@ -475,6 +486,11 @@ pub async fn continue_here(
         .rev()
         .find_map(|c| c.conversation.clone())
         .ok_or_else(|| LogError::Refused("the session has no Claude conversation".into()))?;
+    if !conversation_id(&conversation) {
+        return Err(LogError::Refused(
+            "the session names a Claude conversation that is not an id".into(),
+        ));
+    }
     let local = repos::list(here.store.conn())?
         .into_iter()
         .find(|r| crate::share::project_of(here.git, &r.path) == first.project)

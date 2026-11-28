@@ -280,6 +280,20 @@ fn the_child_environment_is_the_injected_one_plus_the_variable() {
 }
 
 #[test]
+fn a_cardless_run_through_a_symlink_runs_without_a_card_under_its_own_name() {
+    let r = rig(Decision::Refused);
+    r.set("acme", VALUE, vec![], SecretApproval::Allow);
+    let links = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let link = links.path().join("acme-printenv");
+    std::os::unix::fs::symlink("/usr/bin/printenv", &link).unwrap();
+    let link = link.display().to_string();
+    let out = r.run(&[&link, "ACME_TOKEN"], &caller(None)).unwrap();
+    assert_eq!(r.asked(), 0, "a fixed system program runs without a card");
+    assert_eq!(out.exit_code, Some(0));
+    assert_eq!(out.stdout, "[redacted]\n");
+}
+
+#[test]
 fn a_stopped_command_is_killed_and_audited() {
     let r = rig(Decision::Approved);
     r.set("acme", VALUE, vec![], SecretApproval::Allow);
@@ -431,6 +445,40 @@ fn malformed_requests_and_unknown_names_write_nothing() {
 }
 
 #[test]
+fn an_app_internal_secret_is_unknown_to_run_and_reveal_and_audited() {
+    let r = rig(Decision::Approved);
+    let name = "linear.token";
+    assert!(mono_core::settings::is_secret_name(name));
+    r.set(name, VALUE, vec![], SecretApproval::Allow);
+    let who = caller(None);
+    let req = RunRequest {
+        name: name.into(),
+        env_var: "ACME_TOKEN".into(),
+        argv: vec!["printenv".into(), "ACME_TOKEN".into()],
+        as_file: false,
+    };
+    let ran = r.broker.run(&req, &who, &AtomicBool::new(false));
+    assert!(matches!(ran, Err(Error::Unknown)), "{ran:?}");
+    assert!(matches!(r.broker.reveal(name, &who), Err(Error::Unknown)));
+    assert_eq!(r.asked(), 0);
+    let reasons: Vec<Option<String>> = r.rows(name).into_iter().map(|a| a.reason).collect();
+    assert_eq!(
+        reasons,
+        [
+            Some("run: read by the app only".to_owned()),
+            Some("reveal: read by the app only".to_owned()),
+        ]
+    );
+    let store = Store::open(&r.db).unwrap();
+    let gets = secrets::vault_audit_list(store.conn())
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.actor == VaultActor::Broker && a.action == secrets::VaultAction::Get)
+        .count();
+    assert_eq!(gets, 0);
+}
+
+#[test]
 fn a_broker_without_a_vault_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let broker = Broker::new(
@@ -513,6 +561,7 @@ fn reasons_and_action_words_read_as_audited() {
     assert_eq!(exit_reason(Exit::Signal), Some("ended by a signal"));
     assert_eq!(exit_reason(Exit::Code(1)), None);
     assert_eq!(Denial::OutOfScope.reason(), "out of scope");
+    assert_eq!(Denial::AppOnly.reason(), "read by the app only");
     let e = Error::from(crate::vault::Error::Store("x".into()));
     assert_eq!(e.to_string(), "vault: vault store: x");
 }

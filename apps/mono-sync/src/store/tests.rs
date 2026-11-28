@@ -117,3 +117,89 @@ fn a_code_for_one_profile_is_refused_by_another_and_stays_unspent() {
     let dev = d.enroll("c1", ("actor-d", "work"), now).unwrap();
     assert_eq!(dev.user, "dana/work");
 }
+
+#[test]
+fn an_expired_lease_nobody_took_is_renewed_by_its_holder_and_a_taken_one_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Directory::open(&dir.path().join("s.db")).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let key = ("personal:alice/work", "s-1");
+    let ttl = Duration::seconds(1);
+    let first = d.acquire(key, "dev-a", now, ttl).unwrap().unwrap();
+    let later = now + Duration::seconds(30);
+    let renewed = d.renew(key, "dev-a", first.fencing, (later, ttl)).unwrap();
+    assert_eq!(
+        renewed.map(|l| (l.fencing, l.expires_at)),
+        Ok((first.fencing, later + ttl)),
+        "asleep past the ttl, nobody took it"
+    );
+    assert_eq!(
+        d.renew(key, "dev-b", first.fencing, (later, ttl)).unwrap(),
+        Err(LeaseError::Stale),
+        "another device's renew is no renew"
+    );
+    let taken = d
+        .acquire(key, "dev-b", later + Duration::seconds(5), ttl)
+        .unwrap()
+        .unwrap();
+    assert_eq!(taken.fencing, first.fencing + 1);
+    let much_later = later + Duration::seconds(60);
+    assert_eq!(
+        d.renew(key, "dev-a", first.fencing, (much_later, ttl))
+            .unwrap(),
+        Err(LeaseError::Stale),
+        "taken in the meantime"
+    );
+    d.release(key, "dev-b", taken.fencing, later + Duration::seconds(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        d.renew(key, "dev-b", taken.fencing, (much_later, ttl))
+            .unwrap(),
+        Err(LeaseError::Stale),
+        "a released lease stays released"
+    );
+}
+
+#[test]
+fn an_actor_stays_with_the_person_who_enrolled_it_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Directory::open(&dir.path().join("s.db")).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let later = now + Duration::hours(1);
+    d.create_team("team:acme", "Acme", "bob/work").unwrap();
+    d.invite("a1", "alice/work", None, later).unwrap();
+    d.enroll("a1", ("actor-a", "work"), now).unwrap();
+    d.invite("a2", "alice/work", None, later).unwrap();
+    d.enroll("a2", ("actor-a", "work"), now).unwrap();
+    d.invite("a3", "alice/home", None, later).unwrap();
+    let home = d.enroll("a3", ("actor-a", "home"), now).unwrap();
+    assert_eq!(home.actor, "actor-a", "one store, another profile");
+    d.invite("b1", "bob/work", None, later).unwrap();
+    assert!(matches!(
+        d.enroll("b1", ("actor-a", "work"), now),
+        Err(StoreError::Refused(OTHER_ACTOR))
+    ));
+    d.invite_by(
+        "m1",
+        ("alice/team", Some("team:acme")),
+        Some("bob/work"),
+        later,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            d.enroll("m1", ("actor-a", "team"), now),
+            Err(StoreError::Refused(OTHER_ACTOR))
+        ),
+        "a team admin's code cannot take over a person's actor"
+    );
+    for bad in ["", "a:1", "a/b", "a b"] {
+        assert!(matches!(
+            d.enroll("b1", (bad, "work"), now),
+            Err(StoreError::Refused(BAD_ACTOR))
+        ));
+    }
+    let bob = d.enroll("b1", ("actor-b", "work"), now).unwrap();
+    assert_eq!(bob.actor, "actor-b", "the refusals spent nothing");
+}

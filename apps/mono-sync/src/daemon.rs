@@ -14,6 +14,7 @@ pub const LOCK: &str = "client.lock";
 pub const LOG: &str = "client.log";
 const PUSH_BATCH: usize = 500;
 const PART_BYTES: usize = proto::BODY_MAX / 2;
+const LAST_TICK: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Saved {
@@ -55,7 +56,7 @@ pub fn save(
 fn write(dir: &Path, saved: &Saved) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
-    std::fs::create_dir_all(dir)?;
+    queue::private_dir(dir)?;
     let text = serde_json::to_vec_pretty(saved).map_err(std::io::Error::other)?;
     let tmp = dir.join(format!(".{IDENTITY}.tmp"));
     let _ = std::fs::remove_file(&tmp);
@@ -112,7 +113,7 @@ pub struct Held {
 }
 
 pub fn hold(dir: &Path) -> std::io::Result<Option<Held>> {
-    std::fs::create_dir_all(dir)?;
+    queue::private_dir(dir)?;
     let file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -244,7 +245,75 @@ async fn leases(c: &Client, q: &Queue, ttl: u64) -> Result<(), DaemonError> {
     Ok(())
 }
 
-type Group = (String, Option<String>);
+type Part = (Option<String>, Vec<i64>, Vec<Row>);
+
+fn runs(rows: Vec<queue::Queued>) -> Vec<Part> {
+    let mut out: Vec<Part> = Vec::new();
+    for item in rows {
+        match out.last_mut() {
+            Some((session, seqs, part)) if *session == item.session => {
+                seqs.push(item.seq);
+                part.push(item.row);
+            }
+            _ => out.push((item.session, vec![item.seq], vec![item.row])),
+        }
+    }
+    out
+}
+
+fn parts(seqs: Vec<i64>, rows: Vec<Row>) -> Vec<(Vec<i64>, Vec<Row>)> {
+    let mut out = Vec::new();
+    let mut rest = seqs.into_iter().zip(rows).peekable();
+    while rest.peek().is_some() {
+        let (mut size, mut part_seqs, mut part) = (0, Vec::new(), Vec::new());
+        while let Some((_, row)) = rest.peek() {
+            let bytes = serde_json::to_vec(row).map_or(0, |v| v.len());
+            if !part.is_empty() && size + bytes > PART_BYTES {
+                break;
+            }
+            let Some((seq, row)) = rest.next() else {
+                break;
+            };
+            size += bytes;
+            part_seqs.push(seq);
+            part.push(row);
+        }
+        out.push((part_seqs, part));
+    }
+    out
+}
+
+enum Gate {
+    Open(Option<Fence>),
+    Skip,
+    Wait,
+}
+
+fn gate(
+    q: &Queue,
+    lives: &BTreeMap<(String, String), Live>,
+    tenant: &str,
+    session: Option<&str>,
+) -> rusqlite::Result<Gate> {
+    let Some(s) = session else {
+        return Ok(Gate::Open(None));
+    };
+    if q.lost(tenant, s)? {
+        return Ok(Gate::Skip);
+    }
+    Ok(
+        match lives
+            .get(&(tenant.to_owned(), s.to_owned()))
+            .and_then(|l| l.fencing)
+        {
+            Some(fencing) => Gate::Open(Some(Fence {
+                session: s.to_owned(),
+                fencing,
+            })),
+            None => Gate::Wait,
+        },
+    )
+}
 
 async fn push(c: &Client, q: &Queue) -> Result<usize, DaemonError> {
     let lives: BTreeMap<(String, String), Live> = q
@@ -252,62 +321,40 @@ async fn push(c: &Client, q: &Queue) -> Result<usize, DaemonError> {
         .into_iter()
         .map(|l| ((l.tenant.clone(), l.session.clone()), l))
         .collect();
-    let mut groups: BTreeMap<Group, (Vec<i64>, Vec<Row>)> = BTreeMap::new();
+    let mut tenants: BTreeMap<String, Vec<queue::Queued>> = BTreeMap::new();
     for item in q.pending(PUSH_BATCH)? {
-        let g = groups.entry((item.tenant, item.session)).or_default();
-        g.0.push(item.seq);
-        g.1.push(item.row);
+        tenants.entry(item.tenant.clone()).or_default().push(item);
     }
     let mut pushed = 0;
-    for ((tenant, session), (seqs, rows)) in groups {
-        let fence = match &session {
-            None => None,
-            Some(s) => match lives
-                .get(&(tenant.clone(), s.clone()))
-                .and_then(|l| l.fencing)
-            {
-                Some(fencing) => Some(Fence {
-                    session: s.clone(),
-                    fencing,
-                }),
-                None => continue,
-            },
-        };
-        let mut rest = seqs.into_iter().zip(rows).peekable();
-        while rest.peek().is_some() {
-            let (mut size, mut part_seqs, mut part) = (0, Vec::new(), Vec::new());
-            while let Some((_, row)) = rest.peek() {
-                let bytes = serde_json::to_vec(row).map_or(0, |v| v.len());
-                if !part.is_empty() && size + bytes > PART_BYTES {
-                    break;
-                }
-                let Some((seq, row)) = rest.next() else {
-                    break;
-                };
-                size += bytes;
-                part_seqs.push(seq);
-                part.push(row);
-            }
-            match c.push_fenced(&tenant, part, fence.clone()).await {
-                Ok(_) => {
-                    q.done(&part_seqs)?;
-                    pushed += part_seqs.len();
-                    q.set_status("last_push_at", Some(&queue::now_text()))?;
-                }
-                Err(ClientError::Refused { status: 409, why }) => {
-                    let live = session
-                        .clone()
-                        .and_then(|s| lives.get(&(tenant.clone(), s)).cloned());
-                    if let Some(mut l) = live {
-                        q.lose(&l.tenant, &l.session)?;
-                        l.fencing = None;
-                        l.expires_at = None;
-                        l.problem = Some(why);
-                        q.set_lease(&l)?;
+    'tenant: for (tenant, rows) in tenants {
+        for (session, seqs, rows) in runs(rows) {
+            let fence = match gate(q, &lives, &tenant, session.as_deref())? {
+                Gate::Open(f) => f,
+                Gate::Skip => continue,
+                Gate::Wait => continue 'tenant,
+            };
+            for (part_seqs, part) in parts(seqs, rows) {
+                match c.push_fenced(&tenant, part, fence.clone()).await {
+                    Ok(_) => {
+                        q.done(&part_seqs)?;
+                        pushed += part_seqs.len();
+                        q.set_status("last_push_at", Some(&queue::now_text()))?;
                     }
-                    break;
+                    Err(ClientError::Refused { status: 409, why }) => {
+                        let live = session
+                            .clone()
+                            .and_then(|s| lives.get(&(tenant.clone(), s)).cloned());
+                        if let Some(mut l) = live {
+                            q.lose(&l.tenant, &l.session)?;
+                            l.fencing = None;
+                            l.expires_at = None;
+                            l.problem = Some(why);
+                            q.set_lease(&l)?;
+                        }
+                        continue 'tenant;
+                    }
+                    Err(e) => return Err(e.into()),
                 }
-                Err(e) => return Err(e.into()),
             }
         }
     }
@@ -517,8 +564,13 @@ pub async fn run(
     tokio::pin!(stop);
     loop {
         if tokio::time::Instant::now() >= next {
-            if let Err(e) = tick_unlocked(&client, &q, opts, &unlocked).await {
-                note(&q, &e);
+            tokio::select! {
+                () = &mut stop => break,
+                done = tick_unlocked(&client, &q, opts, &unlocked) => {
+                    if let Err(e) = done {
+                        note(&q, &e);
+                    }
+                }
             }
             next = tokio::time::Instant::now() + opts.tick;
         }
@@ -533,8 +585,10 @@ pub async fn run(
     }
     server.abort();
     crate::control::close(dir);
-    if let Err(e) = tick_unlocked(&client, &q, opts, &unlocked).await {
-        note(&q, &e);
+    match tokio::time::timeout(LAST_TICK, tick_unlocked(&client, &q, opts, &unlocked)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => note(&q, &e),
+        Err(_) => note(&q, &"the last sync before stopping ran out of time"),
     }
     unlocked.clear();
     q.set_status("stopped", Some(&queue::now_text()))?;
@@ -576,6 +630,9 @@ pub fn stop(dir: &Path) -> std::io::Result<bool> {
     let Some(pid) = st.pid.filter(|_| st.running) else {
         return Ok(false);
     };
+    if hold(dir)?.is_some() {
+        return Ok(false);
+    }
     nix::sys::signal::kill(
         nix::unistd::Pid::from_raw(pid),
         nix::sys::signal::Signal::SIGTERM,

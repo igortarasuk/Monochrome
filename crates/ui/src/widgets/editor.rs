@@ -427,7 +427,8 @@ pub(crate) fn key_action(
     }
     match key {
         keyboard::Key::Named(named) => match named {
-            Named::Enter => cmd(Command::Newline),
+            // A modified Enter is an app chord (Zoom, Open file).
+            Named::Enter if !m.command() && !m.alt() => cmd(Command::Newline),
             Named::Tab if m.shift() => cmd(Command::Outdent),
             Named::Tab => cmd(Command::Indent),
             Named::Backspace => cmd(Command::Backspace),
@@ -444,7 +445,7 @@ pub(crate) fn key_action(
             Named::End => mv(Motion::End),
             Named::PageUp => mv(Motion::PageUp(rows.max(1))),
             Named::PageDown => mv(Motion::PageDown(rows.max(1))),
-            Named::Space if !m.control() => cmd(Command::Type(" ".into())),
+            Named::Space if !m.control() && !m.command() => cmd(Command::Type(" ".into())),
             _ => None,
         },
         keyboard::Key::Character(_)
@@ -457,6 +458,12 @@ pub(crate) fn key_action(
         keyboard::Key::Character(_) if m.command() => {
             let c = key.to_latin(physical)?.to_ascii_lowercase();
             let mac = cfg!(target_os = "macos");
+            // Alt turns a chord into the app's: Ctrl+Alt+G is Branches and
+            // Ctrl+Alt+F is Fetch, not Go to line and Find. The one chord the
+            // editor keeps is Replace on macOS, which `editor_takes` lists.
+            if m.alt() && !(mac && c == 'f' && !m.shift()) {
+                return None;
+            }
             match (c, m.shift()) {
                 ('f', false) if mac && m.alt() => Some(K::Bar(BarKind::Replace)),
                 ('f', false) => Some(K::Bar(BarKind::Find)),

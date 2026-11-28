@@ -28,6 +28,7 @@ use crate::store::{Device, Directory, Lease, LeaseError, SqliteLogs, StoreError,
 pub const DIRECTORY: &str = "server.db";
 pub const TENANTS: &str = "tenants";
 const CA_NAME: &str = "Monochrome sync CA";
+const HANDSHAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -147,7 +148,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<Running> {
 }
 
 async fn serve(acceptor: TlsAcceptor, state: Arc<State>, tcp: tokio::net::TcpStream) {
-    let Ok(tls) = acceptor.accept(tcp).await else {
+    let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_WAIT, acceptor.accept(tcp)).await else {
         return;
     };
     let device = tls

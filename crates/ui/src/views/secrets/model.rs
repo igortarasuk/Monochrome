@@ -457,6 +457,8 @@ pub(crate) struct SecretsModel {
     new: Option<NewForm>,
     holding: Option<u64>,
     shown: Option<Revealed>,
+    /// Copied values whose delayed clear has not fired yet.
+    armed: Vec<Revealed>,
     ticket: u64,
     notice: Option<Notice>,
 }
@@ -472,6 +474,12 @@ impl Trail {
 }
 
 impl SecretsModel {
+    /// The copied values still waiting for their delayed clear; the caller
+    /// clears them now, as the delayed task will not outlive the app.
+    pub(crate) fn take_armed(&mut self) -> Vec<Revealed> {
+        std::mem::take(&mut self.armed)
+    }
+
     pub(crate) fn set_projects(&mut self, projects: Vec<Project>) {
         self.projects = projects;
     }
@@ -641,7 +649,10 @@ impl SecretsModel {
             } => self.on_revealed(ticket, &key, result),
             Msg::Copy => self.copy(),
             Msg::Copied { key, name, result } => self.on_copied(&key, &name, result),
-            Msg::ClearDue(v) => vec![Effect::ClearIfOurs(v)],
+            Msg::ClearDue(v) => {
+                self.armed.retain(|a| a.expose() != v.expose());
+                vec![Effect::ClearIfOurs(v)]
+            }
             Msg::Cleared(done) => {
                 match done {
                     Cleared::Wiped => self.say(Tone::Info, "Clipboard cleared"),
@@ -830,6 +841,7 @@ impl SecretsModel {
                     ),
                 );
                 fx.push(Effect::Write(v.clone()));
+                self.armed.push(v.clone());
                 fx.push(Effect::ClearLater(v));
             }
             Err(e) => self.say(Tone::Error, e),

@@ -15,6 +15,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::broker::CALL_BUDGET;
+use crate::broker::proof::Proof;
 use crate::rpc::client::{Client, ClientError};
 use crate::rpc::proto::{self, METHODS};
 
@@ -325,6 +326,7 @@ pub struct McpServer {
     socket: PathBuf,
     timeout: Duration,
     session: Option<String>,
+    proof: Option<Proof>,
 }
 
 fn tool_error(text: impl Into<String>) -> CallToolResult {
@@ -355,6 +357,7 @@ impl McpServer {
             socket,
             timeout,
             session: None,
+            proof: None,
         }
     }
 
@@ -362,6 +365,17 @@ impl McpServer {
     pub fn with_session(mut self, session: impl Into<String>) -> Self {
         self.session = Some(session.into());
         self
+    }
+
+    #[must_use]
+    pub fn with_proof(mut self, proof: Proof) -> Self {
+        self.proof = Some(proof);
+        self
+    }
+
+    fn secret_body(&self, body: Value) -> Value {
+        let body = with_session(body, self.session.as_deref());
+        with_proof(body, self.session.as_ref().and(self.proof.as_ref()))
     }
 
     async fn forward<P: Params>(&self, params: Parameters<Checked<P>>) -> CallToolResult {
@@ -610,10 +624,7 @@ impl McpServer {
         description = "List the secrets this session may use: each name, what it is for, how it is delivered (env: already in your environment as $VAR; broker or file: through secret_run) and the call that uses it. Never returns a value. Call it before asking the engineer for any password, token or key."
     )]
     async fn secret_list(&self) -> CallToolResult {
-        let body = with_session(
-            Value::Object(serde_json::Map::new()),
-            self.session.as_deref(),
-        );
+        let body = self.secret_body(Value::Object(serde_json::Map::new()));
         self.send("secret.list", body, self.timeout).await
     }
 
@@ -626,7 +637,7 @@ impl McpServer {
         p: Parameters<Checked<SecretRun>>,
         ctx: RequestContext<RoleServer>,
     ) -> CallToolResult {
-        let body = with_session(params_value(&p.0.0), self.session.as_deref());
+        let body = self.secret_body(params_value(&p.0.0));
         let client = match Client::connect(&self.socket, self.timeout).and_then(Client::unbounded) {
             Ok(c) => c,
             Err(e) => return into_result(Err(e)),
@@ -654,7 +665,7 @@ impl McpServer {
         description = "Return a named secret's value; the engineer must approve unless policy allows it. Use secret_run instead whenever a command can take the value."
     )]
     async fn secret_reveal(&self, p: Parameters<Checked<SecretReveal>>) -> CallToolResult {
-        let body = with_session(params_value(&p.0.0), self.session.as_deref());
+        let body = self.secret_body(params_value(&p.0.0));
         let socket = self.socket.clone();
         let timeout = self.timeout.max(CALL_BUDGET);
         let sent = tokio::task::spawn_blocking(move || {
@@ -829,6 +840,17 @@ pub(crate) fn with_session(body: Value, session: Option<&str>) -> Value {
     map.remove("session");
     if let Some(id) = session {
         map.insert("session".into(), Value::String(id.to_owned()));
+    }
+    Value::Object(map)
+}
+
+pub(crate) fn with_proof(body: Value, proof: Option<&Proof>) -> Value {
+    let Value::Object(mut map) = body else {
+        return body;
+    };
+    map.remove("token");
+    if let Some(p) = proof {
+        map.insert("token".into(), Value::String(p.expose().to_owned()));
     }
     Value::Object(map)
 }

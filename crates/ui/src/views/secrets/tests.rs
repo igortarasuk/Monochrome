@@ -363,6 +363,65 @@ fn a_clipboard_that_cannot_be_read_at_clear_time_is_said_and_kept_in_view() {
 }
 
 #[test]
+fn a_copied_secret_is_wiped_on_exit_before_its_timer_fires() {
+    let r = rig();
+    r.secret("acme-token");
+    let _guard = r.rt.handle().enter();
+    let mut v = r.page(false);
+    open(&mut v);
+    pick(&mut v, "acme-token");
+    let board = Board::default();
+    v.clearer = board.clearer();
+    // Run the copy but never deliver the delayed ClearDue.
+    let t = v.apply(M::Copy);
+    let mut queue = run(t, &board);
+    queue.retain(|m| !matches!(m, Msg::Model(M::ClearDue(_))));
+    while let Some(m) = queue.pop() {
+        let t = v.update(m);
+        queue.extend(
+            run(t, &board)
+                .into_iter()
+                .filter(|m| !matches!(m, Msg::Model(M::ClearDue(_)))),
+        );
+    }
+    assert_eq!(
+        board.get().as_deref(),
+        Some(VALUE),
+        "still on the clipboard"
+    );
+    v.clear_pending();
+    assert_eq!(board.get().as_deref(), Some(""), "wiped at exit");
+    board.set("something else");
+    v.clear_pending();
+    assert_eq!(
+        board.get().as_deref(),
+        Some("something else"),
+        "nothing pending"
+    );
+}
+
+#[test]
+fn an_exit_leaves_a_clipboard_that_moved_on_alone() {
+    let r = rig();
+    r.secret("acme-token");
+    let _guard = r.rt.handle().enter();
+    let mut v = r.page(false);
+    open(&mut v);
+    pick(&mut v, "acme-token");
+    let board = Board::default();
+    v.clearer = board.clearer();
+    let queue = run(v.apply(M::Copy), &board);
+    for m in queue {
+        if !matches!(m, Msg::Model(M::ClearDue(_))) {
+            run(v.update(m), &board);
+        }
+    }
+    board.set("my own text");
+    v.clear_pending();
+    assert_eq!(board.get().as_deref(), Some("my own text"));
+}
+
+#[test]
 fn the_clipboard_effects_write_wait_and_clear_if_ours() {
     let r = rig();
     let mut v = r.page(false);

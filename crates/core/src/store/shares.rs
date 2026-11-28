@@ -222,9 +222,23 @@ pub fn import_record(
     })
 }
 
+fn skill_owner(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT actor FROM share_in WHERE item_kind = 'skill' AND item_key = ?1 \
+             ORDER BY rowid LIMIT 1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn import_skill(conn: &Connection, inc: &Incoming, k: &Skill) -> Result<bool> {
     atomic(conn, || {
         if seen(conn, &inc.share)? {
+            return Ok(false);
+        }
+        if skill_owner(conn, &uuid_text(k.id.0))?.is_some_and(|o| o != inc.share.actor) {
             return Ok(false);
         }
         let n = conn.execute(
@@ -281,13 +295,16 @@ pub fn import_note(
     })
 }
 
-pub fn retract_in(conn: &Connection, share: &RecordId, at: OffsetDateTime) -> Result<bool> {
+pub fn retract_in(conn: &Connection, by: &Incoming, share: &RecordId) -> Result<bool> {
+    if by.share.actor != share.actor {
+        return Ok(false);
+    }
     atomic(conn, || {
         let found: Option<(String, String)> = conn
             .query_row(
-                "UPDATE share_in SET retracted_at = ?3 WHERE actor = ?1 AND clock = ?2 \
-                 AND retracted_at IS NULL RETURNING item_kind, item_key",
-                params![share.actor, int(share.clock), ts_text(at)?],
+                "UPDATE share_in SET retracted_at = ?4 WHERE actor = ?1 AND clock = ?2 \
+                 AND tenant = ?3 AND retracted_at IS NULL RETURNING item_kind, item_key",
+                params![share.actor, int(share.clock), by.tenant, ts_text(by.at)?],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;

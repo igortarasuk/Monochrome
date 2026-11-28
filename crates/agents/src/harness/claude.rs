@@ -285,6 +285,37 @@ fn deny_broken(lines: &pty::Lines, recorder: Option<&super::Recorder>, id: &str)
     }
 }
 
+fn overlong_ask_id(prefix: &str) -> Option<String> {
+    const KEY: &str = "\"request_id\":\"";
+    if !prefix.contains("\"can_use_tool\"") {
+        return None;
+    }
+    let rest = &prefix[prefix.find(KEY)? + KEY.len() - 1..];
+    let mut end = 1;
+    let bytes = rest.as_bytes();
+    while *bytes.get(end)? != b'"' {
+        end += if bytes[end] == b'\\' { 2 } else { 1 };
+    }
+    serde_json::from_str(rest.get(..=end)?).ok()
+}
+
+fn answer_overlong(lines: &pty::Lines, recorder: Option<&super::Recorder>, prefix: &str) {
+    if !prefix.contains("\"can_use_tool\"") {
+        return;
+    }
+    match overlong_ask_id(prefix) {
+        Some(id) => deny_broken(lines, recorder, &id),
+        None => {
+            if let Err(e) = lines.write_line(&interrupt_line(0)) {
+                tracing::warn!(
+                    "an unreadable permission ask not interrupted: {:?}",
+                    e.kind()
+                );
+            }
+        }
+    }
+}
+
 pub fn spawn(spec: SpawnSpec<'_>) -> Result<Session, SpawnError> {
     let binary = locate(spec.path_env).ok_or(SpawnError::NotFound(BINARY))?;
     check_profile(&spec)?;
@@ -445,6 +476,9 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
     }
     if let Some(s) = &sb.socket {
         env.push(("MONOCHROME_SOCKET".into(), s.clone().into_os_string()));
+        if let Some(proof) = crate::broker::proof::mint(&id) {
+            env.push((crate::broker::proof::ENV.into(), proof.expose().into()));
+        }
     }
     notes.env.extend(env);
     let mut argv: Vec<OsString> = vec![super::clean::SUBCOMMAND.into(), "--".into()];
@@ -632,6 +666,7 @@ fn launch(
                             deny_broken(&lines, recorder.as_ref(), &id);
                         }
                     }),
+                    overlong: Some(&|p: &str| answer_overlong(&lines, recorder.as_ref(), p)),
                 },
                 &mut emit,
             );

@@ -70,6 +70,15 @@ impl Refresher {
         }
     }
 
+    /// A start that failed leaves nothing running, so the next `want` of the
+    /// same key tries again. A failure of an older start says nothing about
+    /// the newer one.
+    pub(crate) fn failed(&mut self, seq: u64) {
+        if seq == self.seq {
+            self.key = None;
+        }
+    }
+
     pub(crate) fn stop(&mut self) {
         if let Some(h) = self.handle.take() {
             h.stop();
@@ -214,6 +223,19 @@ mod tests {
         assert_eq!(r.want(None), None);
         assert!(!r.running());
         assert!(ended(&rt, watch));
+    }
+
+    #[test]
+    fn a_failed_start_is_tried_again_by_the_next_want_of_the_same_key() {
+        let mut r = Refresher::default();
+        let k = key(60);
+        let (first, _) = r.want(Some(k.clone())).unwrap();
+        assert_eq!(r.want(Some(k.clone())), None, "still starting");
+        r.failed(first);
+        let (second, again) = r.want(Some(k.clone())).unwrap();
+        assert_eq!((second, again), (first + 1, k.clone()));
+        r.failed(first);
+        assert_eq!(r.want(Some(k)), None, "an older failure changes nothing");
     }
 
     #[test]

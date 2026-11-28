@@ -106,6 +106,7 @@ fn hash(code: &str) -> String {
 }
 
 fn open(path: &Path, schema: &str) -> Result<Connection> {
+    crate::queue::private_db(path)?;
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
@@ -178,6 +179,30 @@ fn spendable(c: &Connection, code: &str, now: OffsetDateTime) -> Result<Invite> 
         return Err(StoreError::Refused("the join code expired"));
     }
     Ok(invite)
+}
+
+pub const BAD_ACTOR: &str = "the actor is not a valid name";
+pub const OTHER_ACTOR: &str = "this actor belongs to another user";
+
+fn actor_name(actor: &str) -> bool {
+    (1..=128).contains(&actor.len())
+        && actor
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn person(user: &str) -> &str {
+    user.rsplit_once('/').map_or(user, |(p, _)| p.trim())
+}
+
+fn actor_free(c: &Connection, actor: &str, user: &str, foreign: bool) -> Result<bool> {
+    let mut stmt = c.prepare("SELECT DISTINCT user FROM device WHERE actor = ?1")?;
+    let holders = stmt
+        .query_map(params![actor], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(holders
+        .iter()
+        .all(|h| h == user || (!foreign && person(h) == person(user))))
 }
 
 fn has_devices(c: &Connection, user: &str) -> Result<bool> {
@@ -296,7 +321,13 @@ impl Directory {
         if profile_part(&user) != Some(profile) {
             return Err(StoreError::Refused(OTHER_PROFILE));
         }
+        if !actor_name(actor) {
+            return Err(StoreError::Refused(BAD_ACTOR));
+        }
         let foreign = by.as_deref().is_some_and(|b| b != user);
+        if !actor_free(&tx, actor, &user, foreign)? {
+            return Err(StoreError::Refused(OTHER_ACTOR));
+        }
         if foreign && has_devices(&tx, &user)? {
             return Err(StoreError::Refused(
                 "this code adds an existing user to a team: join with it from that user's device",
@@ -511,9 +542,9 @@ impl Directory {
         (now, ttl): (OffsetDateTime, time::Duration),
     ) -> Result<std::result::Result<Lease, LeaseError>> {
         let c = self.conn();
-        let mut lease = match checked(&c, key, device, fencing, now)? {
-            Ok(l) => l,
-            Err(e) => return Ok(Err(e)),
+        let mut lease = match lease_in(&c, key.0, key.1)? {
+            Some(l) if !l.released && l.device == device && l.fencing == fencing => l,
+            _ => return Ok(Err(LeaseError::Stale)),
         };
         lease.expires_at = now + ttl;
         c.execute(
@@ -566,7 +597,7 @@ impl std::fmt::Debug for SqliteLogs {
 
 impl SqliteLogs {
     pub fn new(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        crate::queue::private_dir(dir)?;
         Ok(Self {
             dir: dir.to_owned(),
             open: Mutex::new(BTreeMap::new()),

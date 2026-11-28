@@ -280,6 +280,18 @@ fn an_imported_skill_never_replaces_one_the_profile_already_has() {
         .unwrap()
         .unwrap();
     assert_eq!(kept.body, "from the database");
+    assert_eq!(done.notes, ["infra.md", "skills/rollback.md"]);
+    let filed =
+        notes::list_as(o.store.conn(), o.repo.id, &work, &notes::Filter::default()).unwrap();
+    let edited = filed
+        .iter()
+        .find(|n| n.title == "skills/rollback.md")
+        .unwrap();
+    assert_eq!(
+        edited.body, "Revert the merge commit.\n",
+        "the edit is kept as a note"
+    );
+    assert!(!o.shadow.join("skills/rollback.md").exists());
 }
 
 #[test]

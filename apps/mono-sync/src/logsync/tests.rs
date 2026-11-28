@@ -839,3 +839,57 @@ async fn a_device_that_lost_the_lease_keeps_its_new_log_parts_and_the_server_get
 fn a_actor(d: &Dev) -> String {
     shares::actor(d.store.conn()).unwrap()
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_that_is_not_an_id_names_no_file() {
+    assert!(conversation_id("0b6f3c1e-9a7d-4a51-8c3e-2f1d6b7a9e10"));
+    assert!(conversation_id(CONVERSATION));
+    for bad in [
+        "",
+        "../../.ssh/authorized_keys",
+        "/etc/passwd",
+        "a/b",
+        "..",
+        "x.y",
+    ] {
+        assert!(!conversation_id(bad), "{bad}");
+    }
+    assert_eq!(claude_transcript(Path::new("/"), "../etc/passwd"), None);
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let b = dev(&r, data.path()).await;
+    let keys = tempfile::tempdir().unwrap();
+    keygen(keys.path(), "id_ed25519", &ED, "");
+    let ring = ring_of(&b, keys.path());
+    let tenant = personal(USER);
+    let session = SessionId::new().0.to_string();
+    let c = Chunk {
+        session: session.clone(),
+        part: TRANSCRIPT.into(),
+        seq: 0,
+        project: "p".into(),
+        cwd: String::new(),
+        cwd_masked: String::new(),
+        conversation: Some("../../../escaped".into()),
+        lines: vec!["{}".into()],
+    };
+    let plain = serde_json::to_vec(&c).unwrap();
+    let sealed = ring.seal(&aad(&tenant, &session, TRANSCRIPT, 0), &plain);
+    let id = format!("{session}/{TRANSCRIPT}/0");
+    assert!(take_in(&b.store, &tenant, &id, &sealed, None).unwrap());
+    let g = git();
+    let here = Here {
+        store: &b.store,
+        git: &g,
+        client: &b.client,
+        tenant: &tenant,
+        config: &b.config,
+    };
+    let got = continue_here(&here, Some(&ring), &[], &session).await;
+    assert!(
+        matches!(&got, Err(LogError::Refused(w)) if w.contains("not an id")),
+        "{got:?}"
+    );
+    assert!(!b.root.path().join("escaped.jsonl").exists());
+    r.stop().await;
+}

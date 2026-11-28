@@ -144,14 +144,20 @@ pub(crate) fn path_text(p: &std::path::Path) -> Result<String> {
 }
 
 pub(crate) fn atomic<T>(conn: &rusqlite::Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    conn.execute_batch("SAVEPOINT mono_atomic")?;
-    match f() {
-        Ok(v) => {
-            conn.execute_batch("RELEASE mono_atomic")?;
-            Ok(v)
-        }
+    let (begin, commit, rollback) = if conn.is_autocommit() {
+        ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
+    } else {
+        (
+            "SAVEPOINT mono_atomic",
+            "RELEASE mono_atomic",
+            "ROLLBACK TO mono_atomic; RELEASE mono_atomic",
+        )
+    };
+    conn.execute_batch(begin)?;
+    match f().and_then(|v| conn.execute_batch(commit).map(|()| v).map_err(Into::into)) {
+        Ok(v) => Ok(v),
         Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO mono_atomic; RELEASE mono_atomic");
+            let _ = conn.execute_batch(rollback);
             Err(e)
         }
     }
@@ -175,6 +181,73 @@ mod tests {
             Err(Error::Corrupt { column, .. }) => assert_eq!(column, want),
             other => panic!("expected corrupt {want}: {other:?}"),
         }
+    }
+
+    fn two_connections() -> (
+        tempfile::TempDir,
+        rusqlite::Connection,
+        rusqlite::Connection,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.db");
+        let open = || {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.pragma_update(None, "journal_mode", "WAL").unwrap();
+            c
+        };
+        let (a, b) = (open(), open());
+        b.busy_timeout(std::time::Duration::ZERO).unwrap();
+        a.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        (dir, a, b)
+    }
+
+    #[test]
+    fn the_outermost_atomic_holds_the_write_lock_from_its_first_read() {
+        let (_dir, a, b) = two_connections();
+        let r = atomic(&a, || {
+            let n: i64 = a.query_row("SELECT count(*) FROM t", [], |r| r.get(0))?;
+            let other = b.execute("INSERT INTO t VALUES (1)", []);
+            assert!(other.is_err(), "another writer must not slip in");
+            a.execute("INSERT INTO t VALUES (?1)", [n])?;
+            Ok(n)
+        });
+        assert_eq!(r.unwrap(), 0);
+        b.execute("INSERT INTO t VALUES (2)", []).unwrap();
+    }
+
+    #[test]
+    fn atomic_nests_inside_itself_and_inside_a_transaction_and_rolls_back() {
+        let (_dir, a, _b) = two_connections();
+        let count = || -> i64 {
+            a.query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+                .unwrap()
+        };
+        let nested = atomic(&a, || {
+            a.execute("INSERT INTO t VALUES (1)", [])?;
+            let inner: Result<()> = atomic(&a, || {
+                a.execute("INSERT INTO t VALUES (2)", [])?;
+                Err(Error::Cycle)
+            });
+            assert!(inner.is_err());
+            Ok(())
+        });
+        nested.unwrap();
+        assert_eq!(count(), 1, "only the inner work rolled back");
+        a.execute_batch("BEGIN").unwrap();
+        let failed: Result<()> = atomic(&a, || {
+            a.execute("INSERT INTO t VALUES (3)", [])?;
+            Err(Error::Cycle)
+        });
+        assert!(failed.is_err());
+        a.execute_batch("COMMIT").unwrap();
+        assert_eq!(count(), 1);
+        let failed: Result<()> = atomic(&a, || {
+            a.execute("INSERT INTO t VALUES (4)", [])?;
+            Err(Error::Cycle)
+        });
+        assert!(failed.is_err());
+        assert!(a.is_autocommit());
+        assert_eq!(count(), 1);
     }
 
     #[test]

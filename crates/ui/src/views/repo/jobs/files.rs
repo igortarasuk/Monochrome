@@ -211,35 +211,49 @@ fn paste(root: &Path, paths: &[String], into: &str, mode: ClipMode) -> Result<Fs
         return Err(FsError::Missing(into.to_owned()));
     }
     let mut last = None;
-    for path in paths {
-        let src = abs(root, path)?;
-        let meta = src.symlink_metadata().map_err(|e| io(path, &e))?;
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if meta.is_dir() && within(into, path) {
-            return Err(FsError::IntoItself(path.clone()));
-        }
-        let mut to = join(into, name);
-        match mode {
-            ClipMode::Cut if to == *path => {}
-            ClipMode::Cut => {
-                if exists(&abs(root, &to)?) {
-                    return Err(FsError::Exists(to));
-                }
-                fs::rename(&src, abs(root, &to)?).map_err(|e| io(path, &e))?;
+    for (n, path) in paths.iter().enumerate() {
+        match paste_one(root, path, into, mode) {
+            Ok(to) => last = Some(to),
+            // Paths already moved stay moved; say how many so the editor can follow.
+            Err(e) if mode == ClipMode::Cut && n > 0 => {
+                return Err(FsError::Partway {
+                    moved: n,
+                    cause: Box::new(e),
+                });
             }
-            ClipMode::Copy => {
-                if exists(&abs(root, &to)?) {
-                    to = free_copy(root, into, path, meta.is_dir())?;
-                }
-                copy_tree(&src, &abs(root, &to)?).map_err(|e| io(&to, &e))?;
-            }
+            Err(e) => return Err(e),
         }
-        last = Some(to);
     }
     Ok(FsDone {
         made: last,
         open: false,
     })
+}
+
+fn paste_one(root: &Path, path: &str, into: &str, mode: ClipMode) -> Result<String, FsError> {
+    let src = abs(root, path)?;
+    let meta = src.symlink_metadata().map_err(|e| io(path, &e))?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if meta.is_dir() && within(into, path) {
+        return Err(FsError::IntoItself(path.to_owned()));
+    }
+    let mut to = join(into, name);
+    match mode {
+        ClipMode::Cut if to == *path => {}
+        ClipMode::Cut => {
+            if exists(&abs(root, &to)?) {
+                return Err(FsError::Exists(to));
+            }
+            fs::rename(&src, abs(root, &to)?).map_err(|e| io(path, &e))?;
+        }
+        ClipMode::Copy => {
+            if exists(&abs(root, &to)?) {
+                to = free_copy(root, into, path, meta.is_dir())?;
+            }
+            copy_tree(&src, &abs(root, &to)?).map_err(|e| io(&to, &e))?;
+        }
+    }
+    Ok(to)
 }
 
 fn to_trash(root: &Path, rel: &str, place: &TrashPlace) -> Result<FsDone, FsError> {
@@ -448,6 +462,30 @@ mod tests {
             fs::read_link(root.join("src/link copy")).unwrap(),
             Path::new("a.rs")
         );
+    }
+
+    #[test]
+    fn a_cut_that_fails_after_moving_some_paths_says_how_many_moved() {
+        let d = tree();
+        let root = d.path();
+        let cut = |paths: &[&str]| FsOp::Paste {
+            paths: paths.iter().map(|p| s(p)).collect(),
+            into: s("src"),
+            mode: ClipMode::Cut,
+        };
+        // top.txt moves into src, then src/a.rs exists there already.
+        fs::write(root.join("src/dup.txt"), "x").unwrap();
+        fs::write(root.join("dup.txt"), "y").unwrap();
+        let r = run(root, &git(), &cut(&["top.txt", "dup.txt"]), &nowhere());
+        assert_eq!(
+            r,
+            Err(FsError::Partway {
+                moved: 1,
+                cause: Box::new(FsError::Exists(s("src/dup.txt"))),
+            })
+        );
+        assert!(root.join("src/top.txt").exists() && !root.join("top.txt").exists());
+        assert_eq!(r.unwrap_err().to_string(), "src/dup.txt already exists");
     }
 
     #[test]

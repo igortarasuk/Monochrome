@@ -155,7 +155,15 @@ impl Store {
     }
 
     fn migrate(&mut self) -> anyhow::Result<()> {
-        if self.version()? >= BASE + MIGRATIONS.len() {
+        let known = BASE + MIGRATIONS.len();
+        let found = self.version()?;
+        if found > known {
+            anyhow::bail!(
+                "database is at schema {found}, newer than this build understands ({known}); \
+                 update Monochrome before opening it"
+            );
+        }
+        if found == known {
             return Ok(());
         }
         let steps = std::iter::once(&SCHEMA).chain(MIGRATIONS);
@@ -276,6 +284,27 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(usize::try_from(v).unwrap(), BASE + MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_database_from_a_newer_build_is_refused_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.db");
+        drop(Store::open(&path).unwrap());
+        let newer = BASE + MIGRATIONS.len() + 1;
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", i64::try_from(newer).unwrap())
+            .unwrap();
+        drop(conn);
+        let err = Store::open(&path).err().expect("must refuse");
+        let said = format!("{err:#}");
+        assert!(said.contains(&format!("schema {newer}")), "{said}");
+        assert!(said.contains("newer"), "{said}");
+        let conn = Connection::open(&path).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(usize::try_from(v).unwrap(), newer, "version left alone");
     }
 
     #[test]

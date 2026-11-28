@@ -8,6 +8,39 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Agents prove their session to the app before the secret tools answer for it; a session id alone
+  is no longer enough.
+- A database written by a newer Monochrome is refused instead of opened.
+- `mono-sync`: an actor name stays with the person who enrolled it first, and a team admin's code
+  cannot reuse it for someone else.
+- Replace all is refused when the search stopped at its match cap, and rewrites only files with
+  shown matches.
+- In the editor on macOS, Cmd+Alt+F opens Replace only; Fetch stays on the palette and toolbar.
+
+### Fixed
+
+- Toggle Comment on an empty `<!-- -->` or `{# #}` line no longer crashes.
+- Text typed while a branch check runs is kept, and the message goes out as it was submitted.
+- Stopping and re-sending while a session resumes no longer loses the second message.
+- Cut and paste in the explorer takes open tabs and unsaved edits to the new path.
+- Shortcuts with modifiers no longer both type into the editor and run an app action.
+- A merge request or pipeline refresher that failed to start is retried.
+- A copied secret is wiped from the clipboard on quit.
+- App-internal secrets cannot be run or revealed by agents, and a run without a card executes the
+  binary that was checked.
+- Secret files left by a crash are removed at the next start.
+- A permission request too large to read is denied instead of leaving the agent waiting.
+- Memory clean-up never replaces a record written by the engineer.
+- Retiring a shadow directory keeps a skill whose name is already taken as a note.
+- Re-masking continues past an unreadable transcript and no longer loses lines of open sessions.
+- A git command that times out is asked to stop first, so it can remove its lock files.
+- URLs with `@` in the query are no longer mangled by masking.
+- `mono-sync`: only the sharer can retract a share; a teammate cannot overwrite another member's
+  shared skill or record; log sync recovers after sleep; calls to a stalled server time out; rows
+  reach the server in order; store files are private to the user.
+
 ## [0.1.0] - 2026-11-27
 
 First public preview.

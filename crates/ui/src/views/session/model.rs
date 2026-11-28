@@ -372,6 +372,9 @@ pub(crate) struct AgentTab {
     pub(crate) pid: Option<u32>,
     pub(crate) commands: Vec<String>,
     run: u64,
+    /// Counts the times this tab began starting; a start result carries the
+    /// value it was launched under so a stale one is recognised on arrival.
+    launch: u64,
     pub(crate) choice: Choice,
     pub(crate) picked: bool,
     asked: Choice,
@@ -416,6 +419,7 @@ impl AgentTab {
             cols: transcript::DEFAULT_COLS,
             link: None,
             state: RunState::Starting,
+            launch: 0,
             seq: 0,
             approval: std::collections::VecDeque::new(),
             questions: std::collections::HashMap::new(),
@@ -1364,6 +1368,16 @@ impl SessionModel {
             .collect()
     }
 
+    /// The start count a new start result must carry to still be wanted.
+    pub(crate) fn launch_of(&self, id: TabId) -> u64 {
+        self.agent(id).map_or(0, |a| a.launch)
+    }
+
+    /// Whether the tab began starting again since `launch` was handed out.
+    pub(crate) fn superseded(&self, id: TabId, launch: u64) -> bool {
+        self.agent(id).is_some_and(|a| a.launch != launch)
+    }
+
     pub(crate) fn agent_ready(
         &mut self,
         id: TabId,
@@ -2158,7 +2172,10 @@ impl SessionModel {
                 link.send(wire.clone(), images.clone());
                 a.state = RunState::Running;
             }
-            _ => a.state = RunState::Starting,
+            _ => {
+                a.state = RunState::Starting;
+                a.launch += 1;
+            }
         }
         let marks: Vec<String> = images.iter().map(Attachment::mark).collect();
         let shown = if marks.is_empty() {

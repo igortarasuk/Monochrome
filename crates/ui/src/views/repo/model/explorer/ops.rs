@@ -48,6 +48,22 @@ pub enum FsOp {
 }
 
 impl FsOp {
+    /// Where each path of a cut-paste lands, in the order it is moved.
+    pub fn cut_targets(&self) -> Vec<(String, String)> {
+        let FsOp::Paste {
+            paths,
+            into,
+            mode: ClipMode::Cut,
+        } = self
+        else {
+            return Vec::new();
+        };
+        paths
+            .iter()
+            .map(|p| (p.clone(), join(into, p.rsplit('/').next().unwrap_or(p))))
+            .collect()
+    }
+
     pub fn dirs(&self) -> Vec<String> {
         let mut out = match self {
             FsOp::NewFile { dir, .. } | FsOp::NewFolder { dir, .. } => vec![dir.clone()],
@@ -82,6 +98,11 @@ pub enum FsError {
     NoIgnoreFile(String),
     Died,
     Io(String),
+    /// A cut-paste that moved its first `moved` paths, then stopped on `cause`.
+    Partway {
+        moved: usize,
+        cause: Box<FsError>,
+    },
 }
 
 impl fmt::Display for FsError {
@@ -97,6 +118,7 @@ impl fmt::Display for FsError {
             FsError::NoIgnoreFile(why) => write!(f, "no ignore file: {why}"),
             FsError::Died => f.write_str("the file job stopped"),
             FsError::Io(e) => f.write_str(e),
+            FsError::Partway { cause, .. } => cause.fmt(f),
         }
     }
 }

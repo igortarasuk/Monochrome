@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nix::unistd::{AccessFlags, access};
 
@@ -158,16 +158,18 @@ fn writable(path: &Path) -> bool {
     access(path, AccessFlags::W_OK).is_ok()
 }
 
-pub(crate) fn cardless_allowed(binary: &Path, caller: &Caller, home: Option<&Path>) -> bool {
-    let Ok(real) = std::fs::canonicalize(binary) else {
-        return false;
-    };
+pub(crate) fn cardless_path(
+    binary: &Path,
+    caller: &Caller,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(binary).ok()?;
     let names = [binary.file_name(), real.file_name()];
     if names
         .iter()
         .any(|n| n.and_then(|n| n.to_str()).is_none_or(is_runner))
     {
-        return false;
+        return None;
     }
     let roots = caller
         .cwd
@@ -178,10 +180,10 @@ pub(crate) fn cardless_allowed(binary: &Path, caller: &Caller, home: Option<&Pat
     for root in roots {
         let canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
         if binary.starts_with(root) || real.starts_with(&canon) {
-            return false;
+            return None;
         }
     }
-    !real.ancestors().any(writable)
+    (!real.ancestors().any(writable)).then_some(real)
 }
 
 pub(crate) fn check_env_var(name: &str, base: &[(String, String)]) -> Result<(), &'static str> {
@@ -268,9 +270,20 @@ mod tests {
             ),
         ];
         for (path, who, home, want, why) in table {
-            let got = cardless_allowed(path, who, home.map(Path::new));
+            let got = cardless_path(path, who, home.map(Path::new)).is_some();
             assert_eq!(got, want, "{why}: {}", path.display());
         }
+    }
+
+    #[test]
+    fn a_cardless_run_is_given_the_canonical_path_it_was_checked_at() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let link = dir.path().join("acme-true");
+        std::os::unix::fs::symlink("/usr/bin/true", &link).unwrap();
+        let real = std::fs::canonicalize("/usr/bin/true").unwrap();
+        let got = cardless_path(&link, &caller(None), None);
+        assert_eq!(got.as_deref(), Some(real.as_path()));
+        assert_ne!(got.as_deref(), Some(link.as_path()));
     }
 
     #[test]
