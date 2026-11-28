@@ -78,7 +78,6 @@ pub fn fatal_text(error: &anyhow::Error) -> String {
 
 /// The end of a failed `main`: the masked error on stderr and the failure exit code. The
 /// runtime's own report of a returned `Err` is not masked.
-#[must_use]
 pub fn fatal(error: &anyhow::Error) -> std::process::ExitCode {
     Stderr.put(fatal_text(error).as_bytes());
     std::process::ExitCode::FAILURE

@@ -78,6 +78,7 @@ pub fn retire(store: &Store, r: &Retire<'_>, now: OffsetDateTime) -> Result<Reti
     if dir.is_dir() {
         let mut files = Vec::new();
         walk(&dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+        files.sort();
         for path in files {
             take(store, r, (&dir, &path), &mut out, now)?;
         }
