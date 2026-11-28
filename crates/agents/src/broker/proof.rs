@@ -1,5 +1,4 @@
 use std::fmt;
-use std::path::Path;
 use std::sync::OnceLock;
 
 use base64::Engine as _;
@@ -7,13 +6,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::aead::{KeyInit, OsRng};
 use hmac::{Hmac, Mac};
-use serde_json::json;
 use sha2::Sha256;
 use zeroize::Zeroizing;
-
-use super::CALL_BUDGET;
-use crate::ops::wrap::{Wrap, value_of};
-use crate::rpc::client::Client;
 
 pub const ENV: &str = "MONOCHROME_SESSION_TOKEN";
 
@@ -58,28 +52,6 @@ impl fmt::Debug for Proof {
 pub fn mint(session: &str) -> Option<Proof> {
     let tag = Zeroizing::new(mac_of(session)?.finalize().into_bytes().to_vec());
     Some(Proof::new(B64.encode(&*tag)))
-}
-
-pub fn tool_reveal(
-    socket: &Path,
-    w: &Wrap,
-    proof: Option<&Proof>,
-) -> Result<Vec<(String, Zeroizing<String>)>, String> {
-    let mut out = Vec::new();
-    for (var, name) in &w.pairs {
-        let into =
-            format!("{var} in an MCP tool's environment, readable by this session's commands");
-        let mut params = json!({"name": name, "session": w.session, "into": into});
-        if let Some(p) = proof {
-            params["token"] = json!(p.expose());
-        }
-        let line = Client::connect(socket, CALL_BUDGET)
-            .and_then(|mut c| c.call_secret("secret.reveal", &params))
-            .map_err(|e| format!("{name}: {e}"))?;
-        let value = value_of(&line).ok_or_else(|| format!("{name}: no value in the reply"))?;
-        out.push((var.clone(), value));
-    }
-    Ok(out)
 }
 
 pub(crate) fn holds(session: &str, token: &str) -> bool {

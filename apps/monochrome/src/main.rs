@@ -243,7 +243,7 @@ fn run_tool_exec(
         anyhow::bail!("{why}");
     }
     let socket = socket.map_err(anyhow::Error::msg)?;
-    let pairs = broker::proof::tool_reveal(&socket, w, proof).map_err(anyhow::Error::msg)?;
+    let pairs = wrap::reveal(&socket, w, proof).map_err(anyhow::Error::msg)?;
     let (program, args) = w.argv.split_first().context("no program")?;
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
@@ -669,8 +669,7 @@ fn main() -> anyhow::Result<()> {
         }
         Command::ToolHeaders(w) => {
             let socket = session_socket(injected, runtime_dir).map_err(anyhow::Error::msg)?;
-            let pairs = broker::proof::tool_reveal(&socket, &w, proof.as_ref())
-                .map_err(anyhow::Error::msg)?;
+            let pairs = wrap::reveal(&socket, &w, proof.as_ref()).map_err(anyhow::Error::msg)?;
             std::io::stdout().write_all(wrap::headers_json(&pairs).as_bytes())?;
             Ok(())
         }

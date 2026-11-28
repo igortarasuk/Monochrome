@@ -5,6 +5,7 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use crate::broker::CALL_BUDGET;
+use crate::broker::proof::Proof;
 use crate::rpc::client::Client;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,12 +71,19 @@ pub fn value_of(line: &[u8]) -> Option<Zeroizing<String>> {
     Some(Zeroizing::new(read.result.value))
 }
 
-pub fn reveal(socket: &Path, w: &Wrap) -> Result<Vec<(String, Zeroizing<String>)>, String> {
+pub fn reveal(
+    socket: &Path,
+    w: &Wrap,
+    proof: Option<&Proof>,
+) -> Result<Vec<(String, Zeroizing<String>)>, String> {
     let mut out = Vec::new();
     for (var, name) in &w.pairs {
         let into =
             format!("{var} in an MCP tool's environment, readable by this session's commands");
-        let params = json!({"name": name, "session": w.session, "into": into});
+        let mut params = json!({"name": name, "session": w.session, "into": into});
+        if let Some(p) = proof {
+            params["token"] = json!(p.expose());
+        }
         let line = Client::connect(socket, CALL_BUDGET)
             .and_then(|mut c| c.call_secret("secret.reveal", &params))
             .map_err(|e| format!("{name}: {e}"))?;
@@ -198,7 +206,7 @@ mod tests {
             argv: Vec::new(),
             denied: Vec::new(),
         };
-        let err = reveal(&dir.path().join("none.sock"), &w).unwrap_err();
+        let err = reveal(&dir.path().join("none.sock"), &w, None).unwrap_err();
         assert!(err.starts_with("zbx: monochrome is not running"), "{err}");
     }
 }
