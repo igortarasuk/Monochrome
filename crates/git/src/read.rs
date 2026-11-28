@@ -1,13 +1,14 @@
-use std::path::Path;
-use std::time::Duration;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use crate::parse::ParseError;
 use crate::parse::branch::{self, Branch};
 use crate::parse::diff::{FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
 use crate::parse::log::{Commit, parse_log};
-use crate::run::{Git, GitError};
+use crate::parse::numstat::{FileStat, parse_numstat};
+use crate::run::{Git, GitError, LOCAL};
 
-const TIMEOUT: Duration = Duration::from_secs(30);
 pub const UNTRACKED_CAP: u64 = 8 * 1024 * 1024;
 const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D";
 
@@ -81,7 +82,7 @@ fn upstream(git: &Git, repo: &Path) -> Option<String> {
         "--symbolic-full-name",
         "@{upstream}",
     ];
-    let out = git.run(repo, &argv, TIMEOUT).ok()?;
+    let out = git.run(repo, &argv, LOCAL).ok()?;
     let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
     name.starts_with("refs/").then_some(name)
 }
@@ -110,12 +111,12 @@ pub fn log_marked(git: &Git, repo: &Path, limit: usize, scope: RefScope) -> Resu
     ];
     argv.extend(ref_args(scope));
     argv.extend(up.as_deref());
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     let commits = parse_log(&out.stdout)?;
     let mut upstream_only = std::collections::HashSet::new();
     if let Some(up) = &up {
         let argv = ["rev-list", "--ignore-missing", &n, up, "--not", "HEAD"];
-        let out = git.run(repo, &argv, TIMEOUT)?;
+        let out = git.run(repo, &argv, LOCAL)?;
         let text = String::from_utf8_lossy(&out.stdout);
         upstream_only.extend(text.lines().map(str::to_owned));
     }
@@ -149,20 +150,20 @@ pub fn log_path_in(
     ];
     argv.extend(ref_args(scope));
     argv.extend(["--", path]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     Ok(parse_log(&out.stdout)?)
 }
 
 pub fn user_name(git: &Git, repo: &Path) -> Option<String> {
     let out = git
-        .run_any(repo, &["config", "--get", "user.name"], TIMEOUT, None)
+        .run_any(repo, &["config", "--get", "user.name"], LOCAL, None)
         .ok()?;
     let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (!name.is_empty()).then_some(name)
 }
 
 pub fn remotes(git: &Git, repo: &Path) -> Result<Vec<String>> {
-    let out = git.run(repo, &["remote"], TIMEOUT)?;
+    let out = git.run(repo, &["remote"], LOCAL)?;
     Ok(parse_remotes(&out.stdout))
 }
 
@@ -188,7 +189,7 @@ pub fn diff_path(git: &Git, repo: &Path, path: &str, staged: bool) -> Result<Vec
         argv.push("--cached");
     }
     argv.extend(["--", path]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     Ok(parse_diff(&out.stdout)?)
 }
 
@@ -281,7 +282,7 @@ pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
     ];
     argv.extend(DIFF_OPTS);
     argv.extend([oid, "--"]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     parse_show(&out.stdout)
 }
 
@@ -310,7 +311,7 @@ pub struct CommitHeader {
 }
 
 pub fn commit_header(git: &Git, repo: &Path, oid: &str) -> Result<CommitHeader> {
-    check_oid(oid)?;
+    check_oid_prefix(oid)?;
     let argv = [
         "--no-optional-locks",
         "show",
@@ -319,7 +320,7 @@ pub fn commit_header(git: &Git, repo: &Path, oid: &str) -> Result<CommitHeader> 
         oid,
         "--",
     ];
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     parse_commit_header(&out.stdout)
 }
 
@@ -378,7 +379,15 @@ pub struct CommitDetail {
 
 const DETAIL_FORMAT: &str = "--format=%H%x00%an%x00%ae%x00%aI%x00%B%x00";
 
-fn check_oid(oid: &str) -> Result<()> {
+pub(crate) fn is_full_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub(crate) fn is_rev(rev: &str) -> bool {
+    !rev.is_empty() && !rev.starts_with('-') && !rev.contains('\0')
+}
+
+fn check_oid_prefix(oid: &str) -> Result<()> {
     if oid.is_empty() || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ParseError::Invalid {
             what: "commit id",
@@ -390,7 +399,7 @@ fn check_oid(oid: &str) -> Result<()> {
 }
 
 pub fn commit_detail(git: &Git, repo: &Path, oid: &str) -> Result<CommitDetail> {
-    check_oid(oid)?;
+    check_oid_prefix(oid)?;
     let argv = [
         "-c",
         "core.quotePath=false",
@@ -407,7 +416,7 @@ pub fn commit_detail(git: &Git, repo: &Path, oid: &str) -> Result<CommitDetail> 
         oid,
         "--",
     ];
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     parse_commit_detail(&out.stdout)
 }
 
@@ -539,19 +548,7 @@ pub fn guess_default(names: &[&str]) -> Option<String> {
 }
 
 pub fn branches(git: &Git, repo: &Path, default: Option<&str>) -> Result<Branches> {
-    let fmt = format!("--format={}", branch::FORMAT);
-    let out = git.run(
-        repo,
-        &[
-            "--no-optional-locks",
-            "for-each-ref",
-            &fmt,
-            "--sort=refname",
-            "refs/heads",
-        ],
-        TIMEOUT,
-    )?;
-    let list = branch::parse_branches(&out.stdout)?;
+    let list = list_refs(git, repo, "refs/heads")?;
     let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
     let default = match default {
         Some(d) if names.contains(&d) => Some(d.to_owned()),
@@ -567,6 +564,122 @@ pub fn branches(git: &Git, repo: &Path, default: Option<&str>) -> Result<Branche
         default,
         merged,
     })
+}
+
+fn list_refs(git: &Git, repo: &Path, prefix: &str) -> Result<Vec<Branch>> {
+    let fmt = format!("--format={}", branch::FORMAT);
+    let argv = [
+        "--no-optional-locks",
+        "for-each-ref",
+        &fmt,
+        "--sort=refname",
+        prefix,
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(branch::parse_branches(&out.stdout)?)
+}
+
+pub fn remote_branches(git: &Git, repo: &Path) -> Result<Vec<Branch>> {
+    list_refs(git, repo, "refs/remotes")
+}
+
+pub fn toplevel(git: &Git, dir: &Path) -> std::result::Result<PathBuf, GitError> {
+    let out = git.run(dir, &["rev-parse", "--show-toplevel"], LOCAL)?;
+    Ok(PathBuf::from(OsStr::from_bytes(
+        out.stdout.trim_ascii_end(),
+    )))
+}
+
+pub fn current_branch(git: &Git, repo: &Path) -> Option<String> {
+    let out = git
+        .run(repo, &["symbolic-ref", "--short", "-q", "HEAD"], LOCAL)
+        .ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty()).then_some(name)
+}
+
+pub fn info_exclude(git: &Git, repo: &Path) -> Result<PathBuf> {
+    let out = git.run(repo, &["rev-parse", "--git-path", "info/exclude"], LOCAL)?;
+    let text = String::from_utf8(out.stdout).map_err(|e| ParseError::Invalid {
+        what: "exclude path",
+        value: String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    })?;
+    let path = text.trim_end_matches(['\n', '\r']);
+    if path.is_empty() {
+        return Err(ParseError::Truncated {
+            what: "exclude path",
+        }
+        .into());
+    }
+    Ok(repo.join(path))
+}
+
+pub fn hash_object(git: &Git, repo: &Path, rel: &str) -> Result<String> {
+    let argv = ["--no-optional-locks", "hash-object", "--", rel];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+pub fn commit_message(git: &Git, repo: &Path, oid: &str) -> Result<String> {
+    if !is_full_oid(oid) {
+        return Err(ParseError::Invalid {
+            what: "commit id",
+            value: oid.to_owned(),
+        }
+        .into());
+    }
+    let argv = ["--no-optional-locks", "show", "-s", "--format=%B", oid];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Blob {
+    Missing,
+    TooLarge,
+    Bytes(Vec<u8>),
+}
+
+pub fn blob(git: &Git, repo: &Path, spec: &str, cap: u64) -> Result<Blob> {
+    let argv = ["--no-optional-locks", "cat-file", "-s", spec];
+    let size = match git.run(repo, &argv, LOCAL) {
+        Ok(out) => crate::parse::text(&out.stdout),
+        Err(GitError::Failed { .. }) => return Ok(Blob::Missing),
+        Err(e) => return Err(e.into()),
+    };
+    let size: u64 = size.trim().parse().map_err(|_| ParseError::Invalid {
+        what: "blob size",
+        value: size.clone(),
+    })?;
+    if size > cap {
+        return Ok(Blob::TooLarge);
+    }
+    let argv = ["--no-optional-locks", "cat-file", "blob", spec];
+    Ok(Blob::Bytes(git.run(repo, &argv, LOCAL)?.stdout))
+}
+
+pub fn numstat(git: &Git, dir: &Path, base: &str) -> Result<Vec<FileStat>> {
+    let argv = ["--no-optional-locks", "diff", "--numstat", "-z", base, "--"];
+    let out = git.run(dir, &argv, LOCAL)?;
+    Ok(parse_numstat(&out.stdout)?)
+}
+
+pub fn untracked(git: &Git, dir: &Path) -> Result<Vec<PathBuf>> {
+    let argv = [
+        "--no-optional-locks",
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ];
+    let out = git.run(dir, &argv, LOCAL)?;
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|n| !n.is_empty())
+        .map(|n| PathBuf::from(OsStr::from_bytes(n)))
+        .filter(|rel| !crate::worktree::is_worktree_path(rel))
+        .collect())
 }
 
 pub fn merged_into(git: &Git, repo: &Path, target: &str) -> Result<Vec<String>> {
@@ -587,7 +700,7 @@ pub fn merged_into(git: &Git, repo: &Path, target: &str) -> Result<Vec<String>> 
             &merged,
             "refs/heads",
         ],
-        TIMEOUT,
+        LOCAL,
     )?;
     Ok(branch::parse_names(&out.stdout))
 }
@@ -658,7 +771,7 @@ pub fn list_dir(git: &Git, repo: &Path, rel: &str) -> Result<Vec<DirEntry>> {
     for batch in batches(&query) {
         let mut argv = vec!["-c", "core.quotePath=false", "check-ignore", "--"];
         argv.extend(batch.iter().map(|(_, p)| p.as_str()));
-        let ignored = match git.run(&cwd, &argv, TIMEOUT) {
+        let ignored = match git.run(&cwd, &argv, LOCAL) {
             Ok(o) => parse_ignored(&o.stdout),
             Err(GitError::Failed { code: Some(1), .. }) => continue,
             Err(e) => return Err(e.into()),
@@ -705,7 +818,7 @@ pub fn ignore_rules(
     for batch in batches(&query) {
         let mut argv = vec!["-c", "core.quotePath=false", "check-ignore", "-v", "--"];
         argv.extend(batch.iter().map(|(_, p)| p.as_str()));
-        let stdout = match git.run(&cwd, &argv, TIMEOUT) {
+        let stdout = match git.run(&cwd, &argv, LOCAL) {
             Ok(o) => o.stdout,
             Err(GitError::Failed { code: Some(1), .. }) => continue,
             Err(e) => return Err(e.into()),

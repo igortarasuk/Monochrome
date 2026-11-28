@@ -46,29 +46,40 @@ pub fn committed(git: &Git, repo: &Path, snap: &Snapshot) -> Result<Option<Commi
     if commits == 0 {
         return Ok(None);
     }
-    let out = git.run(
-        repo,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "--no-optional-locks",
-            "diff",
-            "--name-status",
-            "-z",
-            "-M",
-            &base,
-            "HEAD",
-            "--",
-        ],
-        TIMEOUT,
-    )?;
+    let changes = changes_since(git, repo, &base)?;
     Ok(Some(Committed {
         base,
         label,
         upstream,
         commits,
-        changes: parse_name_status(&out.stdout),
+        changes,
     }))
+}
+
+pub fn against(git: &Git, repo: &Path, rev: &str) -> Result<Vec<Change>, GitError> {
+    let argv = ["merge-base", "--end-of-options", "HEAD", rev];
+    let base = String::from_utf8_lossy(&git.run(repo, &argv, TIMEOUT)?.stdout)
+        .trim()
+        .to_owned();
+    changes_since(git, repo, &base)
+}
+
+fn changes_since(git: &Git, repo: &Path, base: &str) -> Result<Vec<Change>, GitError> {
+    let argv = [
+        "-c",
+        "core.quotePath=false",
+        "--no-optional-locks",
+        "diff",
+        "--name-status",
+        "-z",
+        "-M",
+        "--end-of-options",
+        base,
+        "HEAD",
+        "--",
+    ];
+    let out = git.run(repo, &argv, TIMEOUT)?;
+    Ok(parse_name_status(&out.stdout))
 }
 
 fn read(git: &Git, repo: &Path, argv: &[&str]) -> Result<Option<String>, GitError> {
@@ -106,4 +117,28 @@ pub fn parse_name_status(input: &[u8]) -> Vec<Change> {
         out.push(Change { path, kind, from });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_status_reads_kinds_and_renames() {
+        let raw = b"M\0a.txt\0A\0d.txt\0D\0gone.txt\0R100\0old.rs\0new.rs\0";
+        let got: Vec<(String, ChangeKind, Option<String>)> = parse_name_status(raw)
+            .into_iter()
+            .map(|c| (c.path, c.kind, c.from))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("a.txt".into(), ChangeKind::Modified, None),
+                ("d.txt".into(), ChangeKind::Added, None),
+                ("gone.txt".into(), ChangeKind::Deleted, None),
+                ("new.rs".into(), ChangeKind::Renamed, Some("old.rs".into())),
+            ]
+        );
+        assert!(parse_name_status(b"").is_empty());
+    }
 }

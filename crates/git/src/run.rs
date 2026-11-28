@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+pub(crate) const LOCAL: Duration = Duration::from_secs(30);
+pub(crate) const HOOKS: Duration = Duration::from_secs(300);
+pub(crate) const NETWORK: Duration = Duration::from_secs(300);
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("git not found on PATH")]
@@ -35,6 +39,16 @@ pub struct Output {
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+impl Output {
+    pub(crate) fn failure(&self, argv: &[&str]) -> GitError {
+        GitError::Failed {
+            argv: argv.iter().map(|s| redact(s)).collect(),
+            code: self.status.code(),
+            stderr: redact(String::from_utf8_lossy(&self.stderr).trim()),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -109,11 +123,7 @@ impl Git {
         if out.status.success() {
             return Ok(out);
         }
-        Err(GitError::Failed {
-            argv: argv.iter().map(|s| redact(s)).collect(),
-            code: out.status.code(),
-            stderr: redact(String::from_utf8_lossy(&out.stderr).trim()),
-        })
+        Err(out.failure(argv))
     }
 
     pub fn run_any(

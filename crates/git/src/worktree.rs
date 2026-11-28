@@ -2,9 +2,11 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::ops::{self, HOOKS, LOCAL};
+use crate::ops;
 use crate::parse::ParseError;
-use crate::run::{Git, GitError};
+use crate::read::ReadError;
+use crate::run::{Git, GitError, HOOKS, LOCAL};
+use crate::sync::is_ancestor;
 
 pub const DIR: &str = ".monochrome-worktrees";
 
@@ -245,19 +247,14 @@ pub fn changes(git: &Git, path: &Path) -> Result<usize> {
 }
 
 pub fn merged(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool> {
-    checked(ops::check_rev(rev))?;
-    checked(ops::check_rev(onto))?;
-    let argv = ["merge-base", "--is-ancestor", rev, onto];
-    let out = git.run_any(repo, &argv, LOCAL, None)?;
-    match out.status.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
-        code => Err(WorktreeError::Git(GitError::Failed {
-            argv: argv.iter().map(|s| (*s).to_owned()).collect(),
-            code,
-            stderr: crate::run::redact(String::from_utf8_lossy(&out.stderr).trim()),
-        })),
-    }
+    is_ancestor(git, repo, rev, onto).map_err(|e| match e {
+        ReadError::Git(g) => WorktreeError::Git(g),
+        ReadError::Parse(p) => WorktreeError::Parse(p),
+        other @ ReadError::Io { .. } => WorktreeError::Invalid {
+            what: "worktree argument",
+            reason: other.to_string(),
+        },
+    })
 }
 
 pub fn on_a_branch(git: &Git, repo: &Path, rev: &str) -> Result<bool> {

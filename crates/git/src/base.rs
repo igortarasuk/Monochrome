@@ -6,8 +6,10 @@ use mono_core::redact::redact_text;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::ops::{LOCAL, check_rev};
-use crate::run::{Git, GitError};
+use crate::ops::check_rev;
+use crate::parse::branch::parse_origin_head;
+use crate::run::{Git, GitError, LOCAL};
+use crate::sync::is_ancestor;
 use crate::worktree::Worktree;
 
 const FETCH: Duration = Duration::from_secs(20);
@@ -108,13 +110,7 @@ impl Run<'_> {
     }
 
     fn ancestor(&self, a: &str, b: &str) -> Option<bool> {
-        let argv = ["merge-base", "--is-ancestor", a, b];
-        let out = self.git.run_any(self.project, &argv, LOCAL, None).ok()?;
-        match out.status.code() {
-            Some(0) => Some(true),
-            Some(1) => Some(false),
-            _ => None,
-        }
+        is_ancestor(self.git, self.project, a, b).ok()
     }
 
     fn done(self, from: &str, notice: Option<Notice>) -> Refresh {
@@ -140,13 +136,16 @@ pub fn guess_default(git: &Git, project: &Path) -> String {
         steps: Vec::new(),
     };
     let remote = remote_of(&r, "");
-    let named = remote.and_then(|remote| {
-        let head = format!("refs/remotes/{remote}/HEAD");
-        let short = r.read(&["symbolic-ref", "--short", &head])?;
-        let name = short.strip_prefix(&remote)?.strip_prefix('/')?;
-        (!name.is_empty()).then(|| name.to_owned())
-    });
+    let named = remote.and_then(|remote| origin_head(git, project, &remote));
     named.unwrap_or_else(|| "main".to_owned())
+}
+
+pub fn origin_head(git: &Git, project: &Path, remote: &str) -> Option<String> {
+    let head = format!("refs/remotes/{remote}/HEAD");
+    let out = git
+        .run(project, &["symbolic-ref", "--short", &head], LOCAL)
+        .ok()?;
+    parse_origin_head(&String::from_utf8_lossy(&out.stdout), remote)
 }
 
 pub fn remote_for(git: &Git, project: &Path, base: &str) -> Option<String> {

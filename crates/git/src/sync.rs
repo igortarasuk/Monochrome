@@ -1,11 +1,10 @@
 use std::path::Path;
 
-use crate::ops::{self, LOCAL};
 use crate::parse::diff::{FileDiff, parse_diff};
 use crate::parse::log::{Commit, parse_log};
 use crate::parse::{ParseError, text};
-use crate::read::{DIFF_OPTS, ReadError, Result};
-use crate::run::{Git, GitError};
+use crate::read::{DIFF_OPTS, ReadError, Result, is_rev};
+use crate::run::{Git, LOCAL};
 
 const RANGE_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D%x00";
 
@@ -16,12 +15,13 @@ pub struct Cherry {
 }
 
 fn check(rev: &str) -> Result<()> {
-    ops::check_rev(rev).map_err(|_| {
-        ReadError::Parse(ParseError::Invalid {
+    if !is_rev(rev) {
+        return Err(ReadError::Parse(ParseError::Invalid {
             what: "revision",
             value: rev.to_owned(),
-        })
-    })
+        }));
+    }
+    Ok(())
 }
 
 pub fn resolve(git: &Git, repo: &Path, rev: &str) -> Result<Option<String>> {
@@ -42,16 +42,8 @@ pub fn merge_base(git: &Git, repo: &Path, a: &str, b: &str) -> Result<Option<Str
     match out.status.code() {
         Some(0) => Ok(Some(text(out.stdout.trim_ascii()))),
         Some(1) => Ok(None),
-        code => Err(failed(&argv, code, &out.stderr)),
+        _ => Err(out.failure(&argv).into()),
     }
-}
-
-fn failed(argv: &[&str], code: Option<i32>, stderr: &[u8]) -> ReadError {
-    ReadError::Git(GitError::Failed {
-        argv: argv.iter().map(|s| (*s).to_owned()).collect(),
-        code,
-        stderr: crate::run::redact(String::from_utf8_lossy(stderr).trim()),
-    })
 }
 
 pub fn range(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<Vec<Commit>> {
@@ -169,7 +161,7 @@ pub fn patch_ids(
     let pid = ["patch-id", "--stable"];
     let out = git.run_stdin(repo, &pid, &log.stdout, LOCAL, None)?;
     if !out.status.success() {
-        return Err(failed(&pid, out.status.code(), &out.stderr));
+        return Err(out.failure(&pid).into());
     }
     Ok(parse_patch_ids(&out.stdout)?)
 }
@@ -198,6 +190,21 @@ pub fn in_the_way(stderr: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn ahead(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<u64> {
+    check(base)?;
+    check(tip)?;
+    let span = format!("{base}..{tip}");
+    let argv = ["rev-list", "--count", "--end-of-options", &span];
+    let out = git.run(repo, &argv, LOCAL)?;
+    let count = text(out.stdout.trim_ascii());
+    count.parse().map_err(|_| {
+        ReadError::Parse(ParseError::Invalid {
+            what: "commit count",
+            value: count,
+        })
+    })
+}
+
 pub fn is_empty(git: &Git, repo: &Path, oid: &str) -> Result<bool> {
     check(oid)?;
     let parent = format!("{oid}^");
@@ -206,7 +213,7 @@ pub fn is_empty(git: &Git, repo: &Path, oid: &str) -> Result<bool> {
     match out.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        code => Err(failed(&argv, code, &out.stderr)),
+        _ => Err(out.failure(&argv).into()),
     }
 }
 
@@ -218,7 +225,7 @@ pub fn is_ancestor(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool
     match out.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        code => Err(failed(&argv, code, &out.stderr)),
+        _ => Err(out.failure(&argv).into()),
     }
 }
 

@@ -55,6 +55,11 @@ pub fn parse_branches(input: &[u8]) -> Result<Vec<Branch>> {
         .collect()
 }
 
+pub fn parse_origin_head(out: &str, remote: &str) -> Option<String> {
+    let name = out.trim().strip_prefix(remote)?.strip_prefix('/')?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 fn parse_track(t: &str) -> Result<(u32, u32, bool)> {
     let bad = || ParseError::Invalid {
         what: "upstream track",
@@ -120,6 +125,21 @@ mod tests {
         assert_eq!(parse_track("[behind 3]").unwrap(), (0, 3, false));
         assert_eq!(parse_track("[ahead 1, behind 4]").unwrap(), (1, 4, false));
         assert!(parse_track("[sideways 1]").is_err());
+    }
+
+    #[test]
+    fn origin_head_names_the_default_branch() {
+        let head = |out, remote| parse_origin_head(out, remote);
+        assert_eq!(head("origin/main\n", "origin"), Some("main".into()));
+        assert_eq!(
+            head("origin/release/1.x", "origin"),
+            Some("release/1.x".into())
+        );
+        assert_eq!(head("upstream/main", "origin"), None);
+        assert_eq!(head("origin/", "origin"), None);
+        assert_eq!(head("up/dev\n", "up"), Some("dev".into()));
+        assert_eq!(head("upstream/dev", "up"), None, "whole name");
+        assert_eq!(head("", "origin"), None);
     }
 
     #[test]

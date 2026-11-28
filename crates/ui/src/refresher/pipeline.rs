@@ -11,17 +11,10 @@ use mono_git::run::Git;
 use super::{Key, Started};
 use crate::views::repo::jobs;
 
-const QUERY: Duration = Duration::from_secs(10);
-
 pub(crate) fn current_branch(git: &Git, path: &Path) -> Option<String> {
-    let out = git
-        .run(path, &["symbolic-ref", "--short", "-q", "HEAD"], QUERY)
-        .ok()?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    let tip = format!("refs/heads/{name}");
-    let argv = ["rev-parse", "--verify", "--quiet", tip.as_str()];
-    git.run(path, &argv, QUERY).ok()?;
-    (!name.is_empty()).then_some(name)
+    let name = mono_git::read::current_branch(git, path)?;
+    mono_git::sync::resolve(git, path, &format!("refs/heads/{name}")).ok()??;
+    Some(name)
 }
 
 pub(crate) fn lookup(store: &Store, git: &Git, id: RepoId) -> Option<Target> {

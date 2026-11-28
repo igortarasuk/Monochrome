@@ -1,16 +1,12 @@
-use std::time::Duration;
-
 use mono_core::domain::{Repo, Stage, Task, Workstream, WorkstreamId};
 use mono_core::rules::branch_name;
 use mono_core::store::{self, Store, workstreams};
 
 use crate::ops::{self, OpRequest, Policy};
-use crate::run::{Git, GitError};
+use crate::run::{Git, GitError, LOCAL};
 use crate::snapshot::{SnapshotError, snapshot};
 use crate::state::HeadState;
 use crate::worktree::{self, WorktreeError};
-
-const LOCAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -96,13 +92,8 @@ pub fn undo_task_branch(
     oid: &str,
 ) -> Result<(), Error> {
     worktree::remove(git, &repo.path, path, false)?;
-    let full = format!("refs/heads/{name}");
-    git.run(&repo.path, &["update-ref", "-d", &full, oid], LOCAL)?;
-    let section = format!("branch.{name}");
-    match git.run(&repo.path, &["config", "--remove-section", &section], LOCAL) {
-        Ok(_) | Err(GitError::Failed { .. }) => Ok(()),
-        Err(e) => Err(e.into()),
-    }
+    ops::delete_branch(git, &repo.path, name, oid)?;
+    Ok(())
 }
 
 pub fn refuse_task_row(
@@ -217,13 +208,7 @@ fn undo(git: &Git, repo: &Repo, name: &str, oid: &str, head: &HeadState) -> Resu
     if !back.is_empty() {
         git.run(&repo.path, &back, LOCAL)?;
     }
-    let full = format!("refs/heads/{name}");
-    git.run(&repo.path, &["update-ref", "-d", &full, oid], LOCAL)?;
-    let section = format!("branch.{name}");
-    match git.run(&repo.path, &["config", "--remove-section", &section], LOCAL) {
-        Ok(_) | Err(GitError::Failed { .. }) => Ok(()),
-        Err(e) => Err(e),
-    }
+    ops::delete_branch(git, &repo.path, name, oid)
 }
 
 #[cfg(test)]
