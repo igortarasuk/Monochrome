@@ -63,8 +63,10 @@ pub(crate) fn bind(
         if let Err(e) = monos::set_lineage(store.conn(), id, Some(s.mono.id), s.parent) {
             tracing::warn!("session mono not written: {e}");
         }
-        if let Some(a) = audit {
-            let _ = a.append(started(&s.mono, s.repo, id));
+        if let Some(a) = audit
+            && let Err(e) = a.append(started(&s.mono, s.repo, id))
+        {
+            tracing::warn!("mono session start not archived: {e}");
         }
         if let Some(r) = &s.run
             && let Err(e) = mono_runs::attach(store.conn(), r.id, id)

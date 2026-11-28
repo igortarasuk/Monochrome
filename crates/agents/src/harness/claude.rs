@@ -10,12 +10,13 @@ use mono_core::process::Program;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::profiles::{CONFIG_ENV, Home};
+use super::profiles::{BASE_URL_ENV, CONFIG_ENV, Home};
 use super::pty::{self, Pty};
 use super::{
     Attachment, Change, Ended, EventKind, Harness, Hunk, Input, Permission, PermissionAsk, Session,
     SessionEvent, SpawnError, SpawnSpec, Task, TaskChange, TaskStatus, Usage, pump_masked,
 };
+use crate::rpc::proto;
 
 const BINARY: &str = "claude";
 const CHANNEL: usize = 256;
@@ -439,7 +440,7 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
     }
     let config = sb.home.dir_for(spec.profile.as_ref());
     let who = config.as_ref().map(|d| d.to_string_lossy().into_owned());
-    let mut env: Vec<(OsString, OsString)> = vec![("MONOCHROME_SESSION".into(), id.clone().into())];
+    let mut env: Vec<(OsString, OsString)> = vec![(proto::SESSION_ENV.into(), id.clone().into())];
     if let Some(gate) = &sb.gate {
         guard.gate = Some((gate.clone(), id.clone()));
         let (running, notice, injected) = egress(
@@ -472,11 +473,11 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
             .collect();
     }
     if let Some(p) = &guard.proxy {
-        env.push(("ANTHROPIC_BASE_URL".into(), p.base_url().into()));
+        env.push((BASE_URL_ENV.into(), p.base_url().into()));
         notes.requests = Some(p.requests());
     }
     if let Some(s) = &sb.socket {
-        env.push(("MONOCHROME_SOCKET".into(), s.clone().into_os_string()));
+        env.push((proto::SOCKET_ENV.into(), s.clone().into_os_string()));
         if let Some(proof) = crate::broker::proof::mint(&id) {
             env.push((crate::broker::proof::ENV.into(), proof.expose().into()));
         }

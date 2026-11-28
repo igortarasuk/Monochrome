@@ -245,41 +245,6 @@ pub fn last_result(transcript: &str) -> Option<String> {
     })
 }
 
-pub fn parse_offset(text: &str) -> Option<time::UtcOffset> {
-    let t = text.trim();
-    let (sign, digits) = match t.as_bytes().first()? {
-        b'+' => (1, &t[1..]),
-        b'-' => (-1, &t[1..]),
-        _ => return None,
-    };
-    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let h: i8 = digits[..2].parse().ok()?;
-    let m: i8 = digits[2..].parse().ok()?;
-    time::UtcOffset::from_hms(sign * h, sign * m, 0).ok()
-}
-
-pub fn local_offset(path_env: &str, tz: Option<&str>) -> Option<time::UtcOffset> {
-    let binary = crate::broker::child::resolve("date", path_env).ok()?;
-    let args = ["+%z".to_owned()];
-    let mut env = vec![("LC_ALL", "C")];
-    if let Some(tz) = tz {
-        env.push(("TZ", tz));
-    }
-    let spec = crate::broker::child::Spec {
-        binary: &binary,
-        args: &args,
-        cwd: Path::new("/"),
-        env,
-        deadline: Some(std::time::Duration::from_secs(5)),
-        stop: None,
-        keep: 64,
-    };
-    let raw = crate::broker::child::run(&spec).ok()?;
-    parse_offset(&String::from_utf8_lossy(&raw.stdout))
-}
-
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, row};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use mono_core::domain::RepoId;
 use mono_core::settings::{Branches, EnvKind, EnvOp, EnvRow, EnvValue, EnvVar, Scope, check_var};
@@ -343,11 +343,7 @@ fn row_view<'a>(
         String::new()
     };
     let (s1, n1) = (scope.clone(), r.name.clone());
-    let masked = checkbox(r.kind == EnvKind::Masked)
-        .label("masked")
-        .text_size(l.ui)
-        .font(theme::ui_font())
-        .style(move |_, status| kit::input::check_style(l, status));
+    let masked = kit::input::check(l, r.kind == EnvKind::Masked).label("masked");
     let masked = if valid && r.vault.is_some() {
         masked.on_toggle(move |on| Msg::SetKind {
             scope: s1.clone(),
@@ -404,11 +400,7 @@ fn form<'a>(l: Look, m: &'a EnvModel, repo_name: Option<&'a str>) -> Element<'a,
         ],
     );
     let check = |label: &'static str, on: bool, set: Option<fn(bool) -> Msg>| {
-        let c = checkbox(on)
-            .label(label)
-            .text_size(l.ui)
-            .font(theme::ui_font())
-            .style(move |_, status| kit::input::check_style(l, status));
+        let c = kit::input::check(l, on).label(label);
         match set {
             Some(s) => c.on_toggle(s),
             None => c,

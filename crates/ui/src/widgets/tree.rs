@@ -85,14 +85,6 @@ pub fn strong_guide(depths: &[usize], selected: Option<usize>) -> Option<(usize,
     Some((level, parent + 1..end))
 }
 
-pub fn disclosure<Id>(r: &Row<Id>) -> &'static str {
-    match (r.has_children, r.expanded) {
-        (false, _) => " ",
-        (true, false) => "▸",
-        (true, true) => "▾",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,21 +163,5 @@ mod tests {
             Some((0, 1..3)),
             "to the end"
         );
-    }
-
-    #[test]
-    fn the_disclosure_glyph_marks_a_leaf_a_closed_and_an_open_branch() {
-        let mut r = Row {
-            id: 1_u32,
-            label: "n1".into(),
-            depth: 0,
-            has_children: false,
-            expanded: false,
-        };
-        assert_eq!(disclosure(&r), " ");
-        r.has_children = true;
-        assert_eq!(disclosure(&r), "▸");
-        r.expanded = true;
-        assert_eq!(disclosure(&r), "▾");
     }
 }

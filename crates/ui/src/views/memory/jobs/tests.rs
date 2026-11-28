@@ -59,7 +59,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(all.rows.len(), 2);
@@ -70,7 +70,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "binding",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(hits.rows.len(), 1);
@@ -79,7 +79,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap_err();
     assert_eq!(gone, "the project is gone");
@@ -106,7 +106,7 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             "",
-            UtcOffset::UTC
+            &LocalZone::utc()
         )
         .unwrap()
         .rows[0]
@@ -178,7 +178,7 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
     let db = Some(f.db.as_path());
     let who = mono_core::store::profiles::Profiled::Any;
     let shown = |f: &Fx| {
-        let r = load(db, (f.repo.id, &who), "", UtcOffset::UTC)
+        let r = load(db, (f.repo.id, &who), "", &LocalZone::utc())
             .unwrap()
             .rows[0]
             .clone();
@@ -348,7 +348,7 @@ fn a_pass_reads_as_its_diff_and_undo_restores_the_memory() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     let p = &doc.passes[0];
@@ -370,7 +370,7 @@ fn a_pass_reads_as_its_diff_and_undo_restores_the_memory() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert!(doc.passes.is_empty());

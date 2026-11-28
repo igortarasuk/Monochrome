@@ -289,6 +289,7 @@ pub(crate) struct SyncView {
     pub(crate) phrase: Phrase,
     pub(crate) ca_info: Option<CertInfo>,
     asked: u64,
+    binary: Option<PathBuf>,
 }
 
 fn line(e: impl std::fmt::Display) -> String {
@@ -360,7 +361,14 @@ impl SyncView {
             phrase: Phrase::default(),
             ca_info: None,
             asked: 0,
+            binary: None,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn with_binary(mut self, binary: Option<PathBuf>) -> Self {
+        self.binary = binary;
+        self
     }
 
     pub(crate) fn place(
@@ -502,10 +510,9 @@ impl SyncView {
                 self.update(Msg::Refresh)
             }
             Msg::Start => {
-                let (Some(dir), Ok(exe)) = (self.dir(), std::env::current_exe()) else {
+                let (Some(dir), Some(binary)) = (self.dir(), self.binary.clone()) else {
                     return Task::none();
                 };
-                let binary = exe.with_file_name("mono-sync");
                 let db = self.db.clone();
                 self.busy = true;
                 self.pool.task(

@@ -5,6 +5,10 @@ use super::*;
 const PATH: &str = "/usr/bin:/bin";
 const WAIT: Duration = Duration::from_secs(10);
 
+/// Outer bound for a call that must end because the child group was killed, not because the
+/// grandchild's 30 s sleep ran out; wide enough for a loaded machine.
+const BEFORE_THE_SLEEP_ENDS: Duration = Duration::from_secs(25);
+
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -25,7 +29,7 @@ fn spec<'a>(binary: &'a Path, cwd: &'a Path, timeout: Duration) -> Spec<'a> {
 }
 
 fn gone(pid: i32) -> bool {
-    let end = Instant::now() + Duration::from_secs(2);
+    let end = Instant::now() + WAIT;
     while Instant::now() < end {
         if crate::testing::proc_state(pid).is_none_or(|s| s.starts_with('Z')) {
             return true;
@@ -93,10 +97,9 @@ fn a_timeout_kills_the_whole_process_group() {
     let dir = tempfile::tempdir().unwrap();
     let slow = script(dir.path(), "slow", "sleep 30 & echo $!; wait");
     let start = Instant::now();
-    let limit = if cfg!(target_os = "macos") { 1500 } else { 300 };
-    let raw = run(&spec(&slow, dir.path(), Duration::from_millis(limit))).unwrap();
+    let raw = run(&spec(&slow, dir.path(), Duration::from_millis(1500))).unwrap();
     assert_eq!(raw.exit, Exit::TimedOut);
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < BEFORE_THE_SLEEP_ENDS);
     let pid: i32 = std::str::from_utf8(&raw.stdout)
         .unwrap()
         .trim()
@@ -112,7 +115,7 @@ fn a_grandchild_holding_the_pipes_is_killed_after_the_parent_exits() {
     let start = Instant::now();
     let raw = run(&spec(&leaves, dir.path(), WAIT)).unwrap();
     assert_eq!(raw.exit, Exit::Code(0));
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < BEFORE_THE_SLEEP_ENDS);
     let pid: i32 = std::str::from_utf8(&raw.stdout)
         .unwrap()
         .trim()

@@ -78,8 +78,13 @@ impl Fixture {
         let mut general = mono_core::settings::GeneralSettings::load(&settings).unwrap();
         general.editor = "/bin/true".into();
         general.save(&settings).unwrap();
-        let store = mono_core::store::Store::open(&db).unwrap();
-        mono_core::store::settings::set_text(store.conn(), "global", "forge.refresh_secs", "0")
+        let key = mono_core::settings::Setting::ForgeRefreshSecs;
+        settings
+            .write(
+                &mono_core::settings::Scope::Global,
+                key,
+                &key.parse("0").unwrap(),
+            )
             .unwrap();
     }
 }
@@ -144,7 +149,7 @@ impl Flow {
             bus,
             agents: crate::wiring::AgentWiring::default(),
             pool,
-            offset: time::UtcOffset::UTC,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         app.runners = Arc::new(|forge: mono_agents::forge::Forge| {
             Err(mono_agents::forge::Error::MissingTool(forge.tool()))

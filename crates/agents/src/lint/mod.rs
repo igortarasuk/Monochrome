@@ -16,7 +16,7 @@ mod tflint;
 pub use modules::go_modules;
 pub use mono_core::diagnostics::{Diagnostic, Severity, Tool};
 pub(crate) use runner::run_tool;
-pub use runner::{GitRunner, MissingTool, Outcome, Raw, ToolRun};
+pub use runner::{MissingTool, Outcome, ProgramRunner, Raw, ToolRun};
 pub(crate) use runner::{launcher, run_with};
 pub use scan::{Cover, Report, Target, scan, scan_target};
 pub use stamps::Stamps;

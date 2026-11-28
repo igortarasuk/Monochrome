@@ -18,7 +18,8 @@ use mono_agents::audit::AuditStore;
 use mono_agents::policy::Gatekeeper;
 use mono_core::events::Event;
 use mono_core::store::profiles::Profiled;
-use time::{OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::OffsetDateTime;
 
 pub(crate) use self::model::{Act, Project};
 use self::model::{AuditModel, Effect};
@@ -69,7 +70,7 @@ pub(crate) struct AuditView {
     pool: Pool,
     store: Option<Arc<AuditStore>>,
     db: Option<PathBuf>,
-    offset: UtcOffset,
+    zone: LocalZone,
     gate: Option<Arc<Gatekeeper>>,
     pub(crate) model: AuditModel,
     stream: VirtualList,
@@ -88,12 +89,12 @@ fn died<T>() -> Result<T, String> {
 }
 
 impl AuditView {
-    pub(crate) fn new(pool: Pool, trust: Trust, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, trust: Trust, db: Option<PathBuf>, zone: LocalZone) -> Self {
         Self {
             pool,
             store: trust.audit,
             db,
-            offset,
+            zone,
             gate: trust.gate,
             model: AuditModel::default(),
             stream: VirtualList::token(STREAM, Look::row2),
@@ -201,9 +202,9 @@ impl AuditView {
         let fx = self.model.update(msg);
         let mut tasks = Vec::new();
         if opening {
-            let (store, db, offset) = (self.store.clone(), self.db.clone(), self.offset);
+            let (store, db, zone) = (self.store.clone(), self.db.clone(), self.zone.clone());
             tasks.push(self.pool.task(
-                move || jobs::sessions_seen(store.as_deref(), db.as_deref(), offset),
+                move || jobs::sessions_seen(store.as_deref(), db.as_deref(), &zone),
                 |r| Msg::Model(model::Msg::Picks(r.unwrap_or_else(died))),
             ));
         }
@@ -242,12 +243,12 @@ impl AuditView {
     fn effect(&mut self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
         let store = self.store.clone();
-        let offset = self.offset;
+        let zone = self.zone.clone();
         match e {
             Effect::Query { generation, query } => self.pool.task(
                 move || {
                     let now = OffsetDateTime::now_utc();
-                    jobs::query(store.as_deref(), &query, None, now, offset)
+                    jobs::query(store.as_deref(), &query, None, now, &zone)
                 },
                 move |r| {
                     Msg::Model(M::Read {
@@ -263,7 +264,7 @@ impl AuditView {
             } => self.pool.task(
                 move || {
                     let now = OffsetDateTime::now_utc();
-                    jobs::live(store.as_deref(), &query, after, now, offset)
+                    jobs::live(store.as_deref(), &query, after, now, &zone)
                 },
                 move |r| {
                     Msg::Model(M::Lived {
@@ -466,7 +467,7 @@ impl Host for AuditView {
             env.pool.clone(),
             env.wiring.trust(),
             env.db.clone(),
-            env.offset,
+            env.zone.clone(),
         )
     }
 

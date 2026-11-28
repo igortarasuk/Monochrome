@@ -8,7 +8,8 @@ use mono_core::rules::sprint::{
     Cycle, Plan, SprintIssue, StateKind, WorkflowState, done_state, placement, started_state,
     week_plan,
 };
-use time::{Date, OffsetDateTime, UtcOffset, Weekday};
+use mono_core::zone::LocalZone;
+use time::{Date, OffsetDateTime, Weekday};
 
 use super::hours::{Figures, figures};
 
@@ -28,7 +29,7 @@ pub(crate) struct SprintDoc {
     pub(crate) states: Vec<WorkflowState>,
     pub(crate) labels: Vec<Label>,
     pub(crate) plan: Plan,
-    pub(crate) offset: UtcOffset,
+    pub(crate) zone: LocalZone,
     pub(crate) now: OffsetDateTime,
     pub(crate) settings: SprintSettings,
     pub(crate) problems: HashMap<String, Vec<Problem>>,
@@ -68,7 +69,7 @@ pub(crate) fn build_doc(
     sprint: Sprint,
     labels: &[Label],
     settings: SprintSettings,
-    offset: UtcOffset,
+    zone: &LocalZone,
     now: OffsetDateTime,
 ) -> SprintDoc {
     let Sprint {
@@ -79,8 +80,8 @@ pub(crate) fn build_doc(
         mut states,
     } = sprint;
     states.sort_by(|a, b| a.position.total_cmp(&b.position));
-    let today = now.to_offset(offset).date();
-    let plan = week_plan(cycle.as_ref(), &issues, offset);
+    let today = zone.date_at(now);
+    let plan = week_plan(cycle.as_ref(), &issues, zone);
     let summaries = issues
         .iter()
         .filter_map(|i| Some((i.id.clone(), summary(i.description.as_deref()?))))
@@ -96,7 +97,7 @@ pub(crate) fn build_doc(
         team_id,
         team_name,
         states,
-        offset,
+        zone: zone.clone(),
         now,
         settings,
         refresh_secs: mono_core::settings::LINEAR_REFRESH_DEFAULT,
@@ -172,7 +173,7 @@ impl SprintDoc {
     }
 
     pub(crate) fn today(&self) -> Date {
-        self.now.to_offset(self.offset).date()
+        self.zone.date_at(self.now)
     }
 
     pub(crate) fn dates(&self) -> String {
@@ -194,6 +195,6 @@ impl SprintDoc {
     }
 
     pub(crate) fn placed_day(&self, issue: &SprintIssue) -> Option<Date> {
-        placement(issue, self.offset).filter(|d| self.plan.days.iter().any(|x| x.date == *d))
+        placement(issue, &self.zone).filter(|d| self.plan.days.iter().any(|x| x.date == *d))
     }
 }

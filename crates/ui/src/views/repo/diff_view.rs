@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use iced::widget::text::{Span, Wrapping};
 use iced::widget::{button, column, container, hover, rich_text, row, space, span, stack};
-use iced::{Border, Color, Element, Length};
+use iced::{Color, Element, Length};
 use mono_core::editor::find::count_text;
 use mono_git::parse::diff::LineKind;
 
@@ -16,6 +16,7 @@ use super::{List, Msg, NO_W, RepoView, error_card, faint, opens, row_box};
 use crate::highlight;
 use crate::icons::{self, ui::Ui};
 use crate::kit;
+use crate::kit::button::{flat, hot};
 use crate::theme::{self, Look, color};
 use crate::widgets::hatch::hatch;
 
@@ -29,8 +30,8 @@ pub(crate) const WRAP_ID: &str = "diff-wrap";
 pub(super) const BAR_W: f32 = 2.0;
 const ROW_TINT: f32 = theme::DIFF_TINT;
 const WORD_TINT: f32 = theme::DIFF_WORD_TINT;
-const PAD: f32 = 8.0;
-const GAP: f32 = 8.0;
+const PAD: f32 = theme::MAX_PAD;
+const GAP: f32 = theme::MAX_PAD;
 const TOOL_GAP: f32 = 2.0;
 pub(super) const LINE_REL: f32 = 1.3;
 const GLYPH: f32 = 12.0;
@@ -662,16 +663,12 @@ fn edge(c: Ctx<'_>, (file, hunk): (usize, usize), side: Side, more: u32) -> Elem
 }
 
 fn ghost_style(l: Look, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: hot.then(|| color(l.raised()).into()),
-        text_color: color(if hot { theme::TEXT } else { theme::TEXT_FAINT }),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
+    let hot = hot(status);
+    flat(
+        l,
+        hot.then(|| l.raised()),
+        if hot { theme::TEXT } else { theme::TEXT_FAINT },
+    )
 }
 
 pub(crate) fn rule<'a, M: 'a>(l: Look) -> Element<'a, M> {
@@ -699,23 +696,19 @@ fn with_hover<'a>(c: Ctx<'a>, r: usize, base: Element<'a, Msg>) -> Element<'a, M
     let b = button(l.text(label).size(l.meta()).wrapping(Wrapping::None))
         .padding([2.0, PAD])
         .style(move |_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(color(raised).into()),
-                text_color: color(if hot { theme::TEXT_STRONG } else { theme::TEXT }),
-                border: Border {
-                    radius: l.radius_row().into(),
-                    ..Border::default()
+            flat(
+                l,
+                Some(raised),
+                if hot(status) {
+                    theme::TEXT_STRONG
+                } else {
+                    theme::TEXT
                 },
-                ..button::Style::default()
-            }
+            )
         })
         .on_press(model::Msg::Hunk(c.doc.revision, f, h).into());
     let ground = l.bg();
-    let b = container(b).style(move |_| container::Style {
-        background: Some(color(ground).into()),
-        ..container::Style::default()
-    });
+    let b = container(b).style(move |_| kit::line::fill(ground));
     let top = container(b)
         .width(Length::Fill)
         .height(l.row_h())
@@ -1098,7 +1091,7 @@ fn gutter<'a>(c: Ctx<'a>, no: Element<'a, Msg>, press: Option<Msg>, line: u32) -
         return el;
     }
     let tip = format!("Comment on line {line}");
-    kit::button::with_tip(c.l, el, tip, iced::widget::tooltip::Position::Top)
+    kit::tip::with_tip(c.l, el, tip, iced::widget::tooltip::Position::Top)
 }
 
 pub(super) fn open_at(

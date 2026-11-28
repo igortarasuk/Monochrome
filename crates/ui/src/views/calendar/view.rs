@@ -20,9 +20,7 @@ use super::size::{self, DAYS, GAP, PAD, ROW_GAP, SizeKey, Tag, estimate, label_c
 use super::{CalendarView, Msg};
 use crate::icons::ui::Ui;
 use crate::kit::block;
-use crate::kit::button::{
-    ghost, primary, secondary, small_tool, tool_button, tool_toggle, with_tip,
-};
+use crate::kit::button::{ghost, primary, secondary, small_tool, tool_button, tool_toggle};
 use crate::kit::card::{Edge, card_button_lined};
 use crate::kit::chip::{tag_button, tag_dot, tag_dot_width, tag_in, tag_width};
 use crate::kit::input::{field, input_submit, select};
@@ -30,6 +28,7 @@ use crate::kit::line::HAIRLINE;
 use crate::kit::notice::{empty, notice};
 use crate::kit::row::{RowState, list_row};
 use crate::kit::section::{label_text, label_width, section_label};
+use crate::kit::tip::with_tip;
 use crate::layout::elide_to;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::{ui_width, width_in};

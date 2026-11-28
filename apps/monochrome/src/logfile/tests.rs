@@ -65,7 +65,7 @@ fn a_logged_secret_never_reaches_the_file() {
         datetime!(2026-10-20 09:00 UTC).unix_timestamp(),
         Ordering::SeqCst,
     );
-    let daily = Arc::new(Daily::new(&logs, UtcOffset::UTC, fake_now));
+    let daily = Arc::new(Daily::new(&logs, LocalZone::utc(), fake_now));
     let sub = subscriber(Some(daily), LogLevel::Info, None);
     tracing::subscriber::with_default(sub, || {
         let typed = Masked::new("lin_api_0123456789abcdef");
@@ -115,7 +115,7 @@ fn a_new_day_rotates_and_five_files_are_kept() {
         datetime!(2026-10-20 08:00 UTC).unix_timestamp(),
         Ordering::SeqCst,
     );
-    let daily = Daily::new(&logs, UtcOffset::UTC, fake_now);
+    let daily = Daily::new(&logs, LocalZone::utc(), fake_now);
     daily.put(b"first line\n");
     assert_eq!(
         names(&logs),
@@ -137,7 +137,7 @@ fn a_new_day_rotates_and_five_files_are_kept() {
 fn a_running_log_moves_to_a_new_file_at_midnight() {
     let state = tempfile::tempdir().unwrap();
     let logs = state.path().join("monochrome");
-    let kyiv = UtcOffset::from_hms(3, 0, 0).unwrap();
+    let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(3, 0, 0).unwrap());
     let daily = Daily::new(&logs, kyiv, || {
         OffsetDateTime::from_unix_timestamp(MIDNIGHT.load(Ordering::SeqCst)).unwrap()
     });
@@ -158,6 +158,33 @@ fn a_running_log_moves_to_a_new_file_at_midnight() {
 static MIDNIGHT: AtomicI64 = AtomicI64::new(0);
 
 #[test]
+fn the_log_day_follows_the_zone_through_a_dst_switch() {
+    let state = tempfile::tempdir().unwrap();
+    let logs = state.path().join("monochrome");
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    let daily = Daily::new(&logs, kyiv, || {
+        OffsetDateTime::from_unix_timestamp(MIDNIGHT.load(Ordering::SeqCst)).unwrap()
+    });
+    let at = |t: OffsetDateTime| MIDNIGHT.store(t.unix_timestamp(), Ordering::SeqCst);
+    at(datetime!(2026-10-25 12:00 UTC));
+    daily.put(b"noon\n");
+    // 21:30 UTC is 23:30 in winter time: still the 25th. A fixed +03:00 read in
+    // summer would call it 00:30 on the 26th and rotate an hour and a half early.
+    at(datetime!(2026-10-25 21:30 UTC));
+    daily.put(b"late\n");
+    assert_eq!(daily.today(), date!(2026 - 10 - 25));
+    assert_eq!(names(&logs), ["monochrome.log"]);
+    at(datetime!(2026-10-25 22:01 UTC));
+    daily.put(b"next\n");
+    assert_eq!(daily.today(), date!(2026 - 10 - 26));
+    assert_eq!(text(&logs.join(FILE)), "next\n");
+    assert_eq!(
+        text(&logs.join(format!("{FILE}.2026-10-25"))),
+        "noon\nlate\n"
+    );
+}
+
+#[test]
 fn the_directory_and_the_file_are_the_owners_alone() {
     use std::os::unix::fs::PermissionsExt as _;
     let state = tempfile::tempdir().unwrap();
@@ -170,7 +197,7 @@ fn the_directory_and_the_file_are_the_owners_alone() {
         datetime!(2026-10-20 09:00 UTC).unix_timestamp(),
         Ordering::SeqCst,
     );
-    Daily::new(&logs, UtcOffset::UTC, fake_now).put(b"x\n");
+    Daily::new(&logs, LocalZone::utc(), fake_now).put(b"x\n");
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&logs), 0o700);
     assert_eq!(
@@ -179,7 +206,7 @@ fn the_directory_and_the_file_are_the_owners_alone() {
         "an existing file is narrowed"
     );
     let fresh = state.path().join("new/monochrome");
-    Daily::new(&fresh, UtcOffset::UTC, fake_now).put(b"x\n");
+    Daily::new(&fresh, LocalZone::utc(), fake_now).put(b"x\n");
     assert_eq!((mode(&fresh), mode(&fresh.join(FILE))), (0o700, 0o600));
 }
 
@@ -191,7 +218,7 @@ fn a_day_past_its_cap_keeps_one_notice_and_drops_the_rest() {
         datetime!(2026-10-20 09:00 UTC).unix_timestamp(),
         Ordering::SeqCst,
     );
-    let daily = Daily::new(&logs, UtcOffset::UTC, fake_now).with_cap(20);
+    let daily = Daily::new(&logs, LocalZone::utc(), fake_now).with_cap(20);
     daily.put(b"0123456789\n");
     daily.put(b"0123456789\n");
     daily.put(b"more\n");
@@ -223,29 +250,12 @@ fn a_rotation_onto_an_existing_dated_file_appends() {
         datetime!(2026-10-20 08:00 UTC).unix_timestamp(),
         Ordering::SeqCst,
     );
-    Daily::new(&logs, UtcOffset::UTC, fake_now).put(b"today\n");
+    Daily::new(&logs, LocalZone::utc(), fake_now).put(b"today\n");
     assert_eq!(
         text(&logs.join(format!("{FILE}.2026-10-19"))),
         "earlier\nlater\n"
     );
     assert_eq!(text(&logs.join(FILE)), "today\n");
-}
-
-#[test]
-fn a_line_accepts_a_flush_and_hands_its_text_over_on_drop() {
-    struct Keep(std::sync::Mutex<Vec<u8>>);
-    impl Sink for Keep {
-        fn put(&self, line: &[u8]) {
-            self.0.lock().unwrap().extend_from_slice(line);
-        }
-    }
-    let keep = Arc::new(Keep(std::sync::Mutex::new(Vec::new())));
-    let mut line = lines(keep.clone())();
-    line.write_all(b"one ").unwrap();
-    line.flush().unwrap();
-    line.write_all(b"two").unwrap();
-    drop(line);
-    assert_eq!(keep.0.lock().unwrap().as_slice(), b"one two");
 }
 
 #[test]

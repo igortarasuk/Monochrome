@@ -8,7 +8,8 @@ use mono_core::rules::plan_draft::Item;
 use mono_core::rules::sprint::format_date;
 use mono_core::settings::{LinearSettings, Scope, Setting, Settings};
 use mono_core::store::planning;
-use time::{Date, OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::{Date, OffsetDateTime};
 
 use super::model::detail::{DetailDoc, Failed, Op, TimeOp};
 use super::model::doc::{SprintDoc, SprintSettings, build_doc};
@@ -21,18 +22,18 @@ use mono_core::rules::planning::summary;
 
 pub(crate) fn fetch(
     db: Option<&Path>,
-    offset: UtcOffset,
+    zone: &LocalZone,
     now: OffsetDateTime,
     which: Which,
 ) -> Result<Arc<SprintDoc>, String> {
     let (client, linear) = client_with(store_path(db)?)?;
-    fetch_with(&client, &linear, offset, now, which)
+    fetch_with(&client, &linear, zone, now, which)
 }
 
 pub(crate) fn fetch_with(
     client: &Client,
     linear: &LinearSettings,
-    offset: UtcOffset,
+    zone: &LocalZone,
     now: OffsetDateTime,
     which: Which,
 ) -> Result<Arc<SprintDoc>, String> {
@@ -42,7 +43,7 @@ pub(crate) fn fetch_with(
     let settings = SprintSettings {
         target: u32::from(linear.week_target_hours),
     };
-    let mut doc = build_doc(sprint, &labels, settings, offset, now);
+    let mut doc = build_doc(sprint, &labels, settings, zone, now);
     doc.refresh_secs = linear.refresh_secs;
     Ok(Arc::new(doc))
 }
@@ -215,7 +216,7 @@ pub(crate) fn create_with(
 impl CalendarView {
     pub(super) fn effect(&mut self, e: Effect) -> iced::Task<super::Msg> {
         let db = self.db.clone();
-        let offset = self.offset;
+        let zone = self.zone.clone();
         match e {
             Effect::Wait { seq } => {
                 let nap = self.pool.sleep(super::model::TICK);
@@ -230,7 +231,7 @@ impl CalendarView {
                 &self.pool,
                 move || {
                     let now = OffsetDateTime::now_utc();
-                    fetch(db.as_deref(), offset, now, which)
+                    fetch(db.as_deref(), &zone, now, which)
                 },
                 move |r| Msg::Loaded {
                     generation,

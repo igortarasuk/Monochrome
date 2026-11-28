@@ -41,7 +41,7 @@ aho-corasick = { version = "1.1", default-features = false, features = ["std", "
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde", "local-offset"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde"] }
 rmcp = { version = "3.9.0", default-features = false, features = ["server", "macros", "transport-io"] }
 chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc", "getrandom"] }
 x25519-dalek = { version = "=2.0.1", default-features = false, features = ["static_secrets", "zeroize"] }

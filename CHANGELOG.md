@@ -22,6 +22,10 @@ a minor release can contain breaking changes.
 
 ### Fixed
 
+- Times are shown in the offset they had at that moment, not today's: a summer audit event no
+  longer appears an hour off in winter, and "today", "7 days", the calendar day and "mute until
+  tomorrow" follow the daylight saving switch, also in a session that stays open across one. The
+  log file's day rotates at local midnight on both sides of a switch.
 - A large message sent while the agent streams no longer freezes the session, and the session can
   be ended while the message is still being delivered.
 - Infrastructure nodes and stage notes written by an agent are recorded as the agent's and its

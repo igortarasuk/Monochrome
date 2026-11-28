@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mono_core::editor::EditorModel;
+use mono_core::zone::LocalZone;
 use mono_git::parse::blame::BlameLine;
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use super::Effect;
 use super::RepoModel;
@@ -179,11 +180,11 @@ pub struct InlineBlame {
     pub card: Option<BlameCard>,
 }
 
-pub fn card_date(t: i64, offset: UtcOffset) -> String {
+pub fn card_date(t: i64, zone: &LocalZone) -> String {
     let Ok(t) = OffsetDateTime::from_unix_timestamp(t) else {
         return String::new();
     };
-    let t = t.to_offset(offset);
+    let t = zone.to_local(t);
     format!(
         "{:02}/{:02}/{:04} {:02}:{:02}",
         t.day(),
@@ -194,13 +195,13 @@ pub fn card_date(t: i64, offset: UtcOffset) -> String {
     )
 }
 
-pub fn card_of(b: &BlameLine, message: Option<&str>, offset: UtcOffset) -> Option<BlameCard> {
+pub fn card_of(b: &BlameLine, message: Option<&str>, zone: &LocalZone) -> Option<BlameCard> {
     let oid = b.oid.clone()?;
     Some(BlameCard {
         author: b.author.clone(),
         email: b.author_mail.clone(),
         message: message.map_or_else(|| b.summary.clone(), str::to_owned),
-        date: card_date(b.author_time, offset),
+        date: card_date(b.author_time, zone),
         oid,
     })
 }
@@ -218,7 +219,7 @@ pub fn inline_blame(
     blames: &Blames,
     blame: &[BlameLine],
     now_unix: i64,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> Option<InlineBlame> {
     let doc = model.doc();
     let line = doc.line_col(doc.selection().head).0;
@@ -238,7 +239,7 @@ pub fn inline_blame(
             entry.author,
             blame_age(now_unix, entry.author_time)
         ),
-        card: card_of(entry, blames.message(oid), offset),
+        card: card_of(entry, blames.message(oid), zone),
     })
 }
 
@@ -274,13 +275,13 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub fn inline_blame_of(&self, group: u32, rel: &str, offset: UtcOffset) -> Option<InlineBlame> {
+    pub fn inline_blame_of(&self, group: u32, rel: &str, zone: &LocalZone) -> Option<InlineBlame> {
         let blames = &self.editors.blames;
         if !blames.enabled || group != self.tabs.focus_group() {
             return None;
         }
         let (lines, now) = blames.of(rel)?;
-        inline_blame(self.editors.model(rel)?, blames, lines, now, offset)
+        inline_blame(self.editors.model(rel)?, blames, lines, now, zone)
     }
 
     pub(super) fn card_opened(&mut self, oid: &str) -> Vec<Effect> {

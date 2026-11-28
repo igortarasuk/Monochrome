@@ -4,7 +4,7 @@ use iced::widget::{column, row};
 use iced::{Element, Length};
 use mono_core::domain::{Mono, MonoId, RepoId};
 use mono_core::store::sessions::Listed;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use super::editor::NOT_SET;
 use super::jobs::Catalog;
@@ -148,7 +148,7 @@ impl PageModel {
         &'a self,
         l: Look,
         list: &'a VirtualList,
-        offset: UtcOffset,
+        zone: &LocalZone,
     ) -> Element<'a, Msg> {
         let settings = kit::button::secondary(l, "Settings", Some(Msg::OpenSettings));
         let m = match &self.catalog {
@@ -191,7 +191,7 @@ impl PageModel {
         }
         let sessions = column![
             kit::section::section_label(l, "Sessions", None),
-            self.sessions_view(l, list, offset)
+            self.sessions_view(l, list, zone)
         ]
         .spacing(theme::MAX_PAD)
         .width(Length::Fill)
@@ -226,7 +226,7 @@ impl PageModel {
         &'a self,
         l: Look,
         list: &'a VirtualList,
-        offset: UtcOffset,
+        zone: &LocalZone,
     ) -> Element<'a, Msg> {
         match &self.sessions {
             None => muted(l, "Reading sessions…").into(),
@@ -238,7 +238,7 @@ impl PageModel {
                     let s = &rows[ix];
                     let title = s.title.as_deref().unwrap_or("Session");
                     let first = l.text(title).wrapping(Wrapping::None).into();
-                    let foot = foot(s, offset);
+                    let foot = foot(s, zone);
                     kit::row::two_line_text(l, first, foot, RowState::Rest, None)
                 },
                 Msg::Scrolled,
@@ -257,11 +257,10 @@ fn knobs_line(m: &Mono) -> String {
     )
 }
 
-fn foot(s: &Listed, offset: UtcOffset) -> String {
+fn foot(s: &Listed, zone: &LocalZone) -> String {
     let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
-    let at = s
-        .started_at
-        .to_offset(offset)
+    let at = zone
+        .to_local(s.started_at)
         .format(&format)
         .unwrap_or_default();
     let state = if s.ended_at.is_none() {

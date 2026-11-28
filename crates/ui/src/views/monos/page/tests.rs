@@ -51,7 +51,7 @@ fn loaded(monos: Vec<Mono>, working: Vec<MonoId>) -> (PageModel, Vec<Effect>, Re
 
 fn sees(p: &PageModel, texts: &[&str]) {
     let list = VirtualList::token("t", Look::row2);
-    let mut ui = simulator(p.view(Look::DEFAULT, &list, UtcOffset::UTC));
+    let mut ui = simulator(p.view(Look::DEFAULT, &list, &LocalZone::utc()));
     for t in texts {
         assert!(ui.find(*t).is_ok(), "{t}");
     }
@@ -186,12 +186,30 @@ fn the_page_shows_the_mono_its_knobs_projects_and_sessions() {
 fn presses_send_new_session_and_settings() {
     let (p, _, _) = loaded(vec![mono("Laya")], vec![]);
     let list = VirtualList::token("t", Look::row2);
-    let mut ui = simulator(p.view(Look::DEFAULT, &list, UtcOffset::UTC));
+    let mut ui = simulator(p.view(Look::DEFAULT, &list, &LocalZone::utc()));
     ui.click("New session").unwrap();
     ui.click("Settings").unwrap();
     let msgs: Vec<_> = ui.into_messages().collect();
     assert!(
         matches!(msgs.as_slice(), [Msg::NewSession, Msg::OpenSettings]),
         "{msgs:?}"
+    );
+}
+
+#[test]
+fn a_session_foot_wears_the_offset_of_its_own_side_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    let mut s = listed(None, true, false);
+    s.started_at = datetime!(2026-07-15 12:05 UTC);
+    assert!(
+        foot(&s, &kyiv).contains("2026-07-15 15:05"),
+        "{}",
+        foot(&s, &kyiv)
+    );
+    s.started_at = datetime!(2026-01-15 12:05 UTC);
+    assert!(
+        foot(&s, &kyiv).contains("2026-01-15 14:05"),
+        "{}",
+        foot(&s, &kyiv)
     );
 }

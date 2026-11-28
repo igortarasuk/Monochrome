@@ -387,7 +387,7 @@ impl App {
             Message::Run(Action::OpenSettings),
         );
         let tip = format!("Memory search: {}", state.detail());
-        kit::button::with_tip(l, face, tip, iced::widget::tooltip::Position::Top)
+        kit::tip::with_tip(l, face, tip, iced::widget::tooltip::Position::Top)
     }
 
     pub(super) fn status_bar<'a>(&'a self, l: Look) -> Element<'a, Message> {

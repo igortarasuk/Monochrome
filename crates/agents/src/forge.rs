@@ -115,9 +115,7 @@ impl Runner for ToolRunner {
     }
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-pub fn path_runners() -> RunnerFor {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+pub fn path_runners(path: std::ffi::OsString) -> RunnerFor {
     Arc::new(move |forge| Ok(Box::new(ToolRunner::locate(forge, &path)?) as Box<dyn Runner>))
 }
 

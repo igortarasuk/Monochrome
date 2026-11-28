@@ -10,7 +10,7 @@ use iced::widget::text_editor;
 use iced::{Element, Task};
 use mono_core::domain::{RepoId, SessionId};
 use mono_core::store::profiles::Profiled;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 
 use self::model::{Effect, NotesModel, Project};
 use crate::pages::{Ask, Env, Host, Roster, Step};
@@ -50,7 +50,7 @@ fn died<T>() -> Result<T, String> {
 pub(crate) struct NotesView {
     pool: Pool,
     db: Option<PathBuf>,
-    offset: UtcOffset,
+    zone: LocalZone,
     trust: Trust,
     pub(crate) model: NotesModel,
     list: VirtualList,
@@ -62,11 +62,11 @@ pub(crate) struct NotesView {
 }
 
 impl NotesView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset, trust: Trust) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone, trust: Trust) -> Self {
         Self {
             pool,
             db,
-            offset,
+            zone,
             trust,
             model: NotesModel::default(),
             list: VirtualList::token(LIST_ID, Look::row2),
@@ -161,9 +161,9 @@ impl NotesView {
                 repo,
                 query,
             } => {
-                let (offset, who) = (self.offset, self.who.clone());
+                let (zone, who) = (self.zone.clone(), self.who.clone());
                 self.pool.task(
-                    move || jobs::load(db.as_deref(), (repo, &who), &query, offset),
+                    move || jobs::load(db.as_deref(), (repo, &who), &query, &zone),
                     move |r| {
                         Msg::Model(M::Loaded {
                             generation,
@@ -241,7 +241,7 @@ impl Host for NotesView {
         Self::new(
             env.pool.clone(),
             env.db.clone(),
-            env.offset,
+            env.zone.clone(),
             env.wiring.trust(),
         )
     }

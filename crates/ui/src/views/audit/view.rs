@@ -482,7 +482,7 @@ impl AuditView {
                 one = one.push(tag_in(l, None, c.label, c.tone));
             }
         }
-        let parts = meta_parts(h, project, self.offset);
+        let parts = meta_parts(h, project, &self.zone);
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let state = if selected {
             RowState::Selected
@@ -542,10 +542,7 @@ impl AuditView {
 
     fn detail_parts(&self, h: &Hit) -> Vec<String> {
         let m = &self.model;
-        let mut parts = vec![
-            when(&h.at, self.offset),
-            h.session.chars().take(8).collect(),
-        ];
+        let mut parts = vec![when(&h.at, &self.zone), h.session.chars().take(8).collect()];
         if let Some(p) = m.project_name(h.repo.as_deref()).or(h.repo.as_deref()) {
             parts.push(p.to_owned());
         }

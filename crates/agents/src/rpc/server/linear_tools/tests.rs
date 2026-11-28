@@ -90,7 +90,7 @@ async fn only_the_planner_session_may_send_a_week_plan() {
         linear: Some(LinearAccess {
             client,
             path_env: OsString::new(),
-            offset: UtcOffset::UTC,
+            zone: LocalZone::utc(),
         }),
     });
     let mut heard = state.bus.subscribe();

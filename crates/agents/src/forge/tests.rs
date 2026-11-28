@@ -199,14 +199,20 @@ fn locating_a_missing_tool_names_it() {
 }
 
 #[test]
-fn path_runners_find_tools_over_the_process_path() {
-    let runners = path_runners();
+fn path_runners_look_in_the_given_path_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let none = path_runners(std::ffi::OsString::new());
+    let dir = tempfile::tempdir().unwrap();
     for forge in [Forge::GitLab, Forge::GitHub] {
-        match runners(forge) {
-            Ok(_) => {}
+        match none(forge) {
             Err(Error::MissingTool(t)) => assert_eq!(t, forge.tool()),
-            Err(e) => panic!("{e}"),
+            other => panic!("{:?}", other.map(|_| ())),
         }
+        let tool = dir.path().join(forge.tool());
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let there = path_runners(dir.path().as_os_str().to_owned());
+        assert!(there(forge).is_ok(), "{} on the given path", forge.tool());
     }
 }
 
@@ -215,7 +221,13 @@ fn mr_for_branch_in_a_repository_without_origin_is_a_git_error() {
     let dir = tempfile::tempdir().unwrap();
     let git = Git::locate().unwrap();
     git.raw(dir.path(), &["init", "-q"], QUERY).unwrap();
-    let err = mr_for_branch(&git, &path_runners(), dir.path(), "x").unwrap_err();
+    let err = mr_for_branch(
+        &git,
+        &path_runners(std::ffi::OsString::new()),
+        dir.path(),
+        "x",
+    )
+    .unwrap_err();
     assert!(matches!(err, Error::Git(_)), "{err}");
 }
 

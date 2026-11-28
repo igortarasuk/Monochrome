@@ -6,9 +6,10 @@ use mono_core::domain::{MonoId, SessionId};
 use mono_core::events::{Event, WeekPlan};
 use mono_core::settings::LinearSettings;
 use mono_core::store::monos;
+use mono_core::zone::LocalZone;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use time::{Date, OffsetDateTime, UtcOffset};
+use time::{Date, OffsetDateTime};
 
 use super::super::proto::RpcError;
 use super::caller::Caller;
@@ -23,7 +24,7 @@ pub type LinearClient = Arc<dyn Fn() -> Result<(Client, LinearSettings), String>
 pub struct LinearAccess {
     pub client: LinearClient,
     pub path_env: OsString,
-    pub offset: UtcOffset,
+    pub zone: LocalZone,
 }
 
 fn access(state: &Arc<State>) -> Result<LinearAccess, RpcError> {
@@ -37,8 +38,8 @@ fn refused(e: impl std::fmt::Display) -> RpcError {
     RpcError::refused(&e.to_string())
 }
 
-fn today(offset: UtcOffset) -> Date {
-    OffsetDateTime::now_utc().to_offset(offset).date()
+fn today(zone: &LocalZone) -> Date {
+    zone.date_at(OffsetDateTime::now_utc())
 }
 
 fn connect(a: &LinearAccess) -> Result<(Client, LinearSettings, Team), RpcError> {
@@ -125,7 +126,7 @@ pub(super) async fn create(
         let classify = |t: &str, d: &str, projects: &[String], tags: &[String]| {
             claude.as_ref()?.classify(t, d, projects, tags)
         };
-        json(flow::create(&client, &team, &f, today(a.offset), &classify).map_err(refused)?)
+        json(flow::create(&client, &team, &f, today(&a.zone), &classify).map_err(refused)?)
     })
     .await
 }
@@ -136,7 +137,7 @@ pub(super) async fn update(state: &Arc<State>, p: &Map<String, Value>) -> Result
     let f = fields(p)?;
     blocking(move || {
         let (client, _, team) = connect(&a)?;
-        json(flow::edit(&client, &team, &id, &f, today(a.offset)).map_err(refused)?)
+        json(flow::edit(&client, &team, &id, &f, today(&a.zone)).map_err(refused)?)
     })
     .await
 }
@@ -154,7 +155,7 @@ pub(super) async fn start(state: &Arc<State>, p: &Map<String, Value>) -> Result<
             &id,
             comment.as_deref(),
             due.as_deref(),
-            today(a.offset),
+            today(&a.zone),
         );
         json(out.map_err(refused)?)
     })
@@ -172,7 +173,7 @@ pub(super) async fn close(state: &Arc<State>, p: &Map<String, Value>) -> Result<
     };
     blocking(move || {
         let (client, _, team) = connect(&a)?;
-        json(flow::close(&client, &team, &id, &c, today(a.offset)).map_err(refused)?)
+        json(flow::close(&client, &team, &id, &c, today(&a.zone)).map_err(refused)?)
     })
     .await
 }
@@ -288,7 +289,7 @@ pub(super) async fn plan(
         let mut team = flow::team(&client, &settings.team).map_err(refused)?;
         team.pinned.clone_from(&settings.projects);
         let spec = spec.unwrap_or_else(|| "current".to_owned());
-        let ready = flow::plan(&client, &team, &spec, rows, a.offset).map_err(refused)?;
+        let ready = flow::plan(&client, &team, &spec, rows, &a.zone).map_err(refused)?;
         bus.publish(Event::WeekPlan(WeekPlan {
             session,
             cycle: ready.cycle,

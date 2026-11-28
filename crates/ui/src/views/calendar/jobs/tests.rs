@@ -25,7 +25,7 @@ fn without_a_token_or_key_file_every_job_asks_for_one() {
     let (_d, db) = db();
     let doc = sample_doc();
     assert_eq!(
-        fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).unwrap_err(),
+        fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).unwrap_err(),
         NO_KEY
     );
     assert_eq!(
@@ -47,7 +47,7 @@ fn a_fetch_reads_team_cycle_and_labels_into_one_snapshot() {
     ]);
     let (_d, _k, db) = linked(&endpoint);
     let now = datetime!(2026-10-16 08:00 UTC);
-    let doc = fetch(Some(&db), UtcOffset::UTC, now, Which::Active).unwrap();
+    let doc = fetch(Some(&db), &LocalZone::utc(), now, Which::Active).unwrap();
     let seen = server.join().unwrap();
     assert_eq!(seen.len(), 3);
     assert!(seen[0].contains("lin_api_test"));
@@ -60,7 +60,7 @@ fn a_fetch_reads_team_cycle_and_labels_into_one_snapshot() {
 fn a_failed_fetch_is_one_line() {
     let (endpoint, server) = serve(vec![(401, fixture("unauthorized.json"))]);
     let (_d, _k, db) = linked(&endpoint);
-    let err = fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).unwrap_err();
+    let err = fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).unwrap_err();
     server.join().unwrap();
     assert!(err.contains("rejected the api key"), "{err}");
 }
@@ -116,7 +116,7 @@ fn the_stored_token_is_sent_and_wins_over_the_key_file() {
     let (_d, _k, db) = linked(&endpoint);
     let s = Settings::open_at(&db).unwrap();
     s.set_secret(Setting::LinearToken, "lin_api_token").unwrap();
-    fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).unwrap();
+    fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).unwrap();
     let seen = server.join().unwrap();
     assert!(seen[0].contains("lin_api_token"), "{}", seen[0]);
     assert!(!seen[0].contains("lin_api_test"));
@@ -134,11 +134,11 @@ fn a_token_alone_is_enough_without_a_key_file() {
     set(&db, Setting::LinearTeam, "ENG");
     let s = Settings::open_at(&db).unwrap();
     s.set_secret(Setting::LinearToken, "lin_api_token").unwrap();
-    assert!(fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).is_ok());
+    assert!(fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).is_ok());
     server.join().unwrap();
     s.clear_secret(Setting::LinearToken).unwrap();
     assert_eq!(
-        fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).unwrap_err(),
+        fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).unwrap_err(),
         NO_KEY,
         "cleared: back to the key file, which is not set"
     );
@@ -154,7 +154,7 @@ fn stepping_reads_the_neighbours_from_the_captured_replies() {
             (200, fixture("labels.json")),
         ]);
         let (_d, _k, db) = linked(&endpoint);
-        let doc = fetch(Some(&db), UtcOffset::UTC, now, Which::Number(n)).unwrap();
+        let doc = fetch(Some(&db), &LocalZone::utc(), now, Which::Number(n)).unwrap();
         let seen = server.join().unwrap();
         assert!(seen[1].contains(&format!("\"number\":{n}")), "{}", seen[1]);
         assert_eq!(doc.cycle.as_ref().unwrap().number, n);
@@ -170,7 +170,7 @@ fn a_cycle_that_does_not_exist_is_an_empty_snapshot() {
         (200, fixture("labels.json")),
     ]);
     let (_d, _k, db) = linked(&endpoint);
-    let doc = fetch(Some(&db), UtcOffset::UTC, NOW, Which::Number(999)).unwrap();
+    let doc = fetch(Some(&db), &LocalZone::utc(), NOW, Which::Number(999)).unwrap();
     server.join().unwrap();
     assert!(doc.cycle.is_none() && doc.issues.is_empty());
 }
@@ -193,7 +193,7 @@ fn a_fetch_whose_labels_are_refused_is_one_line() {
         (401, fixture("unauthorized.json")),
     ]);
     let (_d, _k, db) = linked(&endpoint);
-    let err = fetch(Some(&db), UtcOffset::UTC, NOW, Which::Active).unwrap_err();
+    let err = fetch(Some(&db), &LocalZone::utc(), NOW, Which::Active).unwrap_err();
     server.join().unwrap();
     assert!(err.contains("rejected the api key"), "{err}");
 }
@@ -226,7 +226,7 @@ fn a_week_target_that_cannot_be_stored_says_why() {
 fn a_missing_data_directory_never_says_token() {
     let doc = sample_doc();
     let errors = [
-        fetch(None, UtcOffset::UTC, NOW, Which::Active).unwrap_err(),
+        fetch(None, &LocalZone::utc(), NOW, Which::Active).unwrap_err(),
         mutate(None, "id-1", &Op::Due { due: None })
             .unwrap_err()
             .error,

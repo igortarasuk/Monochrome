@@ -177,8 +177,11 @@ pub fn alive(pid: i64) -> bool {
 
 impl Queue {
     pub fn open(dir: &Path) -> Result<Self> {
-        let _ = private_dir(dir);
-        let _ = private_db(&dir.join(FILE));
+        for hardened in [private_dir(dir), private_db(&dir.join(FILE))] {
+            if let Err(e) = hardened {
+                tracing::warn!(dir = %dir.display(), "queue not made private: {e}");
+            }
+        }
         let mut conn = Connection::open(dir.join(FILE))?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;

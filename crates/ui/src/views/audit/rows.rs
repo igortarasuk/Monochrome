@@ -5,13 +5,13 @@ use std::sync::Arc;
 use iced::alignment::Vertical;
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Column, button, container, row, space, stack};
-use iced::{Border, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 
 use super::Msg;
 use super::doc::{Doc, Gutter, Row};
 use super::model::{self, Facts, Pane, Selected};
 use crate::icons::ui::Ui;
-use crate::kit::button::glyph_button;
+use crate::kit::button::{flat, glyph_button, hot};
 use crate::kit::row::SCROLLBAR;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::mono_width;
@@ -319,19 +319,7 @@ pub(crate) fn press_row(
         .width(Length::Fill)
         .height(h)
         .on_press(press)
-        .style(move |_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let bg = fill.or(hot.then_some(raised));
-            button::Style {
-                background: bg.map(|c| color(c).into()),
-                text_color: color(theme::TEXT),
-                border: Border {
-                    radius: l.radius_row().into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }
-        })
+        .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), theme::TEXT))
         .into()
 }
 

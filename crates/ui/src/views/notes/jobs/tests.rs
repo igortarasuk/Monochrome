@@ -62,7 +62,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(doc.rows.len(), 1);
@@ -85,7 +85,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &q,
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(doc.rows[0].title, "T");
@@ -96,7 +96,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap_err();
     assert_eq!(gone, "the project is gone");
@@ -111,7 +111,7 @@ fn pin_unpin_and_delete_run_and_say_so() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap()
     .rows[0]
@@ -124,7 +124,7 @@ fn pin_unpin_and_delete_run_and_say_so() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert!(doc.rows[0].pinned);
@@ -184,7 +184,7 @@ fn capture_files_into_the_sessions_project_with_its_link() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     let r = &doc.rows[0];
@@ -237,7 +237,7 @@ fn a_shared_note_wears_its_badge_and_delete_retracts_it_from_the_tenant() {
     let db = Some(f.db.as_path());
     save(db, f.repo, None, ("t", "b", "todo")).unwrap();
     let any = Profiled::Any;
-    let id = load(db, (f.repo, &any), &Query::default(), UtcOffset::UTC)
+    let id = load(db, (f.repo, &any), &Query::default(), &LocalZone::utc())
         .unwrap()
         .rows[0]
         .id;
@@ -249,7 +249,7 @@ fn a_shared_note_wears_its_badge_and_delete_retracts_it_from_the_tenant() {
         body: "x".into(),
     };
     shares::record_out(store.conn(), &out, OffsetDateTime::now_utc()).unwrap();
-    let row = load(db, (f.repo, &any), &Query::default(), UtcOffset::UTC)
+    let row = load(db, (f.repo, &any), &Query::default(), &LocalZone::utc())
         .unwrap()
         .rows[0]
         .clone();

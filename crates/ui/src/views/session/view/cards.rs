@@ -2,7 +2,7 @@ use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::tooltip::Position;
 use iced::widget::{column, container, row};
-use iced::{Border, Element, Length};
+use iced::{Element, Length};
 
 use super::{
     ALLOW, ALWAYS, APPROVAL_ID, FULL_INPUT, GAP, PERMIT_ALLOW, PERMIT_DENY, SKIP, TX_TOP,
@@ -73,25 +73,14 @@ pub(crate) fn approval<'a>(
     .align_y(Vertical::Center)
     .wrap();
     Some(
-        container(body.push(buttons))
+        kit::card::outlined(l, edge, body.push(buttons))
             .id(APPROVAL_ID)
-            .padding(kit::card::PAD)
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(color(l.raised()).into()),
-                border: Border {
-                    color: color(edge),
-                    width: 1.0,
-                    radius: l.radius_popover().into(),
-                },
-                ..Default::default()
-            })
             .into(),
     )
 }
 
 pub(super) fn gate_notice<'a>(l: Look, text: &str) -> Element<'a, Msg> {
-    let close = kit::button::with_tip(
+    let close = kit::tip::with_tip(
         l,
         kit::button::icon_button_small(l, Ui::X, Some(Msg::GateNoticeClose)),
         NOTICE_CLOSE.to_owned(),
@@ -181,19 +170,7 @@ pub(super) fn env_card<'a>(l: Look, id: TabId, seq: u64, ask: &EnvAsk) -> Elemen
         buttons,
     ]
     .spacing(GAP);
-    container(body)
-        .padding(kit::card::PAD)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(color(l.raised()).into()),
-            border: Border {
-                color: color(theme::WAITING),
-                width: 1.0,
-                radius: l.radius_popover().into(),
-            },
-            ..Default::default()
-        })
-        .into()
+    kit::card::outlined(l, theme::WAITING, body).into()
 }
 
 fn input_block<'a>(l: Look, input: &str) -> Element<'a, Msg> {
@@ -209,10 +186,7 @@ fn input_block<'a>(l: Look, input: &str) -> Element<'a, Msg> {
     container(scroll)
         .max_height(l.row_h() * CARD_ROWS)
         .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(color(l.bg()).into()),
-            ..Default::default()
-        })
+        .style(move |_| kit::line::fill(l.bg()))
         .into()
 }
 
@@ -375,18 +349,7 @@ impl SessionView {
                     .wrapping(Wrapping::WordOrGlyph),
             );
         }
-        let card = container(body.push(buttons))
-            .padding(kit::card::PAD)
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(color(l.raised()).into()),
-                border: Border {
-                    color: color(theme::WAITING),
-                    width: 1.0,
-                    radius: l.radius_popover().into(),
-                },
-                ..Default::default()
-            });
+        let card = kit::card::outlined(l, theme::WAITING, body.push(buttons));
         Some(card.into())
     }
 
@@ -411,18 +374,7 @@ impl SessionView {
             .align_y(Vertical::Center),
         ]
         .spacing(GAP);
-        let card = container(body)
-            .padding(kit::card::PAD)
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(color(l.raised()).into()),
-                border: Border {
-                    color: color(theme::WAITING),
-                    width: 1.0,
-                    radius: l.radius_popover().into(),
-                },
-                ..Default::default()
-            });
+        let card = kit::card::outlined(l, theme::WAITING, body);
         Some(card.into())
     }
 }

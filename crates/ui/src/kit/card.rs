@@ -1,9 +1,10 @@
 use iced::widget::{button, container};
 use iced::{Border, Element, Length};
 
+use crate::kit::button::hot;
 use crate::theme::{self, Look, color};
 
-pub(crate) const PAD: f32 = 8.0;
+pub(crate) const PAD: f32 = theme::MAX_PAD;
 
 pub(crate) fn card<'a, M: 'a>(l: Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     container(content)
@@ -24,6 +25,27 @@ fn style(l: Look) -> container::Style {
         shadow: theme::raised_shadow(),
         ..Default::default()
     }
+}
+
+/// A raised panel with a one-pixel outline in `tone` and no shadow: a question the app asks, an
+/// approval, a notice that wants an answer. The caller sets an id or a width if it needs one.
+pub(crate) fn outlined<'a, M: 'a>(
+    l: Look,
+    tone: u32,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    container(content)
+        .padding(PAD)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(color(l.raised()).into()),
+            border: Border {
+                color: color(tone),
+                width: 1.0,
+                radius: l.radius_popover().into(),
+            },
+            ..container::Style::default()
+        })
 }
 
 fn left_line<'a, M: 'a>(tone: u32, r: f32) -> Element<'a, M> {
@@ -62,8 +84,11 @@ pub(crate) enum Edge {
 }
 
 fn button_style(l: Look, edge: Edge, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let fill = if hot { l.selected() } else { l.raised() };
+    let fill = if hot(status) {
+        l.selected()
+    } else {
+        l.raised()
+    };
     let line = match edge {
         Edge::Plain => l.border_strong(),
         Edge::Selected => theme::ACCENT,

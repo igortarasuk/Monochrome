@@ -1335,3 +1335,24 @@ fn amend_uses_the_default_branchs_own_remote_not_origin() {
     let text = why(amend(&e, &a, &default_main(false)));
     assert!(text.contains("already on up/main"), "{text}");
 }
+
+#[test]
+fn a_timeout_removing_the_config_section_does_not_undo_the_deletion() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    let d = e.repo("r");
+    e.out(&d, &["branch", "gone"]);
+    e.out(&d, &["config", "branch.gone.remote", "origin"]);
+    let oid = e.out(&d, &["rev-parse", "gone"]);
+    let wrapper = e.root.path().join("slow-config-git");
+    let real = e.git.binary.display();
+    std::fs::write(
+        &wrapper,
+        format!("#!/bin/sh\n[ \"$1\" = config ] && exec sleep 30\nexec '{real}' \"$@\"\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let slow = Git::new(wrapper).with_timeout_cap(Duration::from_secs(2));
+    mono_git::ops::delete_branch(&slow, &d, "gone", &oid).unwrap();
+    assert_eq!(e.out(&d, &["branch", "--list", "gone"]), "");
+}

@@ -23,7 +23,6 @@ pub const TEXT: u32 = 0xc9c4bc;
 pub const TEXT_STRONG: u32 = 0xefebe4;
 pub const TEXT_MUTED: u32 = 0x948e85;
 pub const TEXT_FAINT: u32 = 0x67625b;
-pub const DIFF_HEADER_BG: u32 = 0x23211e;
 pub const ACCENT: u32 = 0x8e9cf5;
 pub const ACCENT_TEXT: u32 = 0x161513;
 pub const ACCENT_TEXT_BLACK: u32 = 0x0b0a09;
@@ -64,7 +63,7 @@ pub const SYN_PUNCT: u32 = 0xabb2bf;
 pub const SYN_TAG: u32 = 0xe57d85;
 pub const SYN_ATTRIBUTE: u32 = 0xd19a66;
 #[cfg(test)]
-pub(crate) const CHROME: [u32; 19] = [
+pub(crate) const CHROME: [u32; 18] = [
     BG,
     SURFACE,
     SURFACE_HI,
@@ -76,7 +75,6 @@ pub(crate) const CHROME: [u32; 19] = [
     TEXT_STRONG,
     TEXT_MUTED,
     TEXT_FAINT,
-    DIFF_HEADER_BG,
     BG_BLACK,
     SURFACE_BLACK,
     SURFACE_HI_BLACK,

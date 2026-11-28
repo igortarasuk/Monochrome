@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, row, space};
+use iced::widget::{column, container, row, space};
 use iced::{Border, Element, Length};
 use mono_core::diagnostics::Tool;
 use mono_core::domain::RepoId;
@@ -96,11 +96,7 @@ fn lint_check<'a>(
     on: bool,
     msg: impl Fn(bool) -> Msg + 'a,
 ) -> Element<'a, Msg> {
-    let check = checkbox(on)
-        .text_size(l.ui)
-        .font(theme::ui_font())
-        .style(move |_, status| kit::input::check_style(l, status))
-        .on_toggle(msg);
+    let check = kit::input::check(l, on).on_toggle(msg);
     container(check).id(id).into()
 }
 

@@ -49,7 +49,7 @@ const COMPOSER_ROWS: f32 = 40.0 / 24.0;
 const TX_TOP: f32 = 12.0;
 const KNOB_MAX: usize = 24;
 const KNOB_MARKED_MAX: usize = 16;
-const GAP: f32 = 8.0;
+const GAP: f32 = theme::MAX_PAD;
 pub(crate) static PLACEHOLDER: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| crate::keymap::keys("Ask or build · Ctrl+Enter sends"));
 pub(crate) const SEND_TIP: &str = "Send";
@@ -279,7 +279,7 @@ impl SessionView {
                 .height(crate::tabs::tab_height(l)),
         );
         let tool = |g: Ui, tip: &str, press: Msg| {
-            kit::button::with_tip(
+            kit::tip::with_tip(
                 l,
                 kit::button::icon_button_small(l, g, Some(press)),
                 tip.to_owned(),
@@ -503,7 +503,7 @@ impl SessionView {
                 move |at| Msg::Knob(id, knob, (at.x, at.y)),
             );
             let tip = shown.tip(knob, project.get(knob));
-            chips = chips.push(kit::button::with_tip(l, chip, tip, Position::Top));
+            chips = chips.push(kit::tip::with_tip(l, chip, tip, Position::Top));
         }
         let send = kit::button::primary_icon(
             l,
@@ -512,14 +512,14 @@ impl SessionView {
             open.then_some(Msg::Send(id)),
         );
         let save = kit::button::icon_button_maybe(l, Ui::Notepad, false, Some(Msg::SaveNote(id)));
-        let save = kit::button::with_tip(l, save, SAVE_NOTE_TIP.to_owned(), Position::Top);
+        let save = kit::tip::with_tip(l, save, SAVE_NOTE_TIP.to_owned(), Position::Top);
         let mut bottom = row![container(chips.wrap()).width(Length::Fill), save]
             .spacing(GAP)
             .align_y(Vertical::Center);
         if a.state == RunState::Running {
             let face = kit::button::icon_button(l, Ui::XCircle, false, Msg::Interrupt(id));
             let tip = INTERRUPT_TIP.to_owned();
-            bottom = bottom.push(kit::button::with_tip(l, face, tip, Position::Top));
+            bottom = bottom.push(kit::tip::with_tip(l, face, tip, Position::Top));
         }
         let bottom = bottom.push(send);
         let mut body = column![].spacing(GAP);
@@ -606,7 +606,7 @@ fn shot_row(l: Look, id: TabId, ix: usize, shot: &crate::clipboard::Pasted) -> E
         ]
         .spacing(2.0)
         .width(Length::Fill),
-        kit::button::with_tip(
+        kit::tip::with_tip(
             l,
             kit::button::icon_button(l, Ui::X, false, Msg::UnpasteOne(id, ix)),
             IMAGE_DROP.to_owned(),
@@ -835,21 +835,21 @@ fn header<'a>(l: Look, (t, a): (&Tab, &AgentTab), face: Face) -> Element<'a, Msg
         if review {
             let face = kit::button::secondary(l, REVIEW, Some(Msg::Review(id)));
             let tip = REVIEW_TIP.to_owned();
-            r = r.push(kit::button::with_tip(l, face, tip, Position::Bottom));
+            r = r.push(kit::tip::with_tip(l, face, tip, Position::Bottom));
         }
         if let Some(s) = audited.clone() {
             let face = kit::button::icon_button(l, Ui::ShieldCheck, false, Msg::OpenAudit(s));
             let tip = OPEN_AUDIT_TIP.to_owned();
-            r = r.push(kit::button::with_tip(l, face, tip, Position::Bottom));
+            r = r.push(kit::tip::with_tip(l, face, tip, Position::Bottom));
         }
         if fork {
             let face = kit::button::icon_button(l, Ui::GitBranch, false, Msg::SecondOpinion(id));
             let tip = SECOND_OPINION_TIP.to_owned();
-            r = r.push(kit::button::with_tip(l, face, tip, Position::Bottom));
+            r = r.push(kit::tip::with_tip(l, face, tip, Position::Bottom));
         }
         if stoppable {
             let stop = kit::button::icon_button(l, Ui::Stop, false, Msg::Stop(id));
-            r = r.push(kit::button::with_tip(
+            r = r.push(kit::tip::with_tip(
                 l,
                 stop,
                 STOP_TIP.to_owned(),
@@ -871,7 +871,7 @@ fn to_end_button<'a>(l: Look, id: TabId) -> Element<'a, Msg> {
     let glyph = ui::bare(Ui::ArrowLineDown, ui::size(l));
     let side = ui::size(l) + 2.0 * kit::card::PAD;
     let press = kit::card::card_button(l, glyph, kit::card::Edge::Plain, side, Msg::ToEnd(id));
-    let press = kit::button::with_tip(
+    let press = kit::tip::with_tip(
         l,
         container(press).width(side),
         TO_END_TIP.to_owned(),

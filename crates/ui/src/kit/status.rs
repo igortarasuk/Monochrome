@@ -1,13 +1,14 @@
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, container, row};
-use iced::{Border, Element, Length};
+use iced::{Element, Length};
 
 use crate::icons::ui::{self, Ui};
+use crate::kit::button::{flat, hot};
 use crate::theme::{self, Look, color};
 
 pub(crate) const GAP: f32 = 4.0;
-pub(crate) const PART_GAP: f32 = 8.0;
+pub(crate) const PART_GAP: f32 = theme::MAX_PAD;
 pub(crate) const PAD: f32 = 4.0;
 pub(crate) const EDGE: f32 = 6.0 - PAD;
 pub(crate) const SPACING: f32 = 4.0;
@@ -83,16 +84,7 @@ fn plain<'a, M: 'a>(l: Look, parts: Vec<Part>) -> Element<'a, M> {
 }
 
 fn style(l: Look, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: hot.then(|| color(l.raised()).into()),
-        text_color: color(theme::TEXT_MUTED),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
+    flat(l, hot(status).then(|| l.raised()), theme::TEXT_MUTED)
 }
 
 pub(crate) fn pressable<'a, M: Clone + 'a>(

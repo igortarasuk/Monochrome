@@ -30,7 +30,7 @@ pub(super) struct Config {
     pub(super) bus: Bus,
     pub(super) agents: AgentWiring,
     pub(super) pool: Pool,
-    pub(super) offset: time::UtcOffset,
+    pub(super) zone: mono_core::zone::LocalZone,
 }
 
 fn backend_info() -> Task<Message> {
@@ -61,12 +61,15 @@ impl App {
         let mut pages = Pages::new(&Env {
             pool: config.pool.clone(),
             db: config.db.clone(),
-            offset: config.offset,
+            zone: config.zone.clone(),
             wiring: config.agents.clone(),
             bus: config.bus.clone(),
         });
+        let search_path = config.agents.launch.search_path();
         let quick = views::quick::QuickView::new(config.pool.clone(), config.db.clone());
-        let mut rail = ProjectsView::new(config.pool.clone(), config.db.clone());
+        let mut rail =
+            ProjectsView::new(config.pool.clone(), config.db.clone(), config.zone.clone())
+                .with_search_path(config.agents.launch.search_path());
         let mut tasks = vec![
             backend_info(),
             rail.boot(config.paths).map(Message::Rail),
@@ -142,7 +145,7 @@ impl App {
             reveal: None,
             handoff: None,
             mono_handoff: None,
-            runners: path_runners(),
+            runners: path_runners(search_path),
             refresh_secs: None,
             refresher: Refresher::default(),
             pipeline_cache: Arc::new(PipelineCache::new()),
@@ -150,7 +153,7 @@ impl App {
             pipeline_refresher: Refresher::default(),
             lints: Lints::new(),
             lint_cancel: Arc::new(AtomicBool::new(false)),
-            offset: config.offset,
+            zone: config.zone,
             strip_menu: None,
             strips: HashMap::new(),
             strip_sig: (Vec::new(), None),
@@ -196,18 +199,13 @@ fn boot_glass(db: Option<PathBuf>) -> bool {
         .is_some_and(|g| g.glass)
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
 pub fn run(
     bus: Bus,
     paths: Vec<PathBuf>,
-    offset: time::UtcOffset,
+    zone: mono_core::zone::LocalZone,
     agents: crate::wiring::AgentWiring,
 ) -> anyhow::Result<()> {
     let db = agents.db.clone();
-    let paths: Vec<PathBuf> = paths
-        .into_iter()
-        .chain(std::env::var_os("MONOCHROME_REPO").map(PathBuf::from))
-        .collect();
     let glass = boot_glass(db.clone());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -221,7 +219,7 @@ pub fn run(
         bus,
         agents,
         pool: Pool::new(runtime.handle().clone()),
-        offset,
+        zone,
     }));
     iced::application(
         move || {

@@ -277,7 +277,9 @@ pub fn run(session: &mut Session, prompt: &str, wait: Duration) -> Result<String
                 let no = Permission::Deny {
                     message: NO_TOOLS.into(),
                 };
-                let _ = session.answer_permission(&ask.request_id, &no);
+                if let Err(e) = session.answer_permission(&ask.request_id, &no) {
+                    tracing::warn!("permission request of the fork not refused: {e}");
+                }
             }
             Ok(_) => {}
             Err(TryRecvError::Empty) if Instant::now() >= deadline => {

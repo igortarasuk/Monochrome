@@ -30,6 +30,7 @@ pub struct AgentWiring {
     pub(crate) vectors: Option<mono_agents::embed::index::IndexHandle>,
     pub(crate) db: Option<PathBuf>,
     pub(crate) diagnostics: Option<Arc<mono_core::diagnostics::DiagnosticsCache>>,
+    pub(crate) launch: mono_core::environment::Launch,
 }
 
 impl AgentWiring {
@@ -49,6 +50,7 @@ impl AgentWiring {
             vectors: None,
             db: None,
             diagnostics: None,
+            launch: mono_core::environment::Launch::default(),
         }
     }
 
@@ -79,6 +81,12 @@ impl AgentWiring {
         cache: Arc<mono_core::diagnostics::DiagnosticsCache>,
     ) -> Self {
         self.diagnostics = Some(cache);
+        self
+    }
+
+    #[must_use]
+    pub fn with_launch(mut self, launch: mono_core::environment::Launch) -> Self {
+        self.launch = launch;
         self
     }
 

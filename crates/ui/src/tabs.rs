@@ -67,7 +67,7 @@ pub(crate) const TAB_MIN: f32 = 120.0;
 pub(crate) const TAB_MAX: f32 = 240.0;
 pub(crate) const TAB_PAD: f32 = 12.0;
 pub(crate) const CLOSE_HIT: f32 = 20.0;
-pub(crate) const TAB_GAP: f32 = 8.0;
+pub(crate) const TAB_GAP: f32 = crate::theme::MAX_PAD;
 pub(crate) const TAB_SPACING: f32 = 1.0;
 
 pub(crate) fn tab_height(l: crate::theme::Look) -> f32 {

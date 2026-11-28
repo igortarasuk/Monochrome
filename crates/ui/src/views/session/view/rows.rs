@@ -68,7 +68,7 @@ fn threaded(l: Look, id: TabId, laid: &Laid, ix: usize) -> Element<'_, Msg> {
 
 fn command_acts<'a>(l: Look, id: TabId, entry: usize) -> Element<'a, Msg> {
     let act = |label: &str, tip: &str, msg: Msg| {
-        kit::button::with_tip(
+        kit::tip::with_tip(
             l,
             kit::button::mini(l, kit::button::Kind::Secondary, label, Some(msg)),
             tip.to_owned(),
@@ -104,12 +104,8 @@ fn card_view<'a>(l: Look, id: TabId, c: &CardRow) -> Element<'a, Msg> {
             .wrapping(Wrapping::None)
     };
     let raised = l.raised();
-    let chip = |s: &str| {
-        container(mono(s, theme::TEXT_MUTED)).style(move |_| container::Style {
-            background: Some(color(raised).into()),
-            ..Default::default()
-        })
-    };
+    let chip =
+        |s: &str| container(mono(s, theme::TEXT_MUTED)).style(move |_| kit::line::fill(raised));
     let glyph = |g: Ui, tone: u32| {
         container(ui::bare(g, l.icon_sm()).color(color(tone)))
             .width(slot)
@@ -488,7 +484,7 @@ fn work_button(l: Look, th: &iced::Theme, st: button::Status) -> button::Style {
 
 fn send_row<'a>(l: Look, body: Element<'a, Msg>, text: &str) -> Element<'a, Msg> {
     let send = kit::button::icon_button_small(l, Ui::Terminal, Some(Msg::SendText(text.into())));
-    let send = kit::button::with_tip(l, send, TERMINAL_TIP.to_owned(), Position::Left);
+    let send = kit::tip::with_tip(l, send, TERMINAL_TIP.to_owned(), Position::Left);
     let send = container(send).padding(iced::Padding::ZERO.right(kit::row::SCROLLBAR));
     row![body, send]
         .height(Length::Fill)

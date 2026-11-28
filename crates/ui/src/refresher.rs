@@ -14,7 +14,8 @@ use crate::views::repo::jobs;
 
 pub(crate) mod pipeline;
 
-pub(crate) const DEFAULT_SECS: u64 = 60;
+/// The core default, widened: the refresher has no default of its own.
+pub(crate) const DEFAULT_SECS: u64 = mono_core::settings::FORGE_REFRESH_DEFAULT as u64;
 
 pub(crate) fn read_secs(db: &Path) -> u64 {
     Settings::open_at(db)

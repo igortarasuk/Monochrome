@@ -229,7 +229,9 @@ impl Gatekeeper {
                     mono_core::redact::Match::Literal(value.clone()),
                 );
                 rule.scope = Scope::Session;
-                let _ = self.add_session_rule(s, rule);
+                if let Err(e) = self.add_session_rule(s, rule) {
+                    tracing::warn!("composer secret not masked in the session: {e}");
+                }
             }
             taken.push(name.clone());
             out.push(name);

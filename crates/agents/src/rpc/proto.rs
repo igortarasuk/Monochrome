@@ -7,6 +7,12 @@ pub const MAX_LINE: usize = 1024 * 1024;
 pub const SESSION: &str = "session";
 pub const TOKEN: &str = "token";
 
+/// The variables the app sets for an agent child and its helper subcommands read: where the
+/// socket is, and which session the child is. The third, the session proof, is
+/// `broker::proof::ENV`.
+pub const SOCKET_ENV: &str = "MONOCHROME_SOCKET";
+pub const SESSION_ENV: &str = "MONOCHROME_SESSION";
+
 pub mod code {
     pub const PARSE: i64 = -32700;
     pub const INVALID_REQUEST: i64 = -32600;
@@ -195,6 +201,7 @@ pub const METHODS: &[Method] = &[
             req("body", Kind::Str),
             req("sources", Kind::Objects),
             opt("repo", Kind::Id),
+            opt("audience", Kind::Str),
             opt("session", Kind::Id),
         ],
     ),
@@ -277,6 +284,7 @@ pub const METHODS: &[Method] = &[
             req("kind", Kind::Str),
             req("text", Kind::Str),
             opt("paths", Kind::Strings),
+            opt("audience", Kind::Str),
             opt("session", Kind::Id),
         ],
     ),

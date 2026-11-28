@@ -837,15 +837,23 @@ fn a_grandchild_holding_the_terminal_does_not_hold_the_session_open() {
     } else {
         "setsid"
     };
-    let path = fake_claude(dir.path(), &format!("{setsid} sleep 6 &\necho bye\nexit 0"));
-    let began = Instant::now();
+    let held = dir.path().join("held");
+    let body = format!(
+        "{setsid} sleep 60 &\necho $! > '{0}.tmp'; mv '{0}.tmp' '{0}'\necho bye\nexit 0",
+        held.display()
+    );
+    let path = fake_claude(dir.path(), &body);
     let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
     let events = drain(&mut s);
     assert_eq!(events, [SessionEvent::Text { text: "bye".into() }]);
+    let grandchild: i32 = wait_for(&held).trim().parse().unwrap();
+    let still_holding = crate::testing::proc_state(grandchild).is_some_and(|s| !s.starts_with('Z'));
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-9", &grandchild.to_string()])
+        .status();
     assert!(
-        began.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        began.elapsed()
+        still_holding,
+        "the grandchild ended first, nothing was proved"
     );
 }
 

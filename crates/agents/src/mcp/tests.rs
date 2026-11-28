@@ -299,6 +299,39 @@ fn tools_match_methods_holds() {
 }
 
 #[test]
+fn a_parameter_a_tool_offers_but_the_table_lacks_is_drift() {
+    let method = METHODS.iter().find(|m| m.name == "note.write").unwrap();
+    let schema = |props: &[&str]| {
+        let properties: serde_json::Map<String, Value> =
+            props.iter().map(|p| ((*p).to_owned(), json!({}))).collect();
+        let Value::Object(map) = json!({"properties": properties, "required": ["kind", "text"]})
+        else {
+            unreachable!()
+        };
+        map
+    };
+    let all = ["kind", "text", "paths", "audience"];
+    assert_eq!(
+        super::server::parameters_differ(method, &schema(&all)),
+        None
+    );
+    let extra = ["kind", "text", "paths", "audience", "invented"];
+    let drift = super::server::parameters_differ(method, &schema(&extra)).unwrap();
+    assert!(drift.contains("invented"), "{drift}");
+    let lacking = super::server::parameters_differ(method, &schema(&["kind", "text"])).unwrap();
+    assert!(lacking.contains("audience"), "{lacking}");
+}
+
+#[test]
+fn skill_propose_and_note_write_declare_the_audience_their_tools_offer() {
+    for name in ["skill.propose", "note.write"] {
+        let method = METHODS.iter().find(|m| m.name == name).unwrap();
+        let audience = method.params.iter().find(|p| p.name == "audience").unwrap();
+        assert!(!audience.required, "{name}");
+    }
+}
+
+#[test]
 fn tool_names_replace_dots_with_underscores() {
     assert_eq!(tool_name("task.create_child"), "task_create_child");
     assert_eq!(tool_name("version"), "version");
