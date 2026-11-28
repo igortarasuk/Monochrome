@@ -246,7 +246,7 @@ impl App {
     pub(super) fn main_pane(&self, l: Look) -> Element<'_, Message> {
         let Some(v) = self.selected() else {
             let items = self.page_tabs(None, 0);
-            let bar = (!items.is_empty()).then(|| strip::strip(l, &items, None, false, None));
+            let bar = (!items.is_empty()).then(|| strip::strip(l, &items, None, 0.0, None));
             return column![]
                 .push(bar)
                 .push(self.main_body(l))
@@ -286,9 +286,7 @@ impl App {
                     &items,
                     Some(id),
                     Some((strip::strip_id(id, gid), scroll)),
-                    self.strips
-                        .get(&(id, gid))
-                        .map_or((false, 0.0), |s| (s.offset > 0.5, s.offset)),
+                    self.strips.get(&(id, gid)).map_or(0.0, |s| s.offset),
                     Some(strip::buttons(l, id, gid, zoomed == Some(gid))),
                 )
             });

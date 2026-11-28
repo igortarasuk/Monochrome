@@ -1830,7 +1830,7 @@ fn tabs_keep_their_width_cut_titles_in_the_middle_and_close_on_a_square() {
     let items = vec![item(long, true), item("b.rs", false)];
     let widths = strip::widths(l, &items);
     assert_eq!(widths, [TAB_MAX, TAB_MIN], "clamped, never squeezed");
-    let el = strip::strip(l, &items, None, false, None);
+    let el = strip::strip(l, &items, None, 0.0, None);
     let mut ui = iced_test::Simulator::with_size(
         crate::testing::settings(),
         iced::Size::new(200.0, 60.0),
@@ -1857,7 +1857,7 @@ fn tabs_keep_their_width_cut_titles_in_the_middle_and_close_on_a_square() {
         iced_test::Simulator::with_size(
             crate::testing::settings(),
             iced::Size::new(600.0, 60.0),
-            strip::strip(l, &items, None, false, None),
+            strip::strip(l, &items, None, 0.0, None),
         )
     };
     let mut ui = wide(vec![item(long, true)]);
@@ -3838,14 +3838,7 @@ fn a_right_press_on_a_tab_offers_close_others_and_close_all() {
     let mut ui = iced_test::Simulator::with_size(
         crate::testing::settings(),
         iced::Size::new(800.0, 60.0),
-        strip::strip_with_menu(
-            theme::Look::DEFAULT,
-            &items,
-            Some(id),
-            None,
-            (false, 0.0),
-            None,
-        ),
+        strip::strip_with_menu(theme::Look::DEFAULT, &items, Some(id), None, 0.0, None),
     );
     let at = ui.find("a.txt").unwrap();
     let p = iced_test::selector::Bounded::visible_bounds(&at)
@@ -4056,25 +4049,115 @@ fn a_strip_menu_of_a_project_no_longer_shown_does_nothing() {
 #[test]
 fn a_strip_scrolled_away_from_its_start_says_so() {
     let l = theme::Look::DEFAULT;
-    let item = TabItem {
-        tab: Tab::File("a.rs".into()),
-        slot: NOWHERE,
-        icon: crate::tabs::TabIcon::File(crate::icons::Icon::File),
-        dirty: false,
-        preview: false,
-        hovered: false,
-        hits: None,
-        label: None,
-        on: true,
-        press: Message::FocusPanel,
-        close: Message::FocusPanel,
-    };
-    let items = vec![item];
-    let caret = ph(Ui::CaretLeft);
-    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, true, None));
-    assert!(ui.find(caret.as_str()).is_ok());
-    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, false, None));
-    assert!(ui.find(caret.as_str()).is_err());
+    let items = strip_items(30, false, 0);
+    let (left, right) = (ph(Ui::CaretLeft), ph(Ui::CaretRight));
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 100.0, None));
+    assert!(ui.find(left.as_str()).is_ok() && ui.find(right.as_str()).is_ok());
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 0.0, None));
+    assert!(ui.find(left.as_str()).is_err() && ui.find(right.as_str()).is_ok());
+    let mut ui = crate::testing::simulator(strip::strip(l, &items, None, f32::MAX, None));
+    assert!(ui.find(left.as_str()).is_ok() && ui.find(right.as_str()).is_err());
+    let few = strip_items(1, false, 0);
+    let mut ui = crate::testing::simulator(strip::strip(l, &few, None, 100.0, None));
+    assert!(
+        ui.find(left.as_str()).is_err() && ui.find(right.as_str()).is_err(),
+        "a strip that fits hides nothing, whatever offset was stored"
+    );
+}
+
+fn strip_items(n: usize, long: bool, active: usize) -> Vec<TabItem> {
+    (0..n)
+        .map(|ix| TabItem {
+            tab: Tab::File(if long {
+                format!("a_rather_long_module_name_{ix}.rs")
+            } else {
+                format!("f{ix}.rs")
+            }),
+            slot: strip::TabSlot { group: None, ix },
+            icon: crate::tabs::TabIcon::File(crate::icons::Icon::File),
+            dirty: false,
+            preview: false,
+            hovered: false,
+            hits: None,
+            label: None,
+            on: ix == active,
+            press: Message::FocusPanel,
+            close: Message::FocusPanel,
+        })
+        .collect()
+}
+
+struct Scroller {
+    asked: f32,
+    stored: f32,
+    width: Option<f32>,
+    pending: bool,
+}
+
+impl Scroller {
+    fn step(&mut self, l: theme::Look, items: &[TabItem], bar: f32) -> strip::Geometry {
+        let shown = strip::Geometry::of(l, items, bar, self.stored);
+        if shown.total > shown.view {
+            self.stored = self.asked.min(shown.total - shown.view);
+            self.width = Some(shown.view);
+        }
+        if let Some(view) = self.width.filter(|_| self.pending) {
+            self.pending = false;
+            if let Some(x) = strip::reveal(l, items, self.stored, view) {
+                self.stored = x;
+                self.asked = x;
+            }
+        }
+        shown
+    }
+}
+
+#[test]
+fn every_strip_comes_to_rest_at_once_with_its_active_tab_in_full_view() {
+    let l = theme::Look::DEFAULT;
+    let mut bad = Vec::new();
+    for bar in (150..=1000u16).map(f32::from) {
+        for n in [1, 2, 4, 9, 17, 30] {
+            for active in [0, n / 2, n - 1] {
+                for long in [false, true] {
+                    let items = strip_items(n, long, active);
+                    for start in [0.0, 333.0, 1.0e6] {
+                        let mut s = Scroller {
+                            asked: start,
+                            stored: start,
+                            width: None,
+                            pending: true,
+                        };
+                        let shown: Vec<strip::Geometry> =
+                            (0..6).map(|_| s.step(l, &items, bar)).collect();
+                        let rest = &shown[3];
+                        let still = shown[3..].iter().all(|g| g == rest);
+                        let w = rest.widths[active];
+                        let from: f32 = rest.widths[..active].iter().map(|w| w + 1.0).sum();
+                        let seen = w > rest.view
+                            || (from >= rest.offset - 0.5
+                                && from + w <= rest.offset + rest.view + 0.5);
+                        let gutters = !rest.over || (rest.view + 24.0 - bar).abs() < f32::EPSILON;
+                        if !(still && seen && gutters) {
+                            bad.push(format!(
+                                "bar {bar} n {n} active {active} long {long} start {start}: {:?}",
+                                shown
+                                    .iter()
+                                    .map(|g| (g.offset, g.view, g.hidden_left(), g.hidden_right()))
+                                    .collect::<Vec<_>>()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} restless: {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
 }
 
 fn chord(app: &mut App, c: Chord) {
@@ -4409,7 +4492,7 @@ fn the_search_tab_has_a_magnifier_and_its_title_counts_the_matches() {
     let after = search(items(&app));
     assert_eq!(after.hits, Some(2));
     let l = theme::Look::DEFAULT;
-    let mut ui = crate::testing::simulator(strip::strip(l, &[after], None, false, None));
+    let mut ui = crate::testing::simulator(strip::strip(l, &[after], None, 0.0, None));
     assert!(ui.find("Project Search · 2").is_ok());
 }
 
@@ -4485,13 +4568,8 @@ fn ctrl_shift_v_opens_the_preview_with_the_markdown_icon() {
         item.icon,
         crate::tabs::TabIcon::File(crate::icons::Icon::Markdown)
     );
-    let mut ui = crate::testing::simulator(strip::strip(
-        theme::Look::DEFAULT,
-        &items,
-        None,
-        false,
-        None,
-    ));
+    let mut ui =
+        crate::testing::simulator(strip::strip(theme::Look::DEFAULT, &items, None, 0.0, None));
     assert!(ui.find("Preview a.md").is_ok());
 }
 
@@ -4529,7 +4607,7 @@ fn a_restored_preview_tab_draws_the_markdown_icon_in_its_box() {
             ..theme::Look::DEFAULT
         };
         let one = vec![preview.clone()];
-        let mut ui = crate::testing::simulator(strip::strip(l, &one, None, false, None));
+        let mut ui = crate::testing::simulator(strip::strip(l, &one, None, 0.0, None));
         let strip_box = ui.find(strip::bar_id()).unwrap().bounds();
         let icon_box = ui.find(strip::icon_id()).unwrap().bounds();
         let side = crate::icons::ui::size(l);
@@ -5360,7 +5438,7 @@ fn file_icons_and_glyphs_share_one_icon_box_size() {
                 press: Message::FocusPanel,
                 close: Message::FocusPanel,
             }];
-            let mut ui = crate::testing::simulator(strip::strip(l, &items, None, false, None));
+            let mut ui = crate::testing::simulator(strip::strip(l, &items, None, 0.0, None));
             let b = ui.find(strip::icon_id()).unwrap().bounds();
             assert!(
                 (b.width - side).abs() < 0.5 && (b.height - side).abs() < 0.5,
