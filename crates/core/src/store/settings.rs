@@ -2,7 +2,7 @@ use rusqlite::{Connection, params};
 
 use super::codec::{Result, now_text, opt};
 
-pub fn get_text(conn: &Connection, scope: &str, key: &str) -> Result<Option<String>> {
+pub(crate) fn get_text(conn: &Connection, scope: &str, key: &str) -> Result<Option<String>> {
     opt(conn
         .query_row(
             "SELECT value FROM setting WHERE scope = ?1 AND key = ?2",
@@ -12,7 +12,7 @@ pub fn get_text(conn: &Connection, scope: &str, key: &str) -> Result<Option<Stri
         .map_err(Into::into))
 }
 
-pub fn set_text(conn: &Connection, scope: &str, key: &str, json: &str) -> Result<()> {
+pub(crate) fn set_text(conn: &Connection, scope: &str, key: &str, json: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO setting (scope, key, value, updated_at) VALUES (?1, ?2, ?3, ?4) \
          ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value, \
@@ -22,21 +22,21 @@ pub fn set_text(conn: &Connection, scope: &str, key: &str, json: &str) -> Result
     Ok(())
 }
 
-pub fn delete(conn: &Connection, scope: &str, key: &str) -> Result<bool> {
+pub(crate) fn delete(conn: &Connection, scope: &str, key: &str) -> Result<bool> {
     Ok(conn.execute(
         "DELETE FROM setting WHERE scope = ?1 AND key = ?2",
         params![scope, key],
     )? > 0)
 }
 
-pub fn list_key(conn: &Connection, key: &str) -> Result<Vec<(String, String)>> {
+pub(crate) fn list_key(conn: &Connection, key: &str) -> Result<Vec<(String, String)>> {
     let mut stmt =
         conn.prepare("SELECT scope, value FROM setting WHERE key = ?1 ORDER BY scope")?;
     let rows = stmt.query_map(params![key], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-pub fn delete_scope(conn: &Connection, scope: &str) -> Result<usize> {
+pub(crate) fn delete_scope(conn: &Connection, scope: &str) -> Result<usize> {
     Ok(conn.execute("DELETE FROM setting WHERE scope = ?1", params![scope])?)
 }
 

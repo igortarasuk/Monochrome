@@ -10,9 +10,13 @@ use super::model::{CAP, FileHit, FilesOut, RankJob};
 use crate::views::repo::jobs::{git_from, open_settings_at};
 use crate::views::repo::model::match_positions;
 
-pub(super) fn list(db: Option<&Path>, root: &Path) -> Result<Arc<Vec<PathBuf>>, String> {
+pub(super) fn list(
+    db: Option<&Path>,
+    git_path: &std::ffi::OsStr,
+    root: &Path,
+) -> Result<Arc<Vec<PathBuf>>, String> {
     let settings = db.and_then(open_settings_at);
-    let git = git_from(settings.as_ref()).map_err(|e| e.detail)?;
+    let git = git_from(settings.as_ref(), git_path).map_err(|e| e.detail)?;
     list_files(&git, root)
         .map(Arc::new)
         .map_err(mono_core::err::text)

@@ -23,7 +23,7 @@ fn view_with(model: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)
@@ -537,7 +537,7 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
         Some(db),
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     pump(&mut v, |v| v.boot());
     (v, rt, task.id)

@@ -453,7 +453,7 @@ fn a_workstream_without_git_settings_reports_the_failure() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let (pool, _rt) = pool();
-    let mut v = BoardView::new(pool, Some(db));
+    let mut v = BoardView::new(pool, Some(db)).with_git_path(crate::testing::git_search());
     let opened = drain(v.open());
     press(&mut v, opened);
     let created = drain(v.effect(Effect::CreateWorkstream {

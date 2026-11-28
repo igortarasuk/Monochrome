@@ -68,6 +68,33 @@ fn masked(rules: &Rules, text: &str) -> String {
     rules.apply(text, &Ctx::wire()).text
 }
 
+/// How much more than a section's limit is masked, so a secret that straddles the cut is still
+/// seen whole while a 32 MiB patch is not run through every rule.
+const WINDOW: usize = 4;
+
+fn whole_lines<'a>(cut: &'a str, of: &str) -> &'a str {
+    if cut.len() == of.len() {
+        return cut;
+    }
+    cut.rfind('\n').map_or(cut, |i| &cut[..i])
+}
+
+fn window(text: &str, max: usize) -> &str {
+    whole_lines(prefix(text, max.saturating_mul(WINDOW)), text)
+}
+
+fn masked_section(rules: &Rules, text: &str, max: usize) -> String {
+    let window = window(text, max);
+    let clean = masked(rules, window);
+    if window.len() == text.len() && units(&clean) <= max {
+        return clean;
+    }
+    format!(
+        "{}\n\n[truncated]",
+        whole_lines(prefix(&clean, max), &clean)
+    )
+}
+
 pub fn commit_prompt(s: &Staged, rules: &Rules) -> String {
     [
         "You write concise git commit messages.",
@@ -84,7 +111,7 @@ pub fn commit_prompt(s: &Staged, rules: &Rules) -> String {
         &limit(&masked(rules, &s.summary), 6_000),
         "",
         "Staged patch:",
-        &limit(&masked(rules, &s.patch), 40_000),
+        &masked_section(rules, &s.patch, 40_000),
     ]
     .join("\n")
 }
@@ -110,7 +137,7 @@ pub fn mr_prompt(r: &Range, rules: &Rules) -> String {
         &limit(&masked(rules, &r.stat), 12_000),
         "",
         "Diff patch:",
-        &limit(&masked(rules, &r.patch), 40_000),
+        &masked_section(rules, &r.patch, 40_000),
     ]
     .join("\n")
 }

@@ -114,7 +114,14 @@ fn the_commit_after_an_event_is_the_earliest_later_one() {
         None
     );
     assert!(
-        jobs::commit(None, &root, None, "yesterday").is_err(),
+        jobs::commit(
+            None,
+            &crate::testing::git_search(),
+            &root,
+            None,
+            "yesterday"
+        )
+        .is_err(),
         "a bad stamp"
     );
 }
@@ -870,7 +877,9 @@ fn a_refused_stored_rule_list_reads_marked_and_saves_without_the_rule() {
     stored.insert(0, bad);
     let text = serde_json::to_string(&serde_json::to_string(&stored).unwrap()).unwrap();
     let store = mono_core::store::Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
     drop(store);
     let settings = Settings::open_at(&db).unwrap();
     assert!(SessionAudit::load(&settings, &Scope::Global).is_err());
@@ -1801,7 +1810,9 @@ fn the_rules_page_marks_a_refused_stored_rule_and_removing_it_saves() {
     stored.insert(0, bad);
     let text = serde_json::to_string(&serde_json::to_string(&stored).unwrap()).unwrap();
     let store = mono_core::store::Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
     drop(store);
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
@@ -1832,7 +1843,9 @@ fn the_rules_page_marks_a_refused_stored_rule_and_removing_it_saves() {
 fn store_rules_row(db: &std::path::Path, list: &[mono_core::redact::Rule]) {
     let text = serde_json::to_string(&serde_json::to_string(list).unwrap()).unwrap();
     let store = mono_core::store::Store::open(db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
 }
 
 #[test]

@@ -38,6 +38,7 @@ pub(crate) struct SearchView {
     pool: Pool,
     db: Option<PathBuf>,
     who: Option<String>,
+    git_path: std::ffi::OsString,
     pub(crate) model: SearchModel,
     list: VirtualList,
     look: Look,
@@ -53,10 +54,17 @@ impl SearchView {
             pool,
             db,
             who: None,
+            git_path: std::ffi::OsString::new(),
             model: SearchModel::default(),
             list: VirtualList::rows(LIST),
             look: Look::default(),
         }
+    }
+
+    #[must_use]
+    pub(crate) fn with_git_path(mut self, path: std::ffi::OsString) -> Self {
+        self.git_path = path;
+        self
     }
 
     pub(crate) fn set_profile(&mut self, who: Option<String>) {
@@ -98,13 +106,14 @@ impl SearchView {
     fn effect(&mut self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
         let db = self.db.clone();
+        let git_path = self.git_path.clone();
         match e {
             Effect::List {
                 repo,
                 generation,
                 root,
             } => self.pool.task(
-                move || jobs::list(db.as_deref(), &root),
+                move || jobs::list(db.as_deref(), &git_path, &root),
                 move |r| {
                     Msg::Model(M::Listed {
                         repo,
@@ -182,7 +191,7 @@ impl Host for SearchView {
     const COVERS: bool = true;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone())
+        Self::new(env.pool.clone(), env.db.clone()).with_git_path(env.wiring.launch.search_path())
     }
 
     fn look(&mut self, look: Look) {

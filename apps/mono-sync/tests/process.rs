@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use mono_sync::client::{self, Client, Endpoint};
 use mono_sync::daemon::{self, Started};
+use mono_sync::proto::personal;
 use mono_sync::proto::{Pull, Row};
 use mono_sync::queue::Queue;
-use mono_sync::server::{Config, State, start};
-use mono_sync::store::personal;
+use mono_sync_server::server::{Config, State, start};
 use time::OffsetDateTime;
 
 async fn until(mut ok: impl FnMut() -> bool) -> bool {
@@ -38,7 +38,7 @@ async fn the_app_starts_a_separate_client_that_outlives_it_and_stops_on_request(
         ca_pem: r.ca_pem.clone(),
     };
     let now = OffsetDateTime::now_utc();
-    let code = mono_sync::cli::new_code();
+    let code = mono_sync_server::cli::new_code();
     State::open(data.path(), now)
         .unwrap()
         .directory()

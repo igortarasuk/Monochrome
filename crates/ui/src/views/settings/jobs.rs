@@ -81,7 +81,7 @@ pub(super) fn repo_facts(
     repos: &[(mono_core::domain::RepoId, PathBuf, bool)],
     path: &std::ffi::OsStr,
 ) -> Facts {
-    let git = crate::views::repo::jobs::git_from(settings)
+    let git = crate::views::repo::jobs::git_from(settings, path)
         .map_err(|e| tracing::warn!("settings: no git for branches: {}", e.detail))
         .ok();
     let cache = mono_agents::forge::mode::shared();
@@ -259,6 +259,8 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         exe(&bin, "tflint", 0o755);
         exe(&bin, "golangci-lint", 0o644);
+        let git = mono_git::run::Git::locate().unwrap().binary;
+        std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
         let asked = [
             (mr, tracked, false),
             (direct, plain, false),

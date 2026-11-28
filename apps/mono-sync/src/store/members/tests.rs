@@ -1,7 +1,7 @@
 use time::Duration;
 
 use super::*;
-use crate::store::personal;
+use mono_sync::proto::personal;
 
 fn enrolled(dir: &Directory, user: &str, now: OffsetDateTime) -> Device {
     let code = format!("code-{user}-{}", uuid::Uuid::new_v4());

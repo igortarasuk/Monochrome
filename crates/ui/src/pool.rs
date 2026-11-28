@@ -16,12 +16,24 @@ pub(crate) struct Pool(pub Handle, Option<Arc<AtomicUsize>>);
 pub(crate) struct Lane(Arc<AtomicU64>);
 
 impl Lane {
-    fn enter(&self, key: u64) {
+    pub(crate) fn enter(&self, key: u64) {
         self.0.fetch_max(key, Ordering::Relaxed);
     }
 
-    fn superseded(&self, key: u64) -> bool {
-        self.0.load(Ordering::Relaxed) > key
+    pub(crate) fn token(&self, key: u64) -> Stale {
+        Stale(self.clone(), key)
+    }
+}
+
+/// What a running job asks between its steps: has its lane been given a newer key since the job
+/// was issued? One atomic load. A job that sees `now` returns `None`, which sends no message, like
+/// a job skipped before it started; a step already running is not interrupted.
+#[derive(Clone, Debug)]
+pub(crate) struct Stale(Lane, u64);
+
+impl Stale {
+    pub(crate) fn now(&self) -> bool {
+        (self.0).0.load(Ordering::Relaxed) > self.1
     }
 }
 
@@ -88,19 +100,20 @@ impl Pool {
     }
 
     /// Like `task`, for a request that a newer one of the same lane replaces. A job whose key is
-    /// already superseded when its turn comes does not run and sends no message. A job that is
-    /// running or finished is not touched: the model's own generation check decides what a late
-    /// result is worth.
+    /// already superseded when its turn comes does not run and sends no message. A running job
+    /// gets a `Stale` token; one that loops or shells out more than once checks it between steps
+    /// and returns `None` to stop, which also sends no message. A job that finished is not
+    /// touched: the model's own generation check decides what a late result is worth.
     pub(crate) fn task_in<T: Send + 'static, M: Send + 'static>(
         &self,
         lane: &Lane,
         key: u64,
-        f: impl FnOnce() -> T + Send + 'static,
+        f: impl FnOnce(&Stale) -> Option<T> + Send + 'static,
         done: impl FnOnce(Option<T>) -> M + Send + 'static,
     ) -> Task<M> {
         lane.enter(key);
-        let lane = lane.clone();
-        let job = self.run(move || (!lane.superseded(key)).then(f));
+        let stale = lane.token(key);
+        let job = self.run(move || if stale.now() { None } else { f(&stale) });
         Task::perform(job, move |ran| match ran {
             Some(None) => None,
             other => Some(done(other.flatten())),
@@ -189,14 +202,14 @@ mod tests {
         let old = pool.task_in(
             &lane,
             1,
-            move || r.fetch_add(1, Ordering::SeqCst),
+            move |_| Some(r.fetch_add(1, Ordering::SeqCst)),
             |r| r.is_some(),
         );
         let r = ran.clone();
         let new = pool.task_in(
             &lane,
             2,
-            move || r.fetch_add(1, Ordering::SeqCst),
+            move |_| Some(r.fetch_add(1, Ordering::SeqCst)),
             |r| r.is_some(),
         );
         drop((hold, blocker));
@@ -210,19 +223,86 @@ mod tests {
         let rt = runtime();
         let pool = Pool::new(rt.handle().clone());
         let lane = Lane::default();
-        assert_eq!(drain(pool.task_in(&lane, 3, || 'a', |r| r)), [Some('a')]);
-        assert_eq!(drain(pool.task_in(&lane, 3, || 'b', |r| r)), [Some('b')]);
         assert_eq!(
-            drain(pool.task_in(&lane, 2, || 'c', |r| r)),
+            drain(pool.task_in(&lane, 3, |_| Some('a'), |r| r)),
+            [Some('a')]
+        );
+        assert_eq!(
+            drain(pool.task_in(&lane, 3, |_| Some('b'), |r| r)),
+            [Some('b')]
+        );
+        assert_eq!(
+            drain(pool.task_in(&lane, 2, |_| Some('c'), |r| r)),
             Vec::<Option<char>>::new()
         );
+    }
+
+    #[test]
+    fn the_token_flips_when_a_newer_key_is_issued() {
+        let lane = Lane::default();
+        lane.enter(4);
+        let token = lane.token(4);
+        assert!(!token.now(), "the newest key is not stale");
+        lane.enter(4);
+        assert!(!token.now(), "the same key again is not newer");
+        lane.enter(5);
+        assert!(token.now());
+        lane.enter(2);
+        assert!(token.now(), "a lane never goes back");
+        assert!(!lane.token(5).now());
+    }
+
+    #[test]
+    fn a_job_that_sees_a_newer_key_stops_and_sends_nothing() {
+        let rt = runtime();
+        let pool = Pool::new(rt.handle().clone());
+        let lane = Lane::default();
+        let (started, running) = mpsc::channel::<()>();
+        let (go, wait) = mpsc::channel::<()>();
+        let steps = Arc::new(AtomicUsize::new(0));
+        let counted = steps.clone();
+        let old = pool.task_in(
+            &lane,
+            1,
+            move |stale| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                started.send(()).ok()?;
+                wait.recv().ok()?;
+                if stale.now() {
+                    return None;
+                }
+                counted.fetch_add(1, Ordering::SeqCst);
+                Some(1)
+            },
+            |r| r,
+        );
+        let handle = std::thread::spawn(move || drain(old));
+        running.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(drain(pool.task_in(&lane, 2, |_| Some(2), |r| r)), [Some(2)]);
+        go.send(()).unwrap();
+        assert_eq!(handle.join().unwrap(), Vec::<Option<i32>>::new());
+        assert_eq!(steps.load(Ordering::SeqCst), 1, "the second step never ran");
+    }
+
+    #[test]
+    fn a_job_that_checks_while_it_is_the_newest_finishes() {
+        let rt = runtime();
+        let pool = Pool::new(rt.handle().clone());
+        let lane = Lane::default();
+        let task = pool.task_in(&lane, 1, |s| (!s.now()).then_some('x'), |r| r);
+        assert_eq!(drain(task), [Some('x')]);
     }
 
     #[test]
     fn a_panic_in_a_lane_is_still_a_message() {
         let rt = runtime();
         let pool = Pool::new(rt.handle().clone());
-        let got = drain(pool.task_in(&Lane::default(), 1, || -> u8 { panic!("job") }, |r| r));
+        let got = drain(pool.task_in(
+            &Lane::default(),
+            1,
+            |_| -> Option<u8> { panic!("job") },
+            |r| r,
+        ));
         assert_eq!(got, [None]);
     }
 }

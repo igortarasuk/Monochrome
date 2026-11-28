@@ -1662,13 +1662,9 @@ fn an_unmasked_vault_variable_is_never_stored_or_shown_plain() {
 
 fn store_env(db: &Path, list: &str) {
     let store = Store::open(db).unwrap();
-    mono_core::store::settings::set_text(
-        store.conn(),
-        "global",
-        "agents.env",
-        &serde_json::to_string(list).unwrap(),
-    )
-    .unwrap();
+    mono_core::settings::Setting::SessionEnv
+        .plant(store.conn(), &serde_json::to_string(list).unwrap())
+        .unwrap();
 }
 
 #[test]

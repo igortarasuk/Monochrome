@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -150,14 +151,15 @@ impl Drop for Refresher {
 
 pub(crate) fn start(
     db: &Path,
+    search: &OsStr,
     bus: Bus,
     runners: RunnerFor,
     key: &Key,
     pool: &tokio::runtime::Handle,
 ) -> Result<Started, String> {
     let settings = jobs::open_settings_at(db);
-    let git =
-        jobs::git_from(settings.as_ref()).map_err(|c| format!("{}: {}", c.title, c.detail))?;
+    let git = jobs::git_from(settings.as_ref(), search)
+        .map_err(|c| format!("{}: {}", c.title, c.detail))?;
     let store = Store::open(db).map_err(|e| format!("{e:#}"))?;
     let _entered = pool.enter();
     let handle = spawn_refresher(
@@ -195,7 +197,16 @@ mod tests {
     }
 
     fn begin(rt: &tokio::runtime::Runtime, dir: &Path, key: &Key) -> Started {
-        start(&dir.join("m.db"), Bus::new(), no_tools(), key, rt.handle()).unwrap()
+        let search = crate::testing::git_search();
+        start(
+            &dir.join("m.db"),
+            &search,
+            Bus::new(),
+            no_tools(),
+            key,
+            rt.handle(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -347,7 +358,16 @@ mod tests {
     fn a_start_that_cannot_open_the_database_says_so() {
         let rt = rt();
         let dir = tempfile::tempdir().unwrap();
-        let e = start(dir.path(), Bus::new(), no_tools(), &key(60), rt.handle()).err();
+        let search = crate::testing::git_search();
+        let e = start(
+            dir.path(),
+            &search,
+            Bus::new(),
+            no_tools(),
+            &key(60),
+            rt.handle(),
+        )
+        .err();
         assert!(e.is_some_and(|e| !e.is_empty()));
     }
 
@@ -360,7 +380,15 @@ mod tests {
         let mut git = GitSettings::load(&settings, &Scope::Global).unwrap();
         git.binary = "/nonexistent/git".into();
         git.save(&settings, &Scope::Global).unwrap();
-        let e = start(&db, Bus::new(), no_tools(), &key(60), rt.handle()).err();
+        let e = start(
+            &db,
+            OsStr::new(""),
+            Bus::new(),
+            no_tools(),
+            &key(60),
+            rt.handle(),
+        )
+        .err();
         let e = e.unwrap();
         assert!(e.starts_with("Cannot open the repository: "), "{e}");
         assert!(e.contains("/nonexistent/git"), "{e}");

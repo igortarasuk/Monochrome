@@ -565,7 +565,7 @@ fn scope_parts(
     trust: &Trust,
 ) -> Result<(Store, mono_git::run::Git, mono_core::redact::Rules), String> {
     let store = open(db)?;
-    let git = git_for(db)?;
+    let git = git_for(db, &trust.git_path)?;
     let rules = crate::views::memory::jobs::share_rules(db, repo, trust.gate.as_deref())?;
     Ok((store, git, rules))
 }
@@ -626,7 +626,7 @@ pub(crate) fn publish_team(db: Option<&Path>, trust: &Trust) -> Result<usize, St
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let store = open(db)?;
-    let git = git_for(db)?;
+    let git = git_for(db, &trust.git_path)?;
     let team = mono_sync::share::Team {
         store: &store,
         git: &git,

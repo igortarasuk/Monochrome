@@ -425,11 +425,15 @@ pub fn spawn_sandboxed(spec: SpawnSpec<'_>, sb: &Sandbox) -> Result<Session, Spa
         gate: None,
         proxy: None,
     };
-    let bypass = sb
+    let settings = sb
         .gate
         .as_ref()
-        .and_then(|g| g.proxy()?.settings(spec.project).ok())
+        .and_then(|g| g.proxy()?.settings(spec.project).ok());
+    let bypass = settings
+        .as_ref()
         .is_some_and(|(_, audit)| audit.allow_bypass);
+    let span = mono_core::logging::session_span(&id, settings.and_then(|(repo, _)| repo));
+    let _in_session = span.enter();
     let mut notes = Notes::default();
     if sb.scan {
         let name = spec.profile.as_ref().map_or("", |p| p.name.as_str());
@@ -644,7 +648,7 @@ fn launch(
     let (tx, seen, held) = (shared.clone(), done_seen.clone(), asks.clone());
     std::thread::Builder::new()
         .name("harness-reader".into())
-        .spawn(move || {
+        .spawn(mono_core::logging::inherit(move || {
             let mask = notes.mask.take();
             let files = notes.files.take();
             for message in std::mem::take(&mut notes.first) {
@@ -684,14 +688,14 @@ fn launch(
                 &mut emit,
             );
             let _ = end_tx.send(pumped.ended == Ended::Dropped);
-        })
+        }))
         .map_err(|e| fail("reader", e))?;
 
     let mut child = started.child;
     let (tx, flag, seen, group) = (shared, killed.clone(), done_seen, group.clone());
     std::thread::Builder::new()
         .name("harness-waiter".into())
-        .spawn(move || {
+        .spawn(mono_core::logging::inherit(move || {
             let _ = group.wait_exit();
             group.mark_gone();
             let status = child.wait();
@@ -707,7 +711,7 @@ fn launch(
                 }
             }
             tx.lock().unwrap_or_else(PoisonError::into_inner).take();
-        })
+        }))
         .map_err(|e| fail("waiter", e))?;
 
     let input = ClaudeInput {

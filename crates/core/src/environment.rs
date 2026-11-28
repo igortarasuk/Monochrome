@@ -15,6 +15,10 @@ pub struct Launch {
     pub shell: Option<PathBuf>,
     /// This executable; its siblings (`mono-sync`) and its own subcommands are found from it.
     pub exe: Option<PathBuf>,
+    /// `XDG_RUNTIME_DIR`; on macOS, which has none, the private `TMPDIR`.
+    pub runtime_dir: Option<OsString>,
+    /// The system temporary directory (`TMPDIR`, else `/tmp`).
+    pub temp_dir: PathBuf,
 }
 
 impl Launch {

@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use mono_core::logging::{Sink, lines};
+use mono_core::logging::{LiveMask, Shape, Sink, lines};
 use mono_core::settings::LogLevel;
 use mono_core::zone::LocalZone;
 use time::{Date, OffsetDateTime};
@@ -184,21 +184,30 @@ pub(crate) fn subscriber(
     file: Option<Arc<Daily>>,
     level: LogLevel,
     env: Option<&str>,
+    mask: &LiveMask,
 ) -> impl tracing::Subscriber + Send + Sync {
     let to_file = file.map(|d| {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
-            .with_writer(lines(d))
+            .event_format(Shape)
+            .with_writer(lines(d, mask.clone()))
             .with_filter(file_filter(level, env))
     });
     let to_stderr = tracing_subscriber::fmt::layer()
-        .with_writer(lines(Arc::new(mono_core::logging::Stderr)))
+        .with_ansi(false)
+        .event_format(Shape)
+        .with_writer(lines(Arc::new(mono_core::logging::Stderr), mask.clone()))
         .with_filter(LevelFilter::WARN);
     tracing_subscriber::registry().with(to_file).with(to_stderr)
 }
 
-pub(crate) fn init_app(file: Option<Arc<Daily>>, level: LogLevel, env: Option<&str>) {
-    subscriber(file, level, env).init();
+pub(crate) fn init_app(
+    file: Option<Arc<Daily>>,
+    level: LogLevel,
+    env: Option<&str>,
+    mask: &LiveMask,
+) {
+    subscriber(file, level, env, mask).init();
     mono_core::logging::panics_to_log();
 }
 

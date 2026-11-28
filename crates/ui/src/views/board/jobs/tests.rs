@@ -181,8 +181,10 @@ fn a_workstream_is_a_branch_from_the_default_branch_and_its_row() {
     assert!(again.contains("belongs to a workstream"), "{again}");
     let unknown = create_workstream(Some(&db), &git, id, RepoId::new(), "x").unwrap_err();
     assert_eq!(unknown, "the repository is not registered");
-    assert!(git_for(Some(&db)).is_ok());
-    assert!(git_for(None).is_ok());
+    let search = crate::testing::git_search();
+    assert!(git_for(Some(&db), &search).is_ok());
+    assert!(git_for(None, &search).is_ok());
+    assert!(git_for(None, std::ffi::OsStr::new("")).is_err());
 }
 
 #[test]
@@ -249,7 +251,9 @@ fn a_rejected_key_is_named_without_the_key() {
     assert_eq!(err, "Linear pull failed: linear rejected the api key");
     let store = Store::open(&db).unwrap();
     let url = "\"http://example.com/graphql\"";
-    mono_core::store::settings::set_text(store.conn(), "global", "linear.endpoint", url).unwrap();
+    mono_core::settings::Setting::LinearEndpoint
+        .plant(store.conn(), url)
+        .unwrap();
     assert_eq!(
         pull(Some(&db)).unwrap_err(),
         "Settings, Linear endpoint http://example.com/graphql: linear endpoint must be https"
@@ -281,7 +285,7 @@ fn stores_that_cannot_open_and_bad_git_settings_are_errors() {
     let (_dd, db) = db();
     crate::testing::corrupt_settings(&db);
     assert!(
-        git_for(Some(&db))
+        git_for(Some(&db), std::ffi::OsStr::new(""))
             .unwrap_err()
             .starts_with("Cannot open the repository: ")
     );

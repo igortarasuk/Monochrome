@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +31,7 @@ pub(crate) fn lookup(store: &Store, git: &Git, id: RepoId) -> Option<Target> {
 
 pub(crate) fn start(
     db: &Path,
+    search: &OsStr,
     bus: &Bus,
     runners: RunnerFor,
     cache: Arc<PipelineCache>,
@@ -37,8 +39,8 @@ pub(crate) fn start(
     pool: &tokio::runtime::Handle,
 ) -> Result<Started, String> {
     let settings = jobs::open_settings_at(db);
-    let git =
-        jobs::git_from(settings.as_ref()).map_err(|c| format!("{}: {}", c.title, c.detail))?;
+    let git = jobs::git_from(settings.as_ref(), search)
+        .map_err(|c| format!("{}: {}", c.title, c.detail))?;
     let store = Mutex::new(Store::open(db).map_err(|e| format!("{e:#}"))?);
     let finder = git.clone();
     let find = move |id: RepoId| {

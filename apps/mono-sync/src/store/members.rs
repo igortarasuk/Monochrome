@@ -1,30 +1,8 @@
+use mono_sync::proto::{Member, MemberDevice, Target};
 use rusqlite::{Connection, OptionalExtension as _, params};
-use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::{Device, Directory, Result, StoreError, spendable, stamp};
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemberDevice {
-    pub id: String,
-    pub actor: String,
-    pub revoked: bool,
-    pub banned: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Member {
-    pub user: String,
-    pub admin: bool,
-    pub devices: Vec<MemberDevice>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Target {
-    User(String),
-    Device(String),
-}
 
 fn kind_in(c: &Connection, tenant: &str) -> Result<Option<String>> {
     Ok(c.query_row(

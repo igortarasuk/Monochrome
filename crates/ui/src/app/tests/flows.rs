@@ -148,7 +148,7 @@ impl Flow {
             paths: vec![fx.repo()],
             db: Some(fx.db()),
             bus,
-            agents: crate::wiring::AgentWiring::default(),
+            agents: crate::testing::wiring(),
             pool,
             zone: mono_core::zone::LocalZone::utc(),
         });
@@ -194,7 +194,7 @@ impl Flow {
                 None,
                 pool,
                 Bus::new(),
-                crate::wiring::AgentWiring::default(),
+                crate::testing::wiring(),
             ),
         );
         *v = own

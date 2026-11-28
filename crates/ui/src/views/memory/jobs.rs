@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -250,10 +251,14 @@ pub(crate) fn exports(
     }
 }
 
-pub(crate) fn restructure(db: Option<&Path>, repo: RepoId) -> Result<String, String> {
+pub(crate) fn restructure(
+    db: Option<&Path>,
+    git_path: &OsStr,
+    repo: RepoId,
+) -> Result<String, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
-    let git = git_for(db)?;
+    let git = git_for(db, git_path)?;
     let dir = db
         .and_then(Path::parent)
         .ok_or_else(|| "no data directory".to_owned())?;

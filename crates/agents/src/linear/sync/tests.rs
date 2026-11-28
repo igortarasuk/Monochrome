@@ -330,7 +330,7 @@ fn local_tags_stay_and_a_removed_label_goes_on_the_next_pull() {
         by_identifier(&store, "ENG-15").tags,
         ["General", "mine", "New"]
     );
-    let recorded = settings::get_text(store.conn(), LABELS_SCOPE, "ENG-15").unwrap();
+    let recorded = issue_labels::read(store.conn(), "ENG-15").unwrap();
     assert_eq!(recorded.as_deref(), Some(r#"["General","New"]"#));
 }
 
@@ -338,7 +338,7 @@ fn local_tags_stay_and_a_removed_label_goes_on_the_next_pull() {
 fn unreadable_recorded_labels_count_as_none() {
     let store = Store::open_in_memory().unwrap();
     assert!(previous_labels(&store, "ENG-1").unwrap().is_empty());
-    settings::set_text(store.conn(), LABELS_SCOPE, "ENG-1", "42").unwrap();
+    issue_labels::write(store.conn(), "ENG-1", "42").unwrap();
     assert!(previous_labels(&store, "ENG-1").unwrap().is_empty());
 }
 
@@ -605,4 +605,43 @@ fn a_rate_limited_pull_is_retried_without_a_real_wait() {
     let report = pull(&store, &client(&server.endpoint)).unwrap();
     assert_eq!(report.inserted + report.canceled, 9);
     assert_eq!(server.finish().len(), 2);
+}
+
+#[test]
+fn a_title_masked_further_by_a_remask_stays_masked_on_the_next_pull() {
+    use mono_core::redact::{Rules, builtin_rules};
+    let value = "hunter2-acme-fake";
+    let store = Store::open_in_memory().unwrap();
+    let mut v = viewer_json();
+    node(&mut v, "ENG-15")["title"] = json!(format!("Rotate {value} on node-7"));
+    pull_with(&store, &v);
+    let values = [("acme".to_owned(), zeroize::Zeroizing::new(value.to_owned()))];
+    let rules = Rules::compile(&builtin_rules(), &values).unwrap();
+    mono_core::store::remask::all(store.conn(), &rules).unwrap();
+    let masked = by_identifier(&store, "ENG-15").title;
+    assert!(!masked.contains(value), "{masked}");
+    let report = pull_with(&store, &v);
+    assert_eq!(report.updated, 0, "{report:?}");
+    assert_eq!(by_identifier(&store, "ENG-15").title, masked);
+    node(&mut v, "ENG-15")["title"] = json!(format!("Rotate {value} on node-8"));
+    pull_with(&store, &v);
+    assert!(by_identifier(&store, "ENG-15").title.ends_with("node-8"));
+}
+
+#[test]
+fn only_runs_of_mask_stars_stand_for_masked_text() {
+    for (stored, remote, want) in [
+        ("Rotate ******** on x", "Rotate abc on x", true),
+        (
+            "Rotate **************** on x",
+            "Rotate hunter2-acme-fake on x",
+            true,
+        ),
+        ("Rotate ******** on x", "Rotate abc on y", false),
+        ("Rotate ******** on x", "Rotate  on x", false),
+        ("fix ** markdown", "fix ab markdown", false),
+        ("same", "same", false),
+    ] {
+        assert_eq!(masks_further(stored, remote), want, "{stored} / {remote}");
+    }
 }

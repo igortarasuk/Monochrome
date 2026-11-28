@@ -143,17 +143,17 @@ fn an_enrolled_profile_shows_service_server_device_log_and_tenants() {
     let members = |tenant: &str, admin: bool| Members {
         tenant: tenant.into(),
         kind: "team".into(),
-        members: vec![mono_sync::store::Member {
+        members: vec![mono_sync::proto::Member {
             user: "dev".into(),
             admin,
             devices: vec![
-                mono_sync::store::MemberDevice {
+                mono_sync::proto::MemberDevice {
                     id: "laptop-7f3a".into(),
                     actor: "a".into(),
                     revoked: false,
                     banned: false,
                 },
-                mono_sync::store::MemberDevice {
+                mono_sync::proto::MemberDevice {
                     id: "desktop-19c2".into(),
                     actor: "b".into(),
                     revoked: false,
@@ -379,8 +379,7 @@ fn an_open_log_names_the_key_in_use_and_no_key_says_so() {
 
 fn ca_pem(hosts: &[String], years_ago: i64) -> String {
     let now = time::OffsetDateTime::now_utc() - time::Duration::days(365 * years_ago);
-    mono_sync::pki::Ca::generate_for("mono-sync CA", hosts, now)
-        .unwrap()
+    crate::testing::ca::Ca::generate_for("mono-sync CA", hosts, now)
         .pem()
         .to_owned()
 }
@@ -459,12 +458,10 @@ fn a_server_certificate_or_an_expired_ca_is_shown_in_red_and_enroll_stays_off() 
     crate::testing::put(&good, ca_pem(&["sync.local".into()], 0));
     importing(&mut v, &good);
     let kept = v.ca.clone();
-    let ca = mono_sync::pki::Ca::generate("mono-sync CA", time::OffsetDateTime::now_utc()).unwrap();
-    let leaf = ca
-        .server(&["sync.local".into()], time::OffsetDateTime::now_utc())
-        .unwrap();
+    let ca = crate::testing::ca::Ca::generate("mono-sync CA", time::OffsetDateTime::now_utc());
+    let leaf = ca.server_pem(&["sync.local".into()], time::OffsetDateTime::now_utc());
     let server = dir.path().join("server.pem");
-    crate::testing::put(&server, &leaf.cert_pem);
+    crate::testing::put(&server, &leaf);
     importing(&mut v, &server);
     assert_eq!(v.ca, kept, "the earlier CA stays");
     assert!(!v.ca_ready());
@@ -493,11 +490,9 @@ fn a_ca_without_name_constraints_shows_the_typed_host_and_says_it_is_checked_lat
     assert_eq!(names, [("Domains", "sync.local".to_owned())]);
     assert_eq!(names_of(&info, "").0, Vec::new());
     assert_eq!(subject_of(&info), "mono-sync CA");
-    let ca = mono_sync::pki::Ca::generate("mono-sync CA", time::OffsetDateTime::now_utc()).unwrap();
-    let leaf = ca
-        .server(&["sync.local".into()], time::OffsetDateTime::now_utc())
-        .unwrap();
-    let not_ca = mono_sync::cert::inspect(&leaf.cert_pem, time::OffsetDateTime::now_utc());
+    let ca = crate::testing::ca::Ca::generate("mono-sync CA", time::OffsetDateTime::now_utc());
+    let leaf = ca.server_pem(&["sync.local".into()], time::OffsetDateTime::now_utc());
+    let not_ca = mono_sync::cert::inspect(&leaf, time::OffsetDateTime::now_utc());
     assert_eq!(
         names_of(&not_ca, "https://other.host:8443"),
         (vec![("Domains", "sync.local".to_owned())], false),

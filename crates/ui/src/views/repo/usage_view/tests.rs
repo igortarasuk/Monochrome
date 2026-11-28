@@ -77,7 +77,7 @@ fn view_with(limits: Option<Limits>) -> (RepoView, tokio::runtime::Runtime) {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     crate::testing::load_fonts();
     v.model.snapshot = Some(at(1));
@@ -795,7 +795,7 @@ fn disk_view(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime) {
         Some(dir.join("m.db")),
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     crate::testing::load_fonts();
     v.model.snapshot = Some(at(1));

@@ -147,13 +147,14 @@ pub(super) fn detail(store: Option<&AuditStore>, id: i64) -> Result<Option<Detai
 
 pub(super) fn commit(
     db: Option<&Path>,
+    git_path: &std::ffi::OsStr,
     root: &Path,
     path: Option<&str>,
     at: &str,
 ) -> Result<Option<CommitLine>, String> {
     let at = OffsetDateTime::parse(at, &Rfc3339).map_err(mono_core::err::text)?;
     let settings = db.and_then(open_settings_at);
-    let git = git_from(settings.as_ref()).map_err(|e| e.detail)?;
+    let git = git_from(settings.as_ref(), git_path).map_err(|e| e.detail)?;
     commit_with(&git, root, path, at)
 }
 

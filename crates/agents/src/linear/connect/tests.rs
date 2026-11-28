@@ -59,7 +59,9 @@ fn the_endpoint_defaults_to_linear_and_the_key_file_to_none() {
     assert_eq!(cfg.endpoint, "https://example.com/graphql");
     assert_eq!(cfg.key_file, PathBuf::from("/keys/linear"));
     let store = Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "linear.endpoint", "5").unwrap();
+    mono_core::settings::Setting::LinearEndpoint
+        .plant(store.conn(), "5")
+        .unwrap();
     assert!(
         config(&Settings::open_at(&db).unwrap()).is_err(),
         "a corrupt row"

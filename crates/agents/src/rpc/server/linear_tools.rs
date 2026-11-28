@@ -24,6 +24,8 @@ pub type LinearClient = Arc<dyn Fn() -> Result<(Client, LinearSettings), String>
 pub struct LinearAccess {
     pub client: LinearClient,
     pub path_env: OsString,
+    /// Where the classifier child runs.
+    pub temp_dir: PathBuf,
     pub zone: LocalZone,
 }
 
@@ -64,6 +66,7 @@ fn profile_dir(store: &Shared, session: Option<SessionId>) -> Result<Option<Path
 fn claude_for(a: &LinearAccess, config_dir: Option<PathBuf>) -> Option<Claude> {
     Some(Claude {
         runner: crate::harness::claude::one_shot(&a.path_env, &config_dir?)?,
+        cwd: a.temp_dir.clone(),
     })
 }
 

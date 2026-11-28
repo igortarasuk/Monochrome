@@ -96,7 +96,7 @@ fn the_sandbox_carries_the_home_resolved_at_boot() {
 #[test]
 fn the_sandbox_names_what_is_missing() {
     let exe = Some(Path::new("/opt/acme/monochrome"));
-    let none = AgentWiring::default();
+    let none = crate::testing::wiring();
     assert!(sandbox(&none, exe).unwrap_err().contains("gatekeeper"));
     let w = AgentWiring::new(Some(gate()), None, Some("/run/acme.sock".into()));
     assert!(sandbox(&w, None).unwrap_err().contains("monochrome binary"));
@@ -578,7 +578,7 @@ fn opening(
         Some(db.clone()),
         pool,
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     let v = v.with_sessions(Arc::new(fake.clone()), env);
     let git = crate::testing::isolated_git(&dir.path().join("home"));
@@ -1644,7 +1644,9 @@ fn a_load_names_every_store_it_could_not_read_and_still_returns_rows() {
     let id = bind(&db, &dir.path().join("repo"));
     let store = Store::open(&db).unwrap();
     let bad = "5";
-    mono_core::store::settings::set_text(store.conn(), "global", "agents.profiles", bad).unwrap();
+    mono_core::settings::Setting::AgentProfiles
+        .plant(store.conn(), bad)
+        .unwrap();
     drop(store);
     broken_table(&db, "session");
     let audit_dir = tempfile::tempdir().unwrap();

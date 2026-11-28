@@ -59,12 +59,21 @@ impl From<AddRuleError> for String {
     }
 }
 
+/// The rules and vault values of every session this run has started, merged: what masks the log.
+#[derive(Default)]
+struct LogRules {
+    rules: Vec<Rule>,
+    values: Vec<Named>,
+}
+
 pub struct Gatekeeper {
     archive: Option<Arc<AuditStore>>,
     proxy: Option<Arc<Hub>>,
     redaction: Mutex<HashMap<String, SessionRules>>,
     home: Home,
     plain: std::sync::OnceLock<Arc<Rules>>,
+    log: Mutex<LogRules>,
+    log_live: Arc<Mutex<Option<Arc<Rules>>>>,
 }
 
 pub const UNKNOWN_SESSION: &str = "unknown";
@@ -85,6 +94,55 @@ impl Gatekeeper {
             redaction: Mutex::new(HashMap::new()),
             home: Home::default(),
             plain: std::sync::OnceLock::new(),
+            log: Mutex::new(LogRules::default()),
+            log_live: Arc::default(),
+        }
+    }
+
+    /// The accessor the log writer reads: the rules that mask the log now, or `None` before any
+    /// session has brought the engineer's rules and the vault's values (the built-in rules apply).
+    /// It holds only the small cell the rules are published to, never this gatekeeper, and a
+    /// call is one lock for one `Arc` clone: the rules are compiled when they change, not here.
+    pub fn log_source(&self) -> impl Fn() -> Option<Arc<Rules>> + Send + Sync + 'static {
+        let live = self.log_live.clone();
+        move || live.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Adds rules (a rule of a known id replaces it) and values to what masks the log, then
+    /// publishes the rebuilt set. Values only accumulate, so a rotated value stays masked.
+    fn learn_for_logs(&self, rules: &[Rule], values: &[Named]) {
+        let failed = {
+            let mut known = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+            for rule in rules {
+                match known.rules.iter_mut().find(|r| r.id == rule.id) {
+                    Some(old) => *old = rule.clone(),
+                    None => known.rules.push(rule.clone()),
+                }
+            }
+            for (name, value) in values {
+                if !known.values.iter().any(|(n, v)| n == name && v == value) {
+                    known.values.push((name.clone(), value.clone()));
+                }
+            }
+            let list = mono_core::redact::with_builtins(known.rules.clone());
+            let compiled = Rules::compile(&list, &known.values);
+            match compiled {
+                Ok(compiled) => {
+                    let old = self.log_source()();
+                    let next = compiled.with_home(&self.home).remembering();
+                    let next = match old {
+                        Some(old) => next.adopt(&old),
+                        None => next,
+                    };
+                    *self.log_live.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(Arc::new(next));
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        };
+        if let Some(e) = failed {
+            tracing::warn!("the log is masked with the previous rules: {e}");
         }
     }
 
@@ -130,6 +188,7 @@ impl Gatekeeper {
             .with_home(&self.home)
             .remembering();
         let live: LiveRules = Arc::new(Mutex::new(Arc::new(compiled)));
+        self.learn_for_logs(&rules, &values);
         let mut all = self
             .redaction
             .lock()
@@ -233,6 +292,10 @@ impl Gatekeeper {
                     tracing::warn!("composer secret not masked in the session: {e}");
                 }
             }
+            self.learn_for_logs(
+                &[],
+                &[(name.clone(), zeroize::Zeroizing::new(value.clone()))],
+            );
             taken.push(name.clone());
             out.push(name);
         }

@@ -2,18 +2,34 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::views::repo::diff::{DiffKey, HunkOp};
+use crate::views::repo::diff::{self, DiffKey, HunkOp};
 use crate::views::repo::jobs::{
-    Session, SessionRef, branches, diff, draw_pdf, expand, head_text, hunk, keep_pdfs, list_dir,
-    list_files, log, numstat, op, open_doc, open_pdf, panel_op, read_policy, start,
+    Session, SessionRef, branches, diff as jobs_diff, draw_pdf, expand, head_text, hunk, keep_pdfs,
+    list_dir, list_files, log as jobs_log, numstat, op, open_doc, open_pdf, panel_op, read_policy,
+    start,
 };
-use crate::views::repo::model::{Binding, Card, OpEnd, PanelKind, Section, panel_state};
+use crate::views::repo::model::{Binding, Card, ErrorCard, OpEnd, PanelKind, Section, panel_state};
 use mono_core::domain::{Repo, RepoId, Stage, Task, TaskId, TaskSource, Workstream, WorkstreamId};
 use mono_core::events::Bus;
 use mono_core::store::{Store, repos, tasks, workstreams};
 use mono_git::ops::{OpRequest, Policy};
 use mono_git::run::Git;
 use mono_git::state::{HeadState, Snapshot};
+
+fn never() -> crate::pool::Stale {
+    crate::pool::Lane::default().token(0)
+}
+
+fn diff(s: &Session, key: &DiffKey) -> Result<crate::views::repo::diff::DiffDoc, ErrorCard> {
+    jobs_diff(s, key, &never()).unwrap()
+}
+
+fn log(
+    s: &Session,
+    scope: mono_git::read::RefScope,
+) -> Result<crate::views::repo::log::LogDoc, ErrorCard> {
+    jobs_log(s, scope, &never()).unwrap()
+}
 
 fn git(home: &Path) -> Git {
     let mut g = Git::locate()

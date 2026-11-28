@@ -137,7 +137,7 @@ impl SkillsView {
             Effect::Load { generation, repo } => {
                 let (zone, who) = (self.zone.clone(), self.who.clone());
                 self.pool.task(
-                    move || jobs::load(db.as_deref(), (repo, &who), &zone),
+                    move || jobs::load(db.as_deref(), (repo, &who), (&zone, &trust.git_path)),
                     move |r| {
                         Msg::Model(model::Msg::Loaded {
                             generation,

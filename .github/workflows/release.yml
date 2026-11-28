@@ -61,7 +61,7 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p monochrome -p mono-sync
+        run: cargo build --release --locked --target ${{ matrix.target }} -p monochrome -p mono-sync-server
       - name: package
         run: scripts/package.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

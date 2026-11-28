@@ -45,6 +45,10 @@ fn from_row(row: &Row) -> Result<ReviewComment> {
 
 pub fn add(conn: &Connection, c: &New) -> Result<ReviewComment> {
     let body = Redacted::precise(&c.body);
+    let hunk = Redacted::precise(&c.hunk);
+    let anchor = Redacted::precise(&c.anchor);
+    let before = c.anchor_before.as_deref().map(Redacted::precise);
+    let after = c.anchor_after.as_deref().map(Redacted::precise);
     conn.execute(
         "INSERT INTO review_comment \
          (session, path, side, line, part, hunk, anchor, body, created_at, \
@@ -56,12 +60,12 @@ pub fn add(conn: &Connection, c: &New) -> Result<ReviewComment> {
             enum_text(&c.side)?,
             c.line,
             enum_text(&c.part)?,
-            c.hunk,
-            c.anchor,
+            hunk,
+            anchor,
             body,
             ts_text(c.at)?,
-            c.anchor_before,
-            c.anchor_after
+            before,
+            after
         ],
     )?;
     let id = ReviewCommentId(conn.last_insert_rowid());
@@ -72,10 +76,10 @@ pub fn add(conn: &Connection, c: &New) -> Result<ReviewComment> {
         side: c.side,
         line: c.line,
         part: c.part,
-        hunk: c.hunk.clone(),
-        anchor: c.anchor.clone(),
-        anchor_before: c.anchor_before.clone(),
-        anchor_after: c.anchor_after.clone(),
+        hunk: hunk.into_string(),
+        anchor: anchor.into_string(),
+        anchor_before: before.map(Redacted::into_string),
+        anchor_after: after.map(Redacted::into_string),
         body: body.into_string(),
         created_at: c.at,
         edited_at: None,
@@ -118,7 +122,7 @@ pub fn reanchor(
 ) -> Result<bool> {
     let n = conn.execute(
         "UPDATE review_comment SET line = ?2, hunk = ?3, outdated = ?4 WHERE id = ?1",
-        params![id.0, line, hunk, outdated],
+        params![id.0, line, Redacted::precise(hunk), outdated],
     )?;
     Ok(n > 0)
 }
@@ -190,6 +194,49 @@ mod tests {
         assert!(!edit(c, two.id, &Redacted::precise("x"), at).unwrap());
         assert_eq!(for_session(c, a).unwrap().len(), 1);
         assert_eq!(for_session(c, b).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_diff_copies_are_stored_masked_and_ordinary_lines_are_byte_identical() {
+        let s = Store::open_in_memory().unwrap();
+        let c = s.conn();
+        let a = session(&s);
+        let plain = new(a, 3, "why?");
+        let kept = add(c, &plain).unwrap();
+        assert_eq!(
+            (
+                kept.hunk,
+                kept.anchor,
+                kept.anchor_before,
+                kept.anchor_after
+            ),
+            (
+                plain.hunk,
+                plain.anchor,
+                plain.anchor_before,
+                plain.anchor_after
+            )
+        );
+        let key = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+        let mut keyed = new(a, 4, "key?");
+        keyed.hunk = format!("@@ -1,3 +1,4 @@ fn f() {{ {key}");
+        keyed.anchor = format!("let k = \"{key}\";");
+        keyed.anchor_before = Some(format!("// {key}"));
+        keyed.anchor_after = Some(format!("// {key}"));
+        let added = add(c, &keyed).unwrap();
+        assert!(reanchor(c, added.id, 4, &keyed.hunk, false).unwrap());
+        for got in [added, for_session(c, a).unwrap().remove(1)] {
+            let all = [
+                Some(&got.hunk),
+                Some(&got.anchor),
+                got.anchor_before.as_ref(),
+                got.anchor_after.as_ref(),
+            ];
+            for text in all.into_iter().flatten() {
+                assert!(!text.contains("FAKEfake"), "{text}");
+            }
+        }
+        assert!(for_session(c, a).unwrap()[1].anchor.starts_with("let k = "));
     }
 
     #[test]

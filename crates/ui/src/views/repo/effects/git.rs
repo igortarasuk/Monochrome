@@ -27,7 +27,7 @@ pub(super) fn load_tree(
     j.in_lane(
         &lanes.tree,
         g,
-        move || model::tree_doc(&snap, &collapsed, layout),
+        move |_| Some(model::tree_doc(&snap, &collapsed, layout)),
         move |t| tree_msg(g, t),
     )
 }
@@ -55,7 +55,7 @@ pub(super) fn load_log(j: &Jobs<'_>, lanes: &Lanes, g: u64, scope: RefScope) -> 
     j.with_session_in(
         &lanes.log,
         g,
-        move |s| jobs::log(s, scope).map(Arc::new),
+        move |s, stale| jobs::log(s, scope, stale).map(|r| r.map(Arc::new)),
         move |r| M::Log(g, r.unwrap_or_else(died)).into(),
     )
 }
@@ -71,7 +71,7 @@ pub(super) fn load_branches(
     let committed = j.with_session_in(
         &lanes.committed,
         g,
-        move |s| jobs::committed(s, &layer),
+        move |s, _| Some(jobs::committed(s, &layer)),
         move |r| M::Committed(g, r.flatten()).into(),
     );
     let branches = j.with_session(
@@ -98,7 +98,7 @@ pub(super) fn load_diff(j: &Jobs<'_>, lanes: &Lanes, g: u64, key: DiffKey) -> Ta
     j.with_session_in(
         &lanes.diff,
         g,
-        move |s| jobs::diff(s, &k).map(Arc::new),
+        move |s, stale| jobs::diff(s, &k, stale).map(|r| r.map(Arc::new)),
         move |r| M::Diff(g, key, r.unwrap_or_else(died)).into(),
     )
 }
@@ -136,9 +136,12 @@ pub(super) fn hunk_patch(
 }
 
 pub(super) fn numstat(j: &Jobs<'_>, lanes: &Lanes, g: u64) -> Task<Msg> {
-    j.with_session_in(&lanes.numstat, g, jobs::numstat, move |r| {
-        M::Dirty(g, r.flatten()).into()
-    })
+    j.with_session_in(
+        &lanes.numstat,
+        g,
+        |s, _| Some(jobs::numstat(s)),
+        move |r| M::Dirty(g, r.flatten()).into(),
+    )
 }
 
 pub(super) fn commit_detail(j: &Jobs<'_>, id: String) -> Task<Msg> {

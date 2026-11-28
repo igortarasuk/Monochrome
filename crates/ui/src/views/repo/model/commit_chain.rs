@@ -197,8 +197,6 @@ impl RepoModel {
             finished: false,
         });
         vec![Effect::PushMr(Box::new(MrJob {
-            #[cfg(test)]
-            generation: g,
             branch: name.clone(),
             base: policy.default_branch.clone(),
             policy,

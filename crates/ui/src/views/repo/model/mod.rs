@@ -397,8 +397,6 @@ pub(crate) enum Msg {
     Lint(Trigger),
     LintDone(Option<Box<LintEnd>>),
     Diagnostics(Option<Box<(u64, Arc<Vec<Diagnostic>>)>>),
-    #[cfg(test)]
-    ToggleProblems,
     OpenProblem {
         generation: u64,
         rel: String,
@@ -478,8 +476,6 @@ pub(crate) enum Effect {
     StashStat(String),
     Stash(StashJob),
     Attach {
-        #[cfg(test)]
-        generation: u64,
         branch: String,
         task: mono_core::domain::TaskId,
     },
@@ -1187,11 +1183,6 @@ impl RepoModel {
             Msg::LintDone(end) => self.lint_done(end),
             Msg::Diagnostics(entry) => {
                 self.set_diagnostics(entry.map(|b| *b));
-                Vec::new()
-            }
-            #[cfg(test)]
-            Msg::ToggleProblems => {
-                self.toggle_problems();
                 Vec::new()
             }
             Msg::OpenProblem {

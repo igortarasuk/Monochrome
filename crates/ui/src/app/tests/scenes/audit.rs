@@ -909,7 +909,7 @@ fn the_session_link_opens_the_project_and_its_row_survives_the_load() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
-        agents: crate::wiring::AgentWiring::default(),
+        agents: crate::testing::wiring(),
         pool: Pool::new(rt.handle().clone()),
         zone: mono_core::zone::LocalZone::utc(),
     });

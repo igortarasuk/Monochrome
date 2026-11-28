@@ -24,7 +24,7 @@ fn view_with(m: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = m;
     (v, rt)

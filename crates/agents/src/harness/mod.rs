@@ -98,6 +98,8 @@ pub struct Session {
     events: mpsc::Receiver<SessionEvent>,
     input: Box<dyn Input>,
     recorder: Option<Recorder>,
+    /// The span the session was started in: what a call from another thread (the app's) acts in.
+    span: tracing::Span,
 }
 
 impl Session {
@@ -110,6 +112,7 @@ impl Session {
             events,
             input,
             recorder,
+            span: tracing::Span::current(),
         }
     }
 
@@ -122,6 +125,7 @@ impl Session {
     }
 
     pub fn send_images(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.send(text, images)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -130,6 +134,7 @@ impl Session {
     }
 
     pub fn control(&mut self, change: &Change) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.control(change)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -142,6 +147,7 @@ impl Session {
         request_id: &str,
         answer: &Permission,
     ) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.answer(request_id, answer)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -150,6 +156,7 @@ impl Session {
     }
 
     pub fn interrupt(&mut self) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.interrupt()?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -158,6 +165,7 @@ impl Session {
     }
 
     pub fn kill(&mut self) -> bool {
+        let _in = self.span.enter();
         self.input.kill()
     }
 
@@ -168,6 +176,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let _in = self.span.enter();
         let _ = self.input.kill();
     }
 }

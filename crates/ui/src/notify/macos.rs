@@ -78,7 +78,7 @@ fn center() -> Option<Retained<UNUserNotificationCenter>> {
     Some(UNUserNotificationCenter::currentNotificationCenter())
 }
 
-pub(crate) fn initialize() -> bool {
+pub(crate) fn initialize(_: &mono_core::environment::Launch) -> bool {
     if MainThreadMarker::new().is_none() {
         return false;
     }

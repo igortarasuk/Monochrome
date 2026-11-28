@@ -194,7 +194,6 @@ fn rig(bound: bool) -> Rig {
 
 fn job() -> MrJob {
     MrJob {
-        generation: 1,
         branch: BRANCH.into(),
         policy: Policy {
             default_branch: "main".into(),

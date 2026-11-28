@@ -34,13 +34,6 @@ impl<T> Gen<T> {
         true
     }
 
-    #[cfg(test)]
-    pub(crate) fn confirm(&mut self, generation: u64) {
-        if self.value.is_some() && generation > self.generation {
-            self.generation = generation;
-        }
-    }
-
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
@@ -76,19 +69,14 @@ mod tests {
     }
 
     #[test]
-    fn an_overtaken_result_beats_an_older_one_and_a_check_confirms_it() {
+    fn an_overtaken_result_beats_an_older_one() {
         let mut g: Gen<&str> = Gen::default();
         assert!(g.offer_newer(1, Arc::new("one")));
         assert!(g.offer_newer(3, Arc::new("three")));
         assert!(!g.offer_newer(2, Arc::new("two")), "older than shown");
         assert!(g.live(4).is_none());
-        g.confirm(4);
-        assert_eq!(g.live(4).map(|v| **v), Some("three"));
-        g.confirm(2);
-        assert_eq!(g.generation(), 4, "never goes back");
+        assert_eq!(g.generation(), 3);
         g.clear();
-        g.confirm(9);
-        assert_eq!(g.generation(), 4, "nothing to confirm");
         assert!(g.offer_newer(1, Arc::new("after clear")));
     }
 }

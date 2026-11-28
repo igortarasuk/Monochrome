@@ -491,11 +491,12 @@ impl RepoView {
             self.id,
         );
         let audit = self.wiring.audit.clone();
+        let search = self.wiring.launch.search_path();
         job(
             &self.pool,
             move || {
                 let settings = db.as_deref().and_then(jobs::open_settings_at);
-                let git = jobs::git_from(settings.as_ref())?;
+                let git = jobs::git_from(settings.as_ref(), &search)?;
                 let store = db.as_deref().and_then(jobs::open_store_at);
                 let started = jobs::start(&path, bus, store, settings, git, Some(id))?;
                 if let Some(a) = audit {
@@ -1296,7 +1297,7 @@ mod tests {
             None,
             Pool::new(rt.handle().clone()),
             Bus::new(),
-            crate::wiring::AgentWiring::default(),
+            crate::testing::wiring(),
         );
         v.model = model;
         (v, rt)
@@ -1494,7 +1495,7 @@ mod tests {
             Some(db),
             Pool::new(rt.handle().clone()),
             bus,
-            crate::wiring::AgentWiring::default(),
+            crate::testing::wiring(),
         );
         pump(&mut v, |v| v.boot());
         (v, rt)

@@ -57,9 +57,9 @@ impl Git {
         }
     }
 
-    /// Git from the process `PATH`. The one read of the environment below the binaries, for the
-    /// callers that have no boot value to pass (frozen in the architecture tests); a caller
-    /// that has one uses `locate_in`.
+    /// Git from the process `PATH`. The one read of the environment below the binaries, left for
+    /// `mono-sync` and the tests (frozen in the architecture tests); a caller that has the boot
+    /// `PATH` uses `locate_in`.
     #[allow(
         clippy::disallowed_methods,
         reason = "frozen: callers without a boot value"
@@ -75,9 +75,10 @@ impl Git {
             .ok_or(GitError::NotFound)
     }
 
-    pub fn resolve(configured: &str) -> Result<Self, GitError> {
+    /// The configured binary, or git on `path` when none is configured.
+    pub fn resolve(configured: &str, path: &std::ffi::OsStr) -> Result<Self, GitError> {
         if configured.is_empty() {
-            return Self::locate();
+            return Self::locate_in(path);
         }
         let path = Path::new(configured);
         let bad = |reason| {
@@ -237,13 +238,21 @@ mod tests {
 
     #[test]
     fn resolve_empty_finds_git_on_path() {
-        assert_eq!(Git::resolve("").unwrap().binary, git().binary);
+        let dir = git().binary.parent().unwrap().to_owned();
+        assert_eq!(
+            Git::resolve("", dir.as_os_str()).unwrap().binary,
+            git().binary
+        );
+        assert!(matches!(
+            Git::resolve("", std::ffi::OsStr::new("")),
+            Err(GitError::NotFound)
+        ));
     }
 
     #[test]
     fn resolve_accepts_an_absolute_executable_and_runs_it() {
         let path = git().binary;
-        let g = Git::resolve(path.to_str().unwrap()).unwrap();
+        let g = Git::resolve(path.to_str().unwrap(), std::ffi::OsStr::new("")).unwrap();
         assert_eq!(g.binary, path);
         g.run(Path::new("."), &["--version"], Duration::from_secs(5))
             .unwrap();
@@ -267,7 +276,7 @@ mod tests {
             (plain.to_str().unwrap(), "is not executable"),
         ];
         for (configured, why) in cases {
-            match Git::resolve(configured) {
+            match Git::resolve(configured, std::ffi::OsStr::new("")) {
                 Err(GitError::BadBinary { path, reason }) => {
                     assert_eq!((path.as_str(), reason), (configured, why));
                 }

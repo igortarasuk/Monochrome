@@ -66,7 +66,7 @@ fn a_logged_secret_never_reaches_the_file() {
         Ordering::SeqCst,
     );
     let daily = Arc::new(Daily::new(&logs, LocalZone::utc(), fake_now));
-    let sub = subscriber(Some(daily), LogLevel::Info, None);
+    let sub = subscriber(Some(daily), LogLevel::Info, None, &LiveMask::default());
     tracing::subscriber::with_default(sub, || {
         let typed = Masked::new("lin_api_0123456789abcdef");
         tracing::info!(value = ?typed, "token typed");
@@ -260,6 +260,41 @@ fn a_rotation_onto_an_existing_dated_file_appends() {
 
 #[test]
 fn the_app_subscriber_installs_once_for_the_process() {
-    init_app(None, LogLevel::Info, None);
+    init_app(None, LogLevel::Info, None, &LiveMask::default());
     tracing::info!("the installed subscriber takes events");
+}
+
+#[test]
+fn the_file_shows_the_session_of_a_line_even_at_the_error_level_and_masks_a_vault_value() {
+    let state = tempfile::tempdir().unwrap();
+    let logs = dir(Some(state.path().as_os_str().to_owned()), None).unwrap();
+    CLOCK.store(
+        datetime!(2026-10-20 09:00 UTC).unix_timestamp(),
+        Ordering::SeqCst,
+    );
+    let daily = Arc::new(Daily::new(&logs, LocalZone::utc(), fake_now));
+    let mask = LiveMask::default();
+    let value = zeroize::Zeroizing::new("acme-token-s3cr3t/x".to_owned());
+    let rules = mono_core::redact::Rules::compile(
+        &mono_core::redact::builtin_rules(),
+        &[("deploy".to_owned(), value.clone())],
+    )
+    .unwrap();
+    let rules = Arc::new(rules);
+    mask.install(move || Some(rules.clone()));
+    let sub = subscriber(Some(daily), LogLevel::Error, None, &mask);
+    let id = "0b9e1c4a-7f3d-4e2b-9a61-5c8d2f7e3b10";
+    tracing::subscriber::with_default(sub, || {
+        mono_core::logging::session_span(id, Some("repo-7")).in_scope(|| {
+            tracing::error!("the agent printed {}", value.as_str());
+            tracing::warn!("below the level");
+        });
+    });
+    let got = text(&logs.join(FILE));
+    assert!(
+        got.contains(&format!("ERROR session={id} repo=repo-7 ")),
+        "{got}"
+    );
+    assert!(!got.contains(value.as_str()), "{got}");
+    assert!(!got.contains("below the level"), "{got}");
 }

@@ -11,9 +11,8 @@ use mono_core::store::profiles::Profiled;
 use mono_sync::cert::CertInfo;
 use mono_sync::client::ClientError;
 use mono_sync::control::{ControlError, KeyView, Keys, Zeroizing};
-use mono_sync::proto::{Members, Reason};
+use mono_sync::proto::{Members, Reason, Target};
 use mono_sync::queue::{Live, Status};
-use mono_sync::store::Target;
 
 use crate::icons::ui::{self, Ui};
 use crate::kit;
@@ -1023,7 +1022,7 @@ impl SyncView {
         &self,
         l: Look,
         (s, t): (&Snap, &str),
-        (d, may): (&mono_sync::store::MemberDevice, bool),
+        (d, may): (&mono_sync::proto::MemberDevice, bool),
     ) -> Element<'_, Msg> {
         let me = s.device.as_deref() == Some(d.id.as_str());
         let mut r = row![
