@@ -367,7 +367,9 @@ pub(crate) fn wrap_chord() -> Chord {
 
 pub(crate) fn editor_takes(chord: &Chord) -> bool {
     let folds = RepoAction::ALL.into_iter().filter_map(fold_chord);
-    *chord == Chord::ctrl(Key::Char('g'))
+    // Replace on macOS has no other key, so it shadows Fetch in the editor.
+    (cfg!(target_os = "macos") && *chord == Chord::ctrl_alt(Key::Char('f')))
+        || *chord == Chord::ctrl(Key::Char('g'))
         || *chord == Chord::ctrl(Key::Char('s'))
         || *chord == wrap_chord()
         || folds.into_iter().any(|c| c == *chord)
@@ -750,7 +752,8 @@ mod tests {
         assert_eq!(chord_for(Action::FindFile).unwrap().label(), keys("Ctrl+T"));
         assert_eq!(Action::FindFile.title(), "Go to file");
         assert_eq!(Action::OpenFile.title(), "Open file");
-        assert!(!editor_takes(&search) && !editor_takes(&fetch));
+        assert!(!editor_takes(&search));
+        assert_eq!(editor_takes(&fetch), cfg!(target_os = "macos"));
     }
 
     #[test]

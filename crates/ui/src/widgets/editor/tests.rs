@@ -2152,3 +2152,74 @@ fn a_right_press_asks_for_the_menu_where_it_landed_and_takes_keys() {
     off.simulate([right]);
     assert!(inputs(off).is_empty(), "an inactive editor has no menu");
 }
+
+fn key_of(chord: &crate::keymap::Chord) -> keyboard::Key {
+    use crate::keymap::Key as K;
+    use keyboard::key::Named;
+    match chord.key {
+        K::Char(' ') => keyboard::Key::Named(Named::Space),
+        K::Char(c) => keyboard::Key::Character(c.to_string().into()),
+        K::Escape => keyboard::Key::Named(Named::Escape),
+        K::Enter => keyboard::Key::Named(Named::Enter),
+        K::Up => keyboard::Key::Named(Named::ArrowUp),
+        K::Down => keyboard::Key::Named(Named::ArrowDown),
+        K::Left => keyboard::Key::Named(Named::ArrowLeft),
+        K::Right => keyboard::Key::Named(Named::ArrowRight),
+        K::F(12) => keyboard::Key::Named(Named::F12),
+        K::F(_) => keyboard::Key::Unidentified,
+        K::Delete => keyboard::Key::Named(Named::Delete),
+    }
+}
+
+fn modifiers_of(chord: &crate::keymap::Chord) -> Modifiers {
+    let mut m = Modifiers::empty();
+    m.set(Modifiers::COMMAND, chord.ctrl);
+    m.set(Modifiers::SHIFT, chord.shift);
+    m.set(Modifiers::ALT, chord.alt);
+    m
+}
+
+#[test]
+fn no_app_chord_is_also_taken_by_the_focused_editor_unless_it_is_listed() {
+    let unid = Physical::Unidentified(NativeCode::Unidentified);
+    let mut chords: Vec<crate::keymap::Chord> = crate::keymap::bindings()
+        .into_iter()
+        .filter_map(|(_, c)| c)
+        .collect();
+    // The quick overlay's chord lives with the app, outside the table.
+    chords.push(crate::keymap::Chord::ctrl_shift(crate::keymap::Key::Char(
+        ' ',
+    )));
+    chords.push(crate::keymap::Chord::ctrl(crate::keymap::Key::Char('`')));
+    for chord in chords {
+        let got = key_action(&key_of(&chord), unid, modifiers_of(&chord), None, 10);
+        assert!(
+            got.is_none() || crate::keymap::editor_takes(&chord),
+            "{} is the app's and the editor's ({got:?})",
+            chord.label()
+        );
+    }
+}
+
+#[test]
+fn plain_enter_and_space_type_and_modified_ones_are_left_to_the_app() {
+    use keyboard::key::Named;
+    let unid = Physical::Unidentified(NativeCode::Unidentified);
+    let act = |named, m| key_action(&keyboard::Key::Named(named), unid, m, None, 10);
+    assert!(act(Named::Enter, Modifiers::empty()).is_some());
+    assert!(act(Named::Enter, Modifiers::SHIFT).is_some());
+    assert!(act(Named::Space, Modifiers::empty()).is_some());
+    assert!(act(Named::Space, Modifiers::SHIFT).is_some());
+    for m in [Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT] {
+        assert_eq!(act(Named::Enter, m), None, "{m:?}");
+        assert_eq!(act(Named::Space, m), None, "{m:?}");
+    }
+    let g = keyboard::Key::Character("g".into());
+    let alt = Modifiers::COMMAND | Modifiers::ALT;
+    assert_eq!(
+        key_action(&g, unid, alt, None, 10),
+        None,
+        "Branches, not GoTo"
+    );
+    assert!(key_action(&g, unid, Modifiers::COMMAND, None, 10).is_some());
+}

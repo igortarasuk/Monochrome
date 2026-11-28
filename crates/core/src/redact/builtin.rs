@@ -237,7 +237,7 @@ fn userinfo(text: &str) -> Vec<(usize, usize)> {
         let start = from + i + 3;
         let tail = &text[start..];
         let end = tail
-            .find(|c: char| c == '/' || c.is_whitespace() || c == '\'' || c == '"')
+            .find(|c: char| matches!(c, '/' | '?' | '#' | '\'' | '"') || c.is_whitespace())
             .unwrap_or(tail.len());
         if let Some(at) = tail[..end].rfind('@')
             && at > 0

@@ -293,3 +293,154 @@ async fn one_client_runs_per_profile_folder_and_pulls_other_devices_rows() {
     assert_eq!(t.pulled, 0, "the marks move");
     r.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_that_expired_while_asleep_is_kept_when_nobody_took_it() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let qa = Queue::open(a.dir.path()).unwrap();
+    qa.live(&tenant(), "s-1", me()).unwrap();
+    tick(&a.client, &qa, &quick(1)).await.unwrap();
+    assert_eq!(qa.status().unwrap().leases[0].fencing, Some(1));
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    qa.enqueue(&tenant(), Some("s-1"), &rows(&a.actor, 1..=1))
+        .unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 1);
+    assert!(!qa.lost(&tenant(), "s-1").unwrap());
+    let st = qa.status().unwrap();
+    assert_eq!((st.queued, st.leases[0].fencing), (0, Some(1)));
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tenant_never_gets_a_later_clock_of_mine_before_an_earlier_one() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let b = dev(&r, data.path(), "actor-b").await;
+    let (qa, qb) = (
+        Queue::open(a.dir.path()).unwrap(),
+        Queue::open(b.dir.path()).unwrap(),
+    );
+    qb.live(&tenant(), "s-1", me()).unwrap();
+    tick(&b.client, &qb, &quick(60)).await.unwrap();
+    qa.live(&tenant(), "s-1", me()).unwrap();
+    qa.enqueue(&tenant(), Some("s-1"), &rows(&a.actor, 10..=10))
+        .unwrap();
+    qa.enqueue(&tenant(), None, &rows(&a.actor, 11..=11))
+        .unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 0, "clock 11 waits behind clock 10");
+    let mine = |all: Vec<Row>| {
+        all.into_iter()
+            .filter(|r| r.actor == "actor-a")
+            .map(|r| r.clock)
+            .collect::<Vec<_>>()
+    };
+    assert!(mine(server_rows(&a).await).is_empty());
+    assert!(qb.end(&tenant(), "s-1").unwrap());
+    tick(&b.client, &qb, &quick(60)).await.unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 2);
+    assert_eq!(mine(server_rows(&a).await), [10, 11], "in clock order");
+    qa.live(&tenant(), "s-2", me()).unwrap();
+    qa.lose(&tenant(), "s-2").unwrap();
+    qa.enqueue(&tenant(), Some("s-2"), &rows(&a.actor, 12..=12))
+        .unwrap();
+    qa.enqueue(&tenant(), None, &rows(&a.actor, 13..=13))
+        .unwrap();
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!(t.pushed, 1, "a lost session holds nothing back");
+    assert_eq!(mine(server_rows(&a).await), [10, 11, 13]);
+    assert_eq!(qa.status().unwrap().queued, 1);
+    r.stop().await;
+}
+
+async fn black_hole() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let held = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((s, _)) = l.accept().await {
+            open.push(s);
+        }
+    });
+    (addr, held)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_never_answers_times_the_call_out() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let (addr, held) = black_hole().await;
+    let silent = Endpoint {
+        addr: addr.to_string(),
+        ..ep(&r)
+    };
+    let c = Client::anonymous(silent).unwrap().waiting(client::Wait {
+        connect: Duration::from_millis(200),
+        call: Duration::from_millis(400),
+    });
+    let started = std::time::Instant::now();
+    let got = c.whoami().await;
+    assert!(
+        matches!(&got, Err(ClientError::Io(e)) if e.kind() == std::io::ErrorKind::TimedOut),
+        "{got:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(3));
+    held.abort();
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_the_client_does_not_wait_for_a_stalled_server() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let (addr, held) = black_hole().await;
+    let (_, id) = load(a.dir.path()).unwrap();
+    let silent = Endpoint {
+        addr: addr.to_string(),
+        ..ep(&r)
+    };
+    save(a.dir.path(), &silent, &id, None).unwrap();
+    let started = std::time::Instant::now();
+    run(
+        a.dir.path(),
+        &quick(60),
+        tokio::time::sleep(Duration::from_millis(200)),
+    )
+    .await
+    .unwrap();
+    assert!(
+        started.elapsed() < LAST_TICK + Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    held.abort();
+    r.stop().await;
+}
+
+#[test]
+fn the_queue_is_private_and_stop_never_signals_a_pid_without_the_lock() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("sync").join("p");
+    let q = Queue::open(&dir).unwrap();
+    q.enqueue(&tenant(), None, &rows("actor-a", 1..=1)).unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir), 0o700);
+    assert_eq!(mode(&dir.join(queue::FILE)), 0o600);
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    q.set_status("pid", Some(&child.id().to_string())).unwrap();
+    assert!(q.status().unwrap().running, "a live pid that is not ours");
+    assert!(!stop(&dir).unwrap(), "no client holds the lock");
+    assert!(child.try_wait().unwrap().is_none(), "left alone");
+    child.kill().unwrap();
+    child.wait().unwrap();
+}

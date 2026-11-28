@@ -200,6 +200,10 @@ impl Rig {
         }
     }
 
+    fn token(&self) -> String {
+        token_of(self.session)
+    }
+
     fn secret_cards(&self) -> Vec<broker::Card> {
         let seen = self.seen.lock().unwrap();
         let secret = |a: &Asked| match a {
@@ -235,6 +239,13 @@ impl Rig {
 }
 
 type Seen = Arc<Mutex<Vec<Asked>>>;
+
+fn token_of(session: SessionId) -> String {
+    broker::proof::mint(&session.0.to_string())
+        .unwrap()
+        .expose()
+        .to_owned()
+}
 
 fn approving_broker(dir: &Path, repo: RepoId) -> (Broker, Arc<Approver>, Seen) {
     let vault = Vault::open(&dir.join("secrets.db"), &mock()).unwrap();
@@ -413,7 +424,12 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                 rig.code(m.name, json!({"id": rig.node.id})).await == code::NOT_IMPLEMENTED
             }
             "secret.list" => {
-                let mine = rig.ok(m.name, json!({"session": rig.session})).await;
+                let mine = rig
+                    .ok(
+                        m.name,
+                        json!({"session": rig.session, "token": rig.token()}),
+                    )
+                    .await;
                 let listed = mine["secrets"].as_array().unwrap().clone();
                 let none = rig.ok(m.name, json!({})).await;
                 listed.len() == 1
@@ -428,18 +444,23 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                     && none["secrets"].as_array().unwrap().is_empty()
             }
             "secret.run" => {
-                let p = |session: Value| {
+                let p = |session: Value, token: Value| {
                     json!({"name": "acme-token", "env_var": "TOKEN",
-                        "argv": ["printenv", "TOKEN"], "session": session})
+                        "argv": ["printenv", "TOKEN"], "session": session, "token": token})
                 };
-                let ran = rig.ok(m.name, p(json!(rig.session))).await;
-                let unscoped = match rig.call(m.name, p(Value::Null)).await {
+                let ran = rig
+                    .ok(m.name, p(json!(rig.session), json!(rig.token())))
+                    .await;
+                let unscoped = match rig.call(m.name, p(Value::Null, Value::Null)).await {
                     Err(ClientError::Rpc(e)) => {
                         e.code == code::REFUSED && e.message.contains("no such secret")
                     }
                     _ => false,
                 };
-                let stranger = rig.code(m.name, p(json!(SessionId::new()))).await;
+                let other = SessionId::new();
+                let stranger = rig
+                    .code(m.name, p(json!(other), json!(token_of(other))))
+                    .await;
                 ran["exit_code"] == 0
                     && ran["stdout"] == "[redacted]\n"
                     && !ran.to_string().contains(VALUE)
@@ -448,7 +469,8 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                     && rig.secret_cards().len() == 1
             }
             "secret.reveal" => {
-                let p = json!({"name": "acme-token", "session": rig.session});
+                let p = json!({"name": "acme-token", "session": rig.session,
+                    "token": rig.token()});
                 let shown = rig.ok(m.name, p).await;
                 shown["value"] == VALUE && rig.secret_cards().len() == 2
             }
@@ -563,10 +585,49 @@ async fn every_method_in_the_table_answers_over_the_socket() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_session_id_is_taken_as_given_by_any_local_client() {
+async fn a_secret_call_for_a_session_needs_that_sessions_proof() {
     let rig = Rig::new(Limits::default());
-    let listed = rig.ok("secret.list", json!({"session": rig.session})).await;
+    let listed = rig
+        .ok(
+            "secret.list",
+            json!({"session": rig.session, "token": rig.token()}),
+        )
+        .await;
     assert_eq!(listed["secrets"][0]["name"], "acme-token");
+    let other = token_of(SessionId::new());
+    let reveal = |token: Option<&str>| {
+        let mut p = json!({"name": "acme-token", "session": rig.session});
+        if let Some(t) = token {
+            p["token"] = json!(t);
+        }
+        p
+    };
+    let run = json!({"name": "acme-token", "env_var": "TOKEN",
+        "argv": ["printenv", "TOKEN"], "session": rig.session});
+    let calls = [
+        ("secret.list", json!({"session": rig.session})),
+        (
+            "secret.list",
+            json!({"session": rig.session, "token": other}),
+        ),
+        ("secret.reveal", reveal(None)),
+        ("secret.reveal", reveal(Some(&other))),
+        ("secret.reveal", reveal(Some("not-a-token"))),
+        ("secret.run", run),
+    ];
+    for (method, params) in calls {
+        match rig.call(method, params.clone()).await {
+            Err(ClientError::Rpc(e)) => {
+                assert_eq!(e.code, code::REFUSED, "{method} {params}");
+                assert!(e.message.contains("not proven"), "{}", e.message);
+            }
+            other => panic!("{method} {params}: {other:?}"),
+        }
+    }
+    assert!(
+        rig.secret_cards().is_empty(),
+        "no card for an unproven claim"
+    );
     rig.stop().await;
 }
 
@@ -994,7 +1055,7 @@ async fn a_secret_run_has_no_time_limit_and_dies_when_the_caller_hangs_up() {
     let exec = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
     std::fs::set_permissions(&script, exec).unwrap();
     let params = json!({"name": "acme-token", "env_var": "TOKEN",
-        "argv": [script.display().to_string()], "session": rig.session});
+        "argv": [script.display().to_string()], "session": rig.session, "token": rig.token()});
     let (r, mut w) = raw(&rig.socket).await;
     let line = crate::rpc::proto::encode_request(1, "secret.run", &params);
     w.write_all(&line).await.unwrap();
@@ -1035,7 +1096,7 @@ async fn a_secret_run_card_reaches_the_approver_and_allow_runs_the_child() {
     std::fs::set_permissions(&script, exec).unwrap();
     let argv = json!([script.display().to_string()]);
     let params = json!({"name": "acme-token", "env_var": "TOKEN", "argv": argv,
-        "session": rig.session});
+        "session": rig.session, "token": rig.token()});
     let ran = rig.ok("secret.run", params).await;
     assert_eq!(
         (ran["exit_code"].as_i64(), ran["stdout"].as_str()),

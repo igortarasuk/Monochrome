@@ -25,6 +25,19 @@ fn map_pos(p: usize, edits: &[(Range<usize>, String)], stay: bool) -> usize {
     (p.cast_signed() + shift).cast_unsigned()
 }
 
+fn disjoint(edits: &[(Range<usize>, String)]) -> Vec<(Range<usize>, String)> {
+    let mut floor = 0;
+    edits
+        .iter()
+        .map(|(r, ins)| {
+            let start = r.start.max(floor);
+            let end = r.end.max(start);
+            floor = end;
+            (start..end, ins.clone())
+        })
+        .collect()
+}
+
 fn lead(line: &str) -> usize {
     line.chars().take_while(|c| *c == ' ' || *c == '\t').count()
 }
@@ -56,6 +69,7 @@ impl Document {
         if edits.is_empty() {
             return Vec::new();
         }
+        let edits = &disjoint(edits);
         let sel = self.selection;
         let (lo, hi) = (sel.anchor <= sel.head, sel.head < sel.anchor);
         let after = Selection {
@@ -225,6 +239,8 @@ fn block_comment(
         if tail[..tail.len() - close.len()].ends_with(' ') {
             n_close += 1;
         }
+        let overlap = (begin + n_open).saturating_sub(end - n_close);
+        n_close -= overlap;
         return vec![
             (begin..begin + n_open, String::new()),
             (end - n_close..end, String::new()),
@@ -385,6 +401,23 @@ mod tests {
         let mut d = doc("<!--x-->\n", 0..0);
         d.toggle_comment(Comment::Block("<!--", "-->"));
         assert_eq!(text(&d), "x\n");
+    }
+
+    #[test]
+    fn uncommenting_an_empty_block_comment_does_not_count_the_shared_space_twice() {
+        let mut d = doc("<!-- -->\n", 0..0);
+        d.toggle_comment(Comment::Block("<!--", "-->"));
+        assert_eq!(text(&d), "\n");
+        let mut d = doc("{# #}\n", 0..0);
+        d.toggle_comment(Comment::Block("{#", "#}"));
+        assert_eq!(text(&d), "\n");
+    }
+
+    #[test]
+    fn overlapping_edits_are_clipped_instead_of_underflowing() {
+        let mut d = doc("abcdef", 0..0);
+        d.replace_ranges(&[(0..4, String::new()), (3..6, String::new())]);
+        assert_eq!(text(&d), "");
     }
 }
 

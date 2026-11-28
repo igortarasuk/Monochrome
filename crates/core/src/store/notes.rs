@@ -300,13 +300,20 @@ pub fn remask(conn: &Connection, rules: &Rules) -> Result<usize> {
 }
 
 pub fn remask_all(conn: &Connection, rules: &Rules) -> Result<(usize, usize)> {
+    let before: bool = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
     conn.pragma_update(None, "secure_delete", true)?;
-    let n = remask(conn, rules)?;
-    let m = super::memory::remask(conn, rules)?;
-    if n + m > 0 {
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-    }
-    Ok((n, m))
+    let done = (|| -> Result<(usize, usize)> {
+        let n = remask(conn, rules)?;
+        let m = super::memory::remask(conn, rules)?;
+        if n + m > 0 {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        }
+        Ok((n, m))
+    })();
+    let restored = conn.pragma_update(None, "secure_delete", before);
+    let counts = done?;
+    restored?;
+    Ok(counts)
 }
 
 pub(crate) fn rebuild_index(conn: &Connection, fts: &str) -> Result<()> {

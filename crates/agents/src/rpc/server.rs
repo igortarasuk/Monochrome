@@ -495,14 +495,14 @@ async fn secret_run(
         argv: field(p, "argv")?,
         as_file: field::<Option<bool>>(p, "as_file")?.unwrap_or(false),
     };
-    let (broker, caller) = secret_caller(state, field(p, "session")?).await?;
+    let (broker, caller) = secret_caller(state, p).await?;
     blocking(move || broker.run(&req, &caller, &gone).map_err(broker_error)).await
 }
 
 async fn reveal(state: &Arc<State>, p: &Map<String, Value>) -> Result<Answer, RpcError> {
     let name: String = field(p, "name")?;
     let into: Option<String> = field(p, "into")?;
-    let (broker, caller) = secret_caller(state, field(p, "session")?).await?;
+    let (broker, caller) = secret_caller(state, p).await?;
     let shown = tokio::task::spawn_blocking(move || {
         let value = broker
             .reveal_into(&name, &caller, into.as_deref())
@@ -612,7 +612,7 @@ async fn routed(
             with_store(state, move |s| upsert(s, node)).await
         }
         Route::SecretList => {
-            let (broker, caller) = secret_caller(state, field(p, "session")?).await?;
+            let (broker, caller) = secret_caller(state, p).await?;
             blocking(move || {
                 let listed = broker.list(&caller).map_err(broker_error)?;
                 Ok(json!({ "secrets": listed }))
@@ -675,12 +675,17 @@ async fn routed(
 
 async fn secret_caller(
     state: &Arc<State>,
-    session: Option<SessionId>,
+    p: &Map<String, Value>,
 ) -> Result<(Arc<Broker>, Caller), RpcError> {
+    let session: Option<SessionId> = field(p, "session")?;
+    let token = field::<Option<String>>(p, "token")?.map(Zeroizing::new);
     let broker = state
         .broker
         .clone()
         .ok_or_else(|| RpcError::internal("the secret broker is not running"))?;
+    if let Some(id) = session {
+        proven(id, token.as_deref().map(String::as_str))?;
+    }
     let store = state.store.clone();
     let caller = tokio::task::spawn_blocking(move || {
         resolve_caller(
@@ -691,6 +696,16 @@ async fn secret_caller(
     .await
     .map_err(panicked)??;
     Ok((broker, caller))
+}
+
+fn proven(session: SessionId, token: Option<&str>) -> Result<(), RpcError> {
+    if token.is_some_and(|t| broker::proof::holds(&session.0.to_string(), t)) {
+        Ok(())
+    } else {
+        Err(RpcError::refused(
+            "the session is not proven: secret calls for a session come from that session",
+        ))
+    }
 }
 
 fn resolve_caller(s: &Store, session: Option<SessionId>) -> Result<Caller, RpcError> {

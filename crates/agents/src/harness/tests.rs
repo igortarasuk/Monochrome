@@ -54,9 +54,40 @@ fn read_line_splits_on_newline_and_drops_carriage_return() {
 
 #[test]
 fn read_line_skips_the_rest_of_an_overlong_line() {
-    assert_eq!(read_lines(b"abcdef\nok\n", 3), [Line::Overlong, text("ok")]);
+    assert_eq!(
+        read_lines(b"abcdef\nok\n", 3),
+        [Line::Overlong("abc".into()), text("ok")]
+    );
     assert_eq!(read_lines(b"abc\n", 3), [text("abc")]);
-    assert_eq!(read_lines(b"abcdef", 3), [Line::Overlong]);
+    assert_eq!(read_lines(b"abcdef", 3), [Line::Overlong("abc".into())]);
+}
+
+#[test]
+fn an_overlong_line_keeps_only_a_prefix_of_the_cap_or_less() {
+    let long = "x".repeat(PREFIX_MAX * 3);
+    let input = format!("{long}\nok\n");
+    let got = read_lines(input.as_bytes(), PREFIX_MAX * 2);
+    assert_eq!(got, [Line::Overlong("x".repeat(PREFIX_MAX)), text("ok")]);
+}
+
+#[test]
+fn the_overlong_tap_sees_the_prefix_and_the_error_is_still_emitted() {
+    let long = "x".repeat(LINE_MAX + 1);
+    let input = format!("{{\"head\":1}}{long}\n");
+    let seen = std::cell::RefCell::new(Vec::new());
+    let tap = |p: &str| seen.borrow_mut().push(p.len());
+    let mut got = Vec::new();
+    let mut emit = |e: SessionEvent| {
+        got.push(e);
+        true
+    };
+    let masks = Masks {
+        overlong: Some(&tap),
+        ..Masks::default()
+    };
+    pump_masked(Cursor::new(input), None, &mut events_of, masks, &mut emit);
+    assert_eq!(*seen.borrow(), [PREFIX_MAX]);
+    assert!(matches!(&got[..], [SessionEvent::Error { message }] if message.contains("dropped")));
 }
 
 #[test]
@@ -66,7 +97,10 @@ fn read_line_handles_lines_split_across_reads() {
     assert_eq!(read_line(&mut r, 100).unwrap(), text("world"));
     assert_eq!(read_line(&mut r, 100).unwrap(), Line::Eof);
     let mut r = std::io::BufReader::with_capacity(2, Cursor::new(b"abcdefgh\nz\n".to_vec()));
-    assert_eq!(read_line(&mut r, 5).unwrap(), Line::Overlong);
+    assert_eq!(
+        read_line(&mut r, 5).unwrap(),
+        Line::Overlong("abcde".into())
+    );
     assert_eq!(read_line(&mut r, 5).unwrap(), text("z"));
 }
 

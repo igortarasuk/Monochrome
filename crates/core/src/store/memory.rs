@@ -485,7 +485,7 @@ pub fn undo_pass(
 
 pub fn remask(conn: &Connection, rules: &crate::redact::Rules) -> Result<usize> {
     use super::notes::{masked, rebuild_index};
-    let changed = atomic(conn, || {
+    let (changed, evidence) = atomic(conn, || {
         let mut read = conn.prepare("SELECT seq, text FROM memory")?;
         let rows = read
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
@@ -510,18 +510,19 @@ pub fn remask(conn: &Connection, rules: &crate::redact::Rules) -> Result<usize> 
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut write =
             conn.prepare("UPDATE memory_evidence SET excerpt = ?3 WHERE memory = ?1 AND ord = ?2")?;
+        let mut evidence = 0;
         for (memory, ord, excerpt) in rows {
             let e = masked(rules, &excerpt);
             if e != excerpt {
-                write.execute(params![memory, ord, e])?;
+                evidence += write.execute(params![memory, ord, e])?;
             }
         }
-        Ok(changed)
+        Ok((changed, evidence))
     })?;
     if changed > 0 {
         rebuild_index(conn, "memory_fts")?;
     }
-    Ok(changed)
+    Ok(changed + evidence)
 }
 pub fn bump_uses(conn: &Connection, ids: &[RecordId]) -> Result<()> {
     let mut stmt =

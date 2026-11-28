@@ -161,7 +161,11 @@ pub fn apply(
         let blobs = tools::hash_note(git, &c).unwrap_or_default();
         let mut d = tools::draft(&c, &blobs, EVENT, rules, Source::Reducer);
         d.evidence.extend(cause.iter().cloned());
-        if let Some(old) = l.replaces.and_then(|n| of(known, n)) {
+        if let Some(old) = l
+            .replaces
+            .and_then(|n| of(known, n))
+            .filter(|r| r.source != Source::Engineer)
+        {
             d.parent = Some(old.id.clone());
             gone.push(old.id.clone());
         }

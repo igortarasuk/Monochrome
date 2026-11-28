@@ -113,3 +113,30 @@ fn members_are_listed_with_devices_and_a_team_keeps_its_last_admin() {
     let no_team = dir.join("dev-code", "bob/work", now);
     assert!(matches!(no_team, Err(StoreError::Refused(w)) if w.contains("not a team")));
 }
+
+#[test]
+fn a_removed_member_cannot_come_back_with_a_code_from_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = Directory::open(&tmp.path().join("server.db")).unwrap();
+    let now = OffsetDateTime::now_utc();
+    dir.create_team("team:acme", "Acme", "carol/work").unwrap();
+    enrolled(&dir, "bob/work", now);
+    dir.invite_by(
+        "spare",
+        ("bob/work", Some("team:acme")),
+        Some("carol/work"),
+        now + Duration::hours(1),
+    )
+    .unwrap();
+    dir.invite("own", "bob/work", None, now + Duration::hours(1))
+        .unwrap();
+    dir.remove("team:acme", &Target::User("bob/work".into()), now)
+        .unwrap();
+    assert!(matches!(
+        dir.join("spare", "bob/work", now),
+        Err(StoreError::Refused("the join code is not known"))
+    ));
+    assert!(!dir.member("team:acme", "bob/work").unwrap());
+    let other = dir.enroll("own", ("actor-bob", "work"), now).unwrap();
+    assert_eq!(other.user, "bob/work", "codes outside the team stay");
+}

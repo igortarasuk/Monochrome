@@ -1968,10 +1968,7 @@ impl App {
                 }
                 Task::none()
             }
-            Message::PaletteInput(query) => {
-                self.palette.set_query(query);
-                Task::none()
-            }
+            Message::PaletteInput(query) => self.palette.typed(query),
             Message::Shade => {
                 self.overlay = None;
                 Task::none()
@@ -2083,14 +2080,20 @@ impl App {
             Message::RefresherStarted(seq, result) => {
                 match result {
                     Ok(started) => self.refresher.started(seq, started),
-                    Err(why) => tracing::warn!("merge request refresher: {why}"),
+                    Err(why) => {
+                        tracing::warn!("merge request refresher: {why}");
+                        self.refresher.failed(seq);
+                    }
                 }
                 Task::none()
             }
             Message::PipelineRefresherStarted(seq, result) => {
                 match result {
                     Ok(started) => self.pipeline_refresher.started(seq, started),
-                    Err(why) => tracing::warn!("pipeline refresher: {why}"),
+                    Err(why) => {
+                        tracing::warn!("pipeline refresher: {why}");
+                        self.pipeline_refresher.failed(seq);
+                    }
                 }
                 Task::none()
             }
@@ -2453,6 +2456,7 @@ impl App {
     }
 
     fn end(&mut self) -> Task<Message> {
+        self.secrets.clear_pending();
         self.refresher.stop();
         self.pipeline_refresher.stop();
         self.lint_cancel.store(true, Ordering::SeqCst);

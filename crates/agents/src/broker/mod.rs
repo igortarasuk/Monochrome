@@ -3,6 +3,7 @@ pub(crate) mod child;
 mod file;
 pub(crate) mod gate;
 pub(crate) mod http;
+pub mod proof;
 pub(crate) mod scrub;
 
 use std::fmt;
@@ -63,6 +64,10 @@ pub fn secret_dir(runtime: Option<&std::ffi::OsStr>) -> PathBuf {
     file::base(runtime)
 }
 
+pub fn sweep_secret_files(secret_dir: &Path) -> usize {
+    file::sweep(secret_dir)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Caller {
     pub session: Option<SessionId>,
@@ -113,6 +118,7 @@ impl fmt::Debug for Revealed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Denial {
     OutOfScope,
+    AppOnly,
     Refused,
     TimedOut,
     NoApprover,
@@ -129,6 +135,7 @@ impl Denial {
     pub(crate) fn reason(self) -> &'static str {
         match self {
             Self::OutOfScope => "out of scope",
+            Self::AppOnly => "read by the app only",
             Self::Refused => "approval refused",
             Self::TimedOut => "approval timed out",
             Self::NoApprover => "no approval UI attached",
@@ -311,8 +318,13 @@ impl Broker {
         card.as_file = req.as_file;
         card.shell = shell.map(str::to_owned);
         let home = self.home();
-        let cardless = shell.is_none() && gate::cardless_allowed(&binary, caller, home.as_deref());
-        let gate = Gate::Run { cardless };
+        let fixed = shell
+            .is_none()
+            .then(|| gate::cardless_path(&binary, caller, home.as_deref()))
+            .flatten();
+        let gate = Gate::Run {
+            cardless: fixed.is_some(),
+        };
         self.approve(log, &secret, &card, caller, gate, plain_argv.clone())?;
         let Some(value) = log.vault.get(&secret.name, VaultActor::Broker)? else {
             let denial = Denial::NoValue;
@@ -338,7 +350,7 @@ impl Broker {
             .map(|w| tilde(w, home.as_deref()))
             .collect();
         let spec = child::Spec {
-            binary: &binary,
+            binary: fixed.as_deref().unwrap_or(&binary),
             args: &expanded,
             cwd: caller.cwd.as_deref().unwrap_or(&self.config.cwd),
             env,
@@ -346,7 +358,8 @@ impl Broker {
             stop: Some(stop),
             keep: cap + patterns.longest() + 4096,
         };
-        let mut raw = match child::run(&spec) {
+        let shown_name = fixed.is_some().then_some(binary.as_path());
+        let mut raw = match child::run_as(&spec, shown_name) {
             Ok(raw) => raw,
             Err(e) => {
                 let row = Row {
@@ -540,16 +553,21 @@ fn admit(
     let (policies, _) = log.vault.listing(&[])?;
     let name = &stored_name(&policies, caller, name);
     let secret = log.vault.policy(name)?.ok_or(Error::Unknown)?;
-    if in_scope(&secret, caller) {
+    let app_only = mono_core::settings::is_secret_name(mono_core::domain::secret_logical(name));
+    let denial = if app_only {
+        Denial::AppOnly
+    } else if in_scope(&secret, caller) {
         return Ok(secret);
-    }
+    } else {
+        Denial::OutOfScope
+    };
     let action = if argv.is_some() {
         SecretAction::Run
     } else {
         SecretAction::Reveal
     };
     let argv = argv.map(|a| argv_text(a, redact_text));
-    record(log, &secret, caller, action, argv, Denial::OutOfScope)?;
+    record(log, &secret, caller, action, argv, denial)?;
     Err(Error::Unknown)
 }
 

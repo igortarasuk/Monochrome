@@ -189,8 +189,7 @@ impl Git {
         let mut nap = Duration::from_micros(100);
         let status = loop {
             if over.load(Ordering::SeqCst) {
-                kill_group(pgid);
-                let _ = child.wait();
+                stop_group(&mut child, pgid);
                 drain(&done_rx, live, PIPE_GRACE);
                 return Err(GitError::OutputLimit {
                     argv: names(),
@@ -200,8 +199,7 @@ impl Git {
             match child.try_wait() {
                 Ok(Some(s)) => break s,
                 Ok(None) if start.elapsed() >= timeout => {
-                    kill_group(pgid);
-                    let _ = child.wait();
+                    stop_group(&mut child, pgid);
                     drain(&done_rx, live, PIPE_GRACE);
                     return Err(GitError::Timeout {
                         argv: names(),
@@ -213,8 +211,7 @@ impl Git {
                     nap = (nap * 2).min(Duration::from_millis(5));
                 }
                 Err(e) => {
-                    kill_group(pgid);
-                    let _ = child.wait();
+                    stop_group(&mut child, pgid);
                     return Err(io(e));
                 }
             }
@@ -301,6 +298,7 @@ fn reap_in_thread(
 }
 
 const PIPE_GRACE: Duration = Duration::from_millis(200);
+const TERM_GRACE: Duration = Duration::from_millis(500);
 
 const INHERITED_REPO: [&str; 8] = [
     "GIT_DIR",
@@ -371,10 +369,28 @@ impl Pipe {
     }
 }
 
-fn kill_group(pgid: i32) {
+fn signal_group(pgid: i32, signal: i32) {
     unsafe {
-        libc::kill(-pgid, libc::SIGKILL);
+        libc::kill(-pgid, signal);
     }
+}
+
+fn kill_group(pgid: i32) {
+    signal_group(pgid, libc::SIGKILL);
+}
+
+fn stop_group(child: &mut std::process::Child, pgid: i32) {
+    signal_group(pgid, libc::SIGTERM);
+    let end = Instant::now() + TERM_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) if Instant::now() >= end => break,
+            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+        }
+    }
+    kill_group(pgid);
+    let _ = child.wait();
 }
 
 pub fn redact(s: &str) -> String {
@@ -587,6 +603,42 @@ mod tests {
             &["-c", script],
             Duration::from_millis(ms),
         )
+    }
+
+    fn script(dir: &Path, body: &str) -> Git {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-git");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Git::new(path)
+    }
+
+    #[test]
+    fn a_timed_out_child_is_asked_to_stop_so_it_can_remove_its_locks() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("index.lock");
+        let body = format!(
+            "touch '{0}'; trap 'rm -f \"{0}\"; exit 143' TERM; sleep 30 & wait",
+            lock.display()
+        );
+        let g = script(dir.path(), &body);
+        let e = g
+            .run(dir.path(), &[], Duration::from_millis(300))
+            .unwrap_err();
+        assert!(matches!(e, GitError::Timeout { .. }));
+        assert!(!lock.exists(), "the child never got to clean up");
+    }
+
+    #[test]
+    fn a_child_that_ignores_the_stop_request_is_killed_after_a_short_grace() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = script(dir.path(), "trap '' TERM; while :; do sleep 1; done");
+        let t = Instant::now();
+        let e = g
+            .run(dir.path(), &[], Duration::from_millis(200))
+            .unwrap_err();
+        assert!(matches!(e, GitError::Timeout { .. }));
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     }
 
     #[test]

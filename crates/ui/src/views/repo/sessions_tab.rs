@@ -125,14 +125,14 @@ impl RepoView {
             None => Task::none(),
         };
         let prompt = match &m {
-            session::Msg::AgentStarted(id, r, _) => {
+            session::Msg::AgentStarted(id, _, r, _) => {
                 let mine = self.start.pending.take_if(|(p, _)| p == id);
                 mine.map(|(id, text)| (id, text, r.is_ok()))
             }
             _ => None,
         };
         let reload = match &m {
-            session::Msg::AgentStarted(id, r, _) => {
+            session::Msg::AgentStarted(id, _, r, _) => {
                 let fresh = self.session_page.model.agent(*id).is_some_and(|a| a.fresh);
                 if let (true, Err(e)) = (fresh, r) {
                     self.start.notice = Some(e.text.clone());

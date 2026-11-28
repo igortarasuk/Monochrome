@@ -205,7 +205,11 @@ fn run_call(socket: &Path, call: &Call) -> Result<String, String> {
     render(call.show, &result)
 }
 
-async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()> {
+async fn run_mcp(
+    socket: PathBuf,
+    session: Option<String>,
+    proof: Option<broker::proof::Proof>,
+) -> anyhow::Result<()> {
     use rmcp::ServiceExt;
     mono_agents::mcp::server::tools_match_methods().map_err(anyhow::Error::msg)?;
     let probe = socket.clone();
@@ -218,6 +222,9 @@ async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()>
     if let Some(id) = session {
         server = server.with_session(id);
     }
+    if let Some(p) = proof {
+        server = server.with_proof(p);
+    }
     server
         .serve(rmcp::transport::io::stdio())
         .await?
@@ -226,13 +233,17 @@ async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()>
     Ok(())
 }
 
-fn run_tool_exec(socket: Result<PathBuf, String>, w: &Wrap) -> anyhow::Result<()> {
+fn run_tool_exec(
+    socket: Result<PathBuf, String>,
+    w: &Wrap,
+    proof: Option<&broker::proof::Proof>,
+) -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt;
     if let Some(why) = wrap::refusal(w) {
         anyhow::bail!("{why}");
     }
     let socket = socket.map_err(anyhow::Error::msg)?;
-    let pairs = wrap::reveal(&socket, w).map_err(anyhow::Error::msg)?;
+    let pairs = broker::proof::tool_reveal(&socket, w, proof).map_err(anyhow::Error::msg)?;
     let (program, args) = w.argv.split_first().context("no program")?;
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
@@ -644,15 +655,22 @@ fn main() -> anyhow::Result<()> {
     let session_env = std::env::var_os("MONOCHROME_SESSION")
         .and_then(|s| s.into_string().ok())
         .filter(|s| is_uuid(s));
+    let proof = std::env::var_os(broker::proof::ENV)
+        .and_then(|s| s.into_string().ok())
+        .filter(|s| !s.is_empty())
+        .map(broker::proof::Proof::new);
     match command {
         Command::ExecClean(argv) => {
             let argv: Vec<OsString> = argv.into_iter().map(OsString::from).collect();
             anyhow::bail!("{}", mono_agents::harness::clean::exec(&argv))
         }
-        Command::ToolExec(w) => run_tool_exec(session_socket(injected, runtime_dir), &w),
+        Command::ToolExec(w) => {
+            run_tool_exec(session_socket(injected, runtime_dir), &w, proof.as_ref())
+        }
         Command::ToolHeaders(w) => {
             let socket = session_socket(injected, runtime_dir).map_err(anyhow::Error::msg)?;
-            let pairs = wrap::reveal(&socket, &w).map_err(anyhow::Error::msg)?;
+            let pairs = broker::proof::tool_reveal(&socket, &w, proof.as_ref())
+                .map_err(anyhow::Error::msg)?;
             std::io::stdout().write_all(wrap::headers_json(&pairs).as_bytes())?;
             Ok(())
         }
@@ -672,6 +690,10 @@ fn main() -> anyhow::Result<()> {
             let approvals = approvals();
             let (path, home) = (std::env::var_os("PATH"), std::env::var_os("HOME"));
             let config = broker_config(path.clone(), home.clone(), runtime_dir.as_deref());
+            match broker::sweep_secret_files(&config.secret_dir) {
+                0 => {}
+                n => tracing::info!(n, "stale secret files of a crashed run removed"),
+            }
             let audit = open_audit(db.as_deref(), &bus);
             if let Some(a) = &audit {
                 backfill_audit_repos(db.clone(), a.clone());
@@ -775,7 +797,7 @@ fn main() -> anyhow::Result<()> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(run_mcp(socket, session.or(session_env)))
+                .block_on(run_mcp(socket, session.or(session_env), proof))
         }
         Command::Pending(word) => {
             anyhow::bail!("`{word}` is not implemented yet")

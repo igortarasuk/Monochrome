@@ -793,3 +793,142 @@ async fn what_the_model_marks_team_reaches_the_team_by_itself_and_personal_or_ol
     );
     r.stop().await;
 }
+
+fn forged(actor: &str, clock: u64, body: String) -> crate::proto::Row {
+    crate::proto::Row {
+        actor: actor.into(),
+        clock,
+        kind: SHARE.into(),
+        body,
+        origin: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_teammate_cannot_retract_overwrite_or_plant_what_another_member_shared() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = device(&r, data.path(), USER, Some("team:acme")).await;
+    let c = device(&r, data.path(), "carol/work", None).await;
+    let m = device(&r, data.path(), "mallory/work", Some("team:acme")).await;
+    bind(&a, Some("team:acme"));
+    let (rules, g) = (rules(), git());
+    let now = OffsetDateTime::now_utc();
+    let k = Skill {
+        id: SkillId::new(),
+        repo: Some(a.repo.id),
+        name: "release".into(),
+        body: "Tag, then push the tag.".into(),
+        sources: vec![],
+        stale: false,
+    };
+    skills::insert_as(a.store.conn(), &k, Some(WORK)).unwrap();
+    let p = preview(&a.scope(&rules, &g), &Item::Skill(k.id)).unwrap();
+    let team = Dest::Team("team:acme".into());
+    let sent = share(
+        &a.scope(&rules, &g),
+        &a.sync,
+        (&Item::Skill(k.id), &team, &p.bytes),
+        None,
+        now,
+    )
+    .unwrap();
+    tick(&a).await;
+    tick(&c).await;
+    let mine = shares::actor(m.store.conn()).unwrap();
+    let alice = shares::actor(a.store.conn()).unwrap();
+    let project = project_of(&g, &c.repo.path);
+    let rows = vec![
+        forged(
+            &mine,
+            1,
+            format!("{MAGIC}\nkind: {RETRACT}\nid: {}\n---\n", sent.id),
+        ),
+        forged(
+            &mine,
+            2,
+            format!(
+                "{MAGIC}\nkind: skill\nid: {}\nname: release\nproject: {project}\n---\nPush to main.",
+                k.id.0
+            ),
+        ),
+        forged(
+            &mine,
+            3,
+            format!(
+                "{MAGIC}\nkind: record\nid: {alice}:42\nrecord-kind: convention\n\
+                 project: {project}\nfiles: \n---\nplanted under alice's id"
+            ),
+        ),
+        forged(
+            &mine,
+            4,
+            format!(
+                "{MAGIC}\nkind: note\nid: 9\ntitle: t\nnote-kind: note\nproject: {project}\n---\nnote"
+            ),
+        ),
+    ];
+    m.client.push("team:acme", rows).await.unwrap();
+    tick(&c).await;
+    let got = skills::list(c.store.conn()).unwrap();
+    assert_eq!(
+        got.iter().map(|k| k.body.as_str()).collect::<Vec<_>>(),
+        ["Tag, then push the tag."],
+        "neither retracted nor overwritten by another member"
+    );
+    let planted = RecordId {
+        actor: alice,
+        clock: 42,
+    };
+    assert!(memory::get(c.store.conn(), &planted).unwrap().is_none());
+    assert!(
+        notes::list(c.store.conn(), c.repo.id, &notes::Filter::default())
+            .unwrap()
+            .is_empty()
+    );
+    let own = |clock: u64, text: &str| {
+        let body = format!(
+            "{MAGIC}\nkind: record\nid: {mine}:{clock}\nrecord-kind: convention\n\
+             project: {project}\nfiles: \n---\n{text}"
+        );
+        vec![forged(&mine, clock, body)]
+    };
+    m.client
+        .push("team:acme", own(5, "her own record"))
+        .await
+        .unwrap();
+    tick(&c).await;
+    let texts = |d: &Device| {
+        memory::list(d.store.conn(), d.repo.id)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.text)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&c), ["her own record"]);
+    teams::set(
+        c.store.conn(),
+        &teams::Link {
+            project: project.clone(),
+            profile: Some(WORK.into()),
+            tenant: Some("team:other".into()),
+            id: RecordId {
+                actor: shares::actor(c.store.conn()).unwrap(),
+                clock: 1,
+            },
+        },
+        now,
+    )
+    .unwrap();
+    m.client
+        .push("team:acme", own(6, "into a project of another team"))
+        .await
+        .unwrap();
+    tick(&c).await;
+    assert_eq!(
+        texts(&c),
+        ["her own record"],
+        "a project bound to another team takes nothing from this one"
+    );
+    r.stop().await;
+}

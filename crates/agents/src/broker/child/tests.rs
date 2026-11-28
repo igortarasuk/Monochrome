@@ -151,3 +151,15 @@ fn a_missing_working_directory_is_a_spawn_error() {
     let none = drain(&mpsc::channel().1, 1, Duration::from_millis(1));
     assert_eq!(none, 0);
 }
+
+#[test]
+fn run_as_keeps_the_given_program_name_while_executing_another_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let args = ["-c".to_owned(), "echo \"$0\"".to_owned()];
+    let mut s = spec(Path::new("/bin/sh"), dir.path(), WAIT);
+    s.args = &args;
+    let named = run_as(&s, Some(Path::new("/usr/local/bin/acme-name"))).unwrap();
+    assert_eq!(named.stdout, b"/usr/local/bin/acme-name\n".to_vec());
+    let plain = run(&s).unwrap();
+    assert_eq!(plain.stdout, b"/bin/sh\n".to_vec());
+}

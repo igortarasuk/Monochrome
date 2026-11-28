@@ -126,6 +126,19 @@ impl Blames {
         self.messages.get(oid).map(String::as_str)
     }
 
+    /// Follows files to their new paths after a move.
+    pub fn rekey(&mut self, map: impl Fn(&str) -> Option<String>) {
+        let key = |k: String| map(&k).unwrap_or(k);
+        self.held = std::mem::take(&mut self.held)
+            .into_iter()
+            .map(|(k, v)| (key(k), v))
+            .collect();
+        self.applied = std::mem::take(&mut self.applied)
+            .into_iter()
+            .map(|(k, v)| (key(k), v))
+            .collect();
+    }
+
     pub fn forget(&mut self, rel: &str) {
         self.held.remove(rel);
         self.applied.remove(rel);

@@ -23,6 +23,22 @@ fn url_credentials_are_masked() {
 }
 
 #[test]
+fn an_at_sign_in_the_query_or_fragment_is_not_userinfo() {
+    for src in [
+        "http://host.example?email=a@b.com",
+        "http://host.example/p?email=a@b.com",
+        "http://host.example#a@b.com",
+    ] {
+        assert_eq!(mask_urls(src), src);
+        assert_eq!(redact_text(src), src);
+    }
+    assert_eq!(
+        mask_urls("http://u:p@host.example?e=a@b.com"),
+        "http://***@host.example?e=a@b.com"
+    );
+}
+
+#[test]
 fn the_value_after_a_key_is_masked_in_every_common_shape() {
     for (src, want) in [
         ("TOKEN=abc123", format!("TOKEN={M8}")),

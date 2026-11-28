@@ -224,7 +224,10 @@ pub const METHODS: &[Method] = &[
             opt("session", Kind::Id),
         ],
     ),
-    ready("secret.list", &[opt("session", Kind::Id)]),
+    ready(
+        "secret.list",
+        &[opt("session", Kind::Id), opt("token", Kind::Str)],
+    ),
     ready(
         "secret.run",
         &[
@@ -233,6 +236,7 @@ pub const METHODS: &[Method] = &[
             req("argv", Kind::Strings),
             opt("as_file", Kind::Bool),
             opt("session", Kind::Id),
+            opt("token", Kind::Str),
         ],
     ),
     ready(
@@ -240,6 +244,7 @@ pub const METHODS: &[Method] = &[
         &[
             req("name", Kind::Str),
             opt("session", Kind::Id),
+            opt("token", Kind::Str),
             opt("into", Kind::Str),
         ],
     ),

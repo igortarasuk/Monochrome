@@ -137,6 +137,10 @@ impl Directory {
                     return Err(StoreError::Refused("a team keeps at least one admin"));
                 }
                 tx.execute(
+                    "DELETE FROM invite WHERE tenant = ?1 AND user = ?2 AND used_at IS NULL",
+                    params![tenant, user],
+                )?;
+                tx.execute(
                     "DELETE FROM member WHERE tenant = ?1 AND user = ?2",
                     params![tenant, user],
                 )?

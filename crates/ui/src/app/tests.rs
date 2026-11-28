@@ -3120,6 +3120,8 @@ mod forge {
         settle(&mut app, task);
         assert!(!app.refresher.running(), "a directory is not a database");
         assert!(!app.pipeline_refresher.running());
+        let again = app.update(Message::RefreshSecs(60));
+        assert_eq!(again.units(), 2, "both starts are tried again");
     }
 
     #[test]

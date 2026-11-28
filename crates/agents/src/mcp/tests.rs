@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use super::server::{
     GitState, McpServer, TaskStage, into_result, params_value, reveal_result, tool_name,
-    tools_match_methods, with_session,
+    tools_match_methods, with_proof, with_session,
 };
 use crate::rpc::client::ClientError;
 use crate::rpc::proto::{METHODS, RpcError};
@@ -441,11 +441,59 @@ fn secret_app(dir: &std::path::Path) -> (PathBuf, String, oneshot::Sender<()>) {
     (socket, session.id.0.to_string(), stop)
 }
 
+#[test]
+fn with_proof_sets_ours_and_drops_any_sent() {
+    let proof = crate::broker::proof::Proof::new("ours".into());
+    let sent = json!({"name": "n", "token": "theirs"});
+    assert_eq!(
+        with_proof(sent.clone(), Some(&proof)),
+        json!({"name": "n", "token": "ours"})
+    );
+    assert_eq!(with_proof(sent, None), json!({"name": "n"}));
+}
+
+fn proof_of(session: &str) -> crate::broker::proof::Proof {
+    crate::broker::proof::mint(session).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secret_tools_without_the_session_proof_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, session, stop) = secret_app(dir.path());
+    let other = mono_core::domain::SessionId::new().0.to_string();
+    let shims = [
+        McpServer::new(socket.clone(), WAIT).with_session(session.clone()),
+        McpServer::new(socket.clone(), WAIT)
+            .with_session(session.clone())
+            .with_proof(proof_of(&other)),
+    ];
+    let _serving = stop;
+    for mcp in shims {
+        let mut rig = Rig::pipe(mcp, None, None).await;
+        for (tool, args) in [
+            ("secret_list", json!({})),
+            ("secret_reveal", json!({"name": "acme-token"})),
+            (
+                "secret_run",
+                json!({"name": "acme-token", "env_var": "TOKEN", "argv": ["printenv", "TOKEN"]}),
+            ),
+        ] {
+            let out = rig.call(tool, args).await;
+            assert_eq!(out["isError"], json!(true), "{tool}: {out}");
+            assert!(text(&out).contains("not proven"), "{tool}: {}", text(&out));
+            assert!(!text(&out).contains(VALUE));
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn secret_tools_run_and_reveal_as_the_server_session() {
     let dir = tempfile::tempdir().unwrap();
     let (socket, session, stop) = secret_app(dir.path());
-    let mcp = McpServer::new(socket.clone(), WAIT).with_session(session);
+    let proof = proof_of(&session);
+    let mcp = McpServer::new(socket.clone(), WAIT)
+        .with_session(session)
+        .with_proof(proof);
     let mut rig = Rig::pipe(mcp, None, Some(stop)).await;
     let other = mono_core::domain::SessionId::new();
     let args = json!({"name": "acme-token", "env_var": "TOKEN",

@@ -2159,6 +2159,7 @@ fn an_allow_echoes_the_unmasked_input_and_records_the_masked_one() {
         vars: Some(&mask),
         files: None,
         raw: Some(&tap),
+        overlong: None,
     };
     pump_masked(ASK.as_bytes(), None, &mut events_of, masks, &mut emit);
     let a = events
@@ -2311,6 +2312,72 @@ fn a_broken_ask_with_an_id_is_denied_and_recorded() {
     );
     let log = std::fs::read_to_string(rec.path()).unwrap();
     assert!(log.contains(BROKEN_ASK), "the denial is recorded: {log}");
+}
+
+#[test]
+fn an_overlong_ask_reads_its_request_id_out_of_the_kept_prefix() {
+    let head = r#"{"type":"control_request","request_id":"id_7","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"xx"#;
+    assert_eq!(overlong_ask_id(head).as_deref(), Some("id_7"));
+    let escaped = r#"{"request":{"subtype":"can_use_tool"},"request_id":"a\"b","x":"#;
+    assert_eq!(overlong_ask_id(escaped).as_deref(), Some("a\"b"));
+    assert_eq!(
+        overlong_ask_id(r#"{"request_id":"id_7","request":{"subtype":"other"}"#),
+        None
+    );
+    assert_eq!(
+        overlong_ask_id(r#"{"request":{"subtype":"can_use_tool"},"request_id":"cut"#),
+        None
+    );
+}
+
+fn overlong_ask_script(dir: &Path, got: &Path, id_first: bool) -> std::ffi::OsString {
+    let head = if id_first {
+        r#"{"type":"control_request","request_id":"id_7","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":""#
+    } else {
+        r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":""#
+    };
+    fake_claude(
+        dir,
+        &format!(
+            "printf '%s' '{head}'\nhead -c 17000000 /dev/zero | tr '\\0' x\nprintf '\"}}}}}}\\n'\n\
+             IFS= read -r l; printf '%s\\n' \"$l\" > '{0}.tmp'; mv '{0}.tmp' '{0}'",
+            got.display()
+        ),
+    )
+}
+
+#[test]
+fn an_overlong_ask_is_denied_by_its_id_so_the_agent_is_not_left_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = overlong_ask_script(dir.path(), &got, true);
+    let mut s = ClaudeHarness.spawn(spec(work.path(), &path, None)).unwrap();
+    let wrote: Value = serde_json::from_str(wait_for(&got).trim()).unwrap();
+    let deny = Permission::Deny {
+        message: BROKEN_ASK.into(),
+    };
+    let want = permission_line("id_7", &deny, &Value::Null);
+    assert_eq!(wrote, serde_json::from_str::<Value>(&want).unwrap());
+    let events = drain(&mut s);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::Error { message } if message.contains("dropped"))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn an_overlong_ask_without_a_readable_id_interrupts_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = overlong_ask_script(dir.path(), &got, false);
+    let mut s = ClaudeHarness.spawn(spec(work.path(), &path, None)).unwrap();
+    let wrote: Value = serde_json::from_str(wait_for(&got).trim()).unwrap();
+    assert_eq!(wrote["request"]["subtype"], "interrupt");
+    drain(&mut s);
 }
 
 const BACKGROUND: &str =

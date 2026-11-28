@@ -221,12 +221,18 @@ fn take(
     let text = std::fs::read_to_string(path).map_err(|e| fail(&e))?;
     let generated = text.contains(OWNED) || text.trim_start().starts_with(GENERATED);
     if !generated {
-        if let Some(name) = skill_name(rel) {
-            if import_skill(store, r, &name, text).map_err(|e| fail(&e))? {
-                out.skills.push(name);
-            }
-        } else {
-            import_note(store, r, &shown, text, now).map_err(|e| fail(&e))?;
+        let as_note = match skill_name(rel) {
+            Some(name) => match import_skill(store, r, &name, &text).map_err(|e| fail(&e))? {
+                Imported::Skill => {
+                    out.skills.push(name);
+                    false
+                }
+                Imported::Same => false,
+                Imported::Clash => true,
+            },
+            None => true,
+        };
+        if as_note && import_note(store, r, &shown, text, now).map_err(|e| fail(&e))? {
             out.notes.push(shown);
         }
     }
@@ -235,27 +241,37 @@ fn take(
     Ok(())
 }
 
+enum Imported {
+    Skill,
+    Same,
+    Clash,
+}
+
 fn import_skill(
     store: &Store,
     r: &Retire<'_>,
     name: &str,
-    body: String,
-) -> mono_core::store::Result<bool> {
+    body: &str,
+) -> mono_core::store::Result<Imported> {
     let conn = store.conn();
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
-    if skills::get_by_name_as(conn, Some(r.repo), &who, name)?.is_some() {
-        return Ok(false);
+    if let Some(have) = skills::get_by_name_as(conn, Some(r.repo), &who, name)? {
+        return Ok(if have.body == body {
+            Imported::Same
+        } else {
+            Imported::Clash
+        });
     }
     let k = Skill {
         id: SkillId::new(),
         repo: Some(r.repo),
         name: name.to_owned(),
-        body,
+        body: body.to_owned(),
         sources: Vec::new(),
         stale: false,
     };
     skills::insert_as(conn, &k, r.profile)?;
-    Ok(true)
+    Ok(Imported::Skill)
 }
 
 fn import_note(
@@ -264,7 +280,12 @@ fn import_note(
     title: &str,
     body: String,
     now: OffsetDateTime,
-) -> mono_core::store::Result<()> {
+) -> mono_core::store::Result<bool> {
+    let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
+    let filed = notes::list_as(store.conn(), r.repo, &who, &notes::Filter::default())?;
+    if filed.iter().any(|n| n.title == title && n.body == body) {
+        return Ok(false);
+    }
     let n = notes::NewNote {
         title: title.to_owned(),
         body,
@@ -275,7 +296,7 @@ fn import_note(
     };
     let id = notes::insert(store.conn(), r.repo, now, &n)?;
     notes::set_profile(store.conn(), id, r.profile)?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

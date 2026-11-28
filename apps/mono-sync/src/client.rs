@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::Bytes;
@@ -82,16 +83,42 @@ fn signed(ep: &Endpoint, id: &Identity) -> Result<rustls::ClientConfig, ClientEr
         .with_client_auth_cert(pki::certs(&id.cert_pem)?, pki::key(&id.key_pem)?)?)
 }
 
+pub const CONNECT_WAIT: Duration = Duration::from_secs(10);
+pub const CALL_WAIT: Duration = Duration::from_secs(60);
+
+fn timed_out(what: &str) -> ClientError {
+    ClientError::Io(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        format!("the server did not answer the {what} in time"),
+    ))
+}
+
 async fn call<T: DeserializeOwned>(
+    (config, wait): (Arc<rustls::ClientConfig>, Wait),
+    ep: &Endpoint,
+    (method, path): (Method, &str),
+    body: Option<Vec<u8>>,
+) -> Result<T, ClientError> {
+    tokio::time::timeout(wait.call, exchange(config, wait, ep, (method, path), body))
+        .await
+        .map_err(|_| timed_out("request"))?
+}
+
+async fn exchange<T: DeserializeOwned>(
     config: Arc<rustls::ClientConfig>,
+    wait: Wait,
     ep: &Endpoint,
     (method, path): (Method, &str),
     body: Option<Vec<u8>>,
 ) -> Result<T, ClientError> {
     let name = ServerName::try_from(ep.name.clone())
         .map_err(|_| ClientError::Bad(format!("{} is not a server name", ep.name)))?;
-    let tcp = TcpStream::connect(&ep.addr).await?;
-    let tls = TlsConnector::from(config).connect(name, tcp).await?;
+    let tls = tokio::time::timeout(wait.connect, async {
+        let tcp = TcpStream::connect(&ep.addr).await?;
+        TlsConnector::from(config).connect(name, tcp).await
+    })
+    .await
+    .map_err(|_| timed_out("connection"))??;
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls)).await?;
     tokio::spawn(conn);
     let req = Request::builder()
@@ -136,7 +163,13 @@ pub async fn enroll(
         profile: profile.to_owned(),
     };
     let config = Arc::new(anonymous(ep)?);
-    let got: Enrolled = call(config, ep, (Method::POST, proto::ENROLL), Some(json(&ask)?)).await?;
+    let got: Enrolled = call(
+        (config, Wait::default()),
+        ep,
+        (Method::POST, proto::ENROLL),
+        Some(json(&ask)?),
+    )
+    .await?;
     Ok(Identity {
         device: got.device,
         user: got.user,
@@ -147,10 +180,26 @@ pub async fn enroll(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wait {
+    pub connect: Duration,
+    pub call: Duration,
+}
+
+impl Default for Wait {
+    fn default() -> Self {
+        Self {
+            connect: CONNECT_WAIT,
+            call: CALL_WAIT,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Client {
     ep: Endpoint,
     config: Arc<rustls::ClientConfig>,
+    wait: Wait,
 }
 
 impl std::fmt::Debug for Client {
@@ -164,22 +213,33 @@ impl std::fmt::Debug for Client {
 impl Client {
     pub fn new(ep: Endpoint, id: &Identity) -> Result<Self, ClientError> {
         let config = Arc::new(signed(&ep, id)?);
-        Ok(Self { ep, config })
+        Ok(Self {
+            ep,
+            config,
+            wait: Wait::default(),
+        })
     }
 
     pub fn anonymous(ep: Endpoint) -> Result<Self, ClientError> {
         let config = Arc::new(anonymous(&ep)?);
-        Ok(Self { ep, config })
+        Ok(Self {
+            ep,
+            config,
+            wait: Wait::default(),
+        })
+    }
+
+    #[must_use]
+    pub fn waiting(self, wait: Wait) -> Self {
+        Self { wait, ..self }
+    }
+
+    fn with(&self) -> (Arc<rustls::ClientConfig>, Wait) {
+        (self.config.clone(), self.wait)
     }
 
     pub async fn whoami(&self) -> Result<Whoami, ClientError> {
-        call(
-            self.config.clone(),
-            &self.ep,
-            (Method::GET, proto::WHOAMI),
-            None,
-        )
-        .await
+        call(self.with(), &self.ep, (Method::GET, proto::WHOAMI), None).await
     }
 
     pub async fn push(&self, tenant: &str, rows: Vec<Row>) -> Result<Pushed, ClientError> {
@@ -198,7 +258,7 @@ impl Client {
             fence,
         };
         call(
-            self.config.clone(),
+            self.with(),
             &self.ep,
             (Method::POST, proto::PUSH),
             Some(json(&p)?),
@@ -208,7 +268,7 @@ impl Client {
 
     pub async fn lease(&self, path: &'static str, ask: &LeaseAsk) -> Result<Leased, ClientError> {
         call(
-            self.config.clone(),
+            self.with(),
             &self.ep,
             (Method::POST, path),
             Some(json(ask)?),
@@ -218,7 +278,7 @@ impl Client {
 
     pub async fn pull(&self, p: &Pull) -> Result<Pulled, ClientError> {
         call(
-            self.config.clone(),
+            self.with(),
             &self.ep,
             (Method::POST, proto::PULL),
             Some(json(p)?),
@@ -232,7 +292,7 @@ impl Client {
         body: &impl Serialize,
     ) -> Result<T, ClientError> {
         call(
-            self.config.clone(),
+            self.with(),
             &self.ep,
             (Method::POST, path),
             Some(json(body)?),

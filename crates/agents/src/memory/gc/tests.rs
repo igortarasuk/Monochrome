@@ -215,6 +215,33 @@ fn a_replacement_keeps_the_pin_and_a_drop_spares_pinned_and_engineer_records() {
 }
 
 #[test]
+fn a_lesson_never_replaces_a_record_the_engineer_wrote_and_is_stored_beside_it() {
+    let f = fx();
+    let mine = seed(&f, Kind::Decision, Source::Engineer, "ship on fridays");
+    let known = known(&f.store, f.session).unwrap();
+    let at = known.iter().position(|r| r.id == mine).unwrap() + 1;
+    let answer = Answer {
+        learned: vec![lesson("decision", "ship on mondays", &[], Some(at))],
+        drop: vec![],
+    };
+    let pass = apply(
+        &git(),
+        &f.store,
+        f.session,
+        Rules::builtin(),
+        (&known, &answer),
+        T0,
+    )
+    .unwrap();
+    assert_eq!((pass.added.len(), pass.removed), (1, 0));
+    let left = memory::list(f.store.conn(), f.repo).unwrap();
+    let old = left.iter().find(|r| r.id == mine).unwrap();
+    assert_eq!(old.text, "ship on fridays");
+    let new = left.iter().find(|r| r.text == "ship on mondays").unwrap();
+    assert_eq!(new.parent, None);
+}
+
+#[test]
 fn nothing_learned_writes_no_journal_entry() {
     let f = fx();
     let pass = apply(

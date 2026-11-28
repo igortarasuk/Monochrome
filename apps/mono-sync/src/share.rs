@@ -720,6 +720,25 @@ fn projects(store: &Store, git: &Git) -> Result<BTreeMap<String, RepoId>, ShareE
         .collect())
 }
 
+fn personal_tenant(tenant: &str) -> bool {
+    tenant.starts_with("personal:")
+}
+
+fn admitted(
+    conn: &rusqlite::Connection,
+    tenant: &str,
+    (kind, project): (&str, &str),
+    profile: Option<&str>,
+) -> Result<bool, ShareError> {
+    if personal_tenant(tenant) || !matches!(kind, "record" | "skill" | "note" | "journal") {
+        return Ok(true);
+    }
+    if kind == "note" || project.is_empty() {
+        return Ok(false);
+    }
+    Ok(teams::team(conn, project, profile)?.is_none_or(|t| t == tenant))
+}
+
 pub fn import(
     store: &Store,
     git: &Git,
@@ -765,10 +784,14 @@ pub fn import(
             };
             let repo = repos.get(field("project")).copied();
             let conn = store.conn();
+            if !admitted(conn, &tenant, (field("kind"), field("project")), profile)? {
+                done.skipped += 1;
+                continue;
+            }
             let applied = match (field("kind"), repo) {
                 (RETRACT, _) => {
                     let gone = RecordId::parse(field("id"))
-                        .map(|id| shares::retract_in(conn, &id, now))
+                        .map(|id| shares::retract_in(conn, &inc, &id))
                         .transpose()?
                         .unwrap_or(false);
                     done.retracted += usize::from(gone);
@@ -791,7 +814,7 @@ pub fn import(
                         .map_err(|e| refused(e.to_string()))?;
                     true
                 }
-                (TEAM_LINK, _) if tenant.starts_with("personal:") => {
+                (TEAM_LINK, _) if personal_tenant(&tenant) => {
                     let team = Some(field("team")).filter(|t| !t.is_empty());
                     let link = teams::Link {
                         project: field("project").to_owned(),
@@ -817,8 +840,9 @@ pub fn import(
                     true
                 }
                 ("record", Some(repo)) => {
-                    let Some((id, kind)) =
-                        RecordId::parse(field("id")).zip(Kind::parse(field("record-kind")))
+                    let Some((id, kind)) = RecordId::parse(field("id"))
+                        .filter(|id| personal_tenant(&tenant) || id.actor == row.actor)
+                        .zip(Kind::parse(field("record-kind")))
                     else {
                         done.skipped += 1;
                         continue;

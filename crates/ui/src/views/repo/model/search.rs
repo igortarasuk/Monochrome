@@ -805,7 +805,11 @@ impl RepoModel {
         if self.search.replacing || !self.acts(generation) {
             return Vec::new();
         }
-        let Some(fields) = self.search_live().map(|d| d.out.results.fields.clone()) else {
+        let Some((fields, stopped, listed)) = self.search_live().map(|d| {
+            let r = &d.out.results;
+            let paths: Vec<PathBuf> = r.files.iter().map(|f| PathBuf::from(&f.path)).collect();
+            (r.fields.clone(), r.stopped, paths)
+        }) else {
             return Vec::new();
         };
         if fields != self.search.effective() {
@@ -814,10 +818,15 @@ impl RepoModel {
         }
         let files = match only {
             Some(path) => Arc::new(vec![PathBuf::from(path)]),
-            None => match self.search.files.live(self.latest()) {
-                Some(all) => all.clone(),
-                None => return Vec::new(),
-            },
+            None if stopped => {
+                self.search.notice = Some(format!(
+                    "Replace all refused: the search stopped at {MAX_HITS} matches, \
+                     so some are not shown; narrow the search or replace file by file"
+                ));
+                return Vec::new();
+            }
+            // Only the files the results list: nothing the user was not shown.
+            None => Arc::new(listed),
         };
         self.search.replacing = true;
         self.search.notice = None;

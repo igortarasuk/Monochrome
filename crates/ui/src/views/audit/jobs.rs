@@ -60,6 +60,9 @@ pub(super) fn remask_archive(
             "; {kept}; {} of {} transcripts ({} running left alone)",
             t.changed, t.files, t.skipped
         );
+        if t.failed > 0 {
+            let _ = write!(said, "; {} could not be re-masked, see the log", t.failed);
+        }
     }
     if gate.is_some() && vault.is_none() {
         said.push_str(VAULT_LOCKED);

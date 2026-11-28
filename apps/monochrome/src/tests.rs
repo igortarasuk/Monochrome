@@ -222,7 +222,7 @@ fn the_cli_talks_to_a_running_app_and_fails_in_one_line_without_one() {
 #[allow(clippy::disallowed_methods, reason = "tokio::test macro")]
 async fn mcp_refuses_to_start_when_the_app_is_not_running() {
     let dir = tempfile::tempdir().unwrap();
-    let err = run_mcp(dir.path().join("monochrome.sock"), None)
+    let err = run_mcp(dir.path().join("monochrome.sock"), None, None)
         .await
         .unwrap_err();
     assert!(err.to_string().contains("not running"), "{err}");
