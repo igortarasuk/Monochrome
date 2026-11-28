@@ -12,22 +12,22 @@ use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::mono_width;
 use crate::views::repo::search_view::thousands;
 
-pub(crate) const KEY: &str = "cache TTL";
-pub(crate) const NOT_IN_REQUEST: &str = "not in the request";
-pub(crate) const EXPIRED: &str = "cache expired";
-pub(crate) const RESUME: &str = "Resume";
-pub(crate) const FRESH: &str = "Fresh session";
-pub(crate) const PRICE_UNKNOWN: &str = "price unknown: no price table yet";
+pub(super) const KEY: &str = "cache TTL";
+const NOT_IN_REQUEST: &str = "not in the request";
+const EXPIRED: &str = "cache expired";
+pub(super) const RESUME: &str = "Resume";
+pub(super) const FRESH: &str = "Fresh session";
+const PRICE_UNKNOWN: &str = "price unknown: no price table yet";
 
 const EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Left {
+enum Left {
     Counting(i64),
     Expired(i64),
 }
 
-pub(crate) fn left(c: &CacheState, now: OffsetDateTime) -> Option<Left> {
+fn left(c: &CacheState, now: OffsetDateTime) -> Option<Left> {
     let secs = (c.expires_at? - now).whole_seconds();
     Some(if secs > 0 {
         Left::Counting(secs)
@@ -36,11 +36,11 @@ pub(crate) fn left(c: &CacheState, now: OffsetDateTime) -> Option<Left> {
     })
 }
 
-pub(crate) fn clock(secs: i64) -> String {
+fn clock(secs: i64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-pub(crate) fn ago(secs: i64) -> String {
+fn ago(secs: i64) -> String {
     match secs {
         ..60 => format!("{secs}s ago"),
         60..3600 => format!("{}m ago", secs / 60),
@@ -49,21 +49,21 @@ pub(crate) fn ago(secs: i64) -> String {
     }
 }
 
-pub(crate) fn ttl_name(t: Ttl) -> &'static str {
+fn ttl_name(t: Ttl) -> &'static str {
     match t {
         Ttl::FiveMinutes => "5 min",
         Ttl::OneHour => "1 hour",
     }
 }
 
-pub(crate) fn bar_word(c: &CacheState, now: OffsetDateTime) -> Option<(String, u32)> {
+fn bar_word(c: &CacheState, now: OffsetDateTime) -> Option<(String, u32)> {
     Some(match left(c, now)? {
         Left::Counting(s) => (format!("cache {}", clock(s)), theme::TEXT_MUTED),
         Left::Expired(_) => (EXPIRED.to_owned(), theme::WARNING),
     })
 }
 
-pub(crate) fn card_value(c: &CacheState, now: OffsetDateTime) -> Vec<(String, u32)> {
+fn card_value(c: &CacheState, now: OffsetDateTime) -> Vec<(String, u32)> {
     let (Some(ttl), Some(l)) = (c.ttl, left(c, now)) else {
         return vec![(NOT_IN_REQUEST.to_owned(), theme::TEXT_FAINT)];
     };
@@ -79,18 +79,18 @@ pub(crate) fn card_value(c: &CacheState, now: OffsetDateTime) -> Vec<(String, u3
     }
 }
 
-pub(crate) fn expired_at(c: &CacheState, now: OffsetDateTime) -> Option<OffsetDateTime> {
+pub(super) fn expired_at(c: &CacheState, now: OffsetDateTime) -> Option<OffsetDateTime> {
     c.expired(now).filter(|e| *e).and(c.expires_at)
 }
 
-pub(crate) fn expired_title(c: &CacheState, now: OffsetDateTime) -> String {
+fn expired_title(c: &CacheState, now: OffsetDateTime) -> String {
     match left(c, now) {
         Some(Left::Expired(s)) => format!("Cache expired {}", ago(s)),
         _ => "Cache expired".to_owned(),
     }
 }
 
-pub(crate) fn expired_body(c: &CacheState) -> String {
+fn expired_body(c: &CacheState) -> String {
     format!(
         "Resuming re-writes {} tokens to the cache; {PRICE_UNKNOWN}. A fresh session starts without them.",
         thousands(usize::try_from(c.rewrite_tokens).unwrap_or(usize::MAX))
@@ -189,7 +189,7 @@ fn countdown<'a, M: 'a>(l: Look, c: &CacheState, shape: Shape, width: f32) -> El
     .into()
 }
 
-pub(crate) fn bar_item<'a, M: 'a>(l: Look, c: &CacheState) -> Option<Element<'a, M>> {
+pub(super) fn bar_item<'a, M: 'a>(l: Look, c: &CacheState) -> Option<Element<'a, M>> {
     c.expires_at?;
     let w =
         l.meta() + mono_width(" cache 00:00", l.meta()).max(mono_width(" cache expired", l.meta()));
@@ -223,7 +223,7 @@ pub(crate) fn card_row<'a, M: 'a>(l: Look, c: &CacheState, key_w: f32) -> Elemen
     row![container(key).width(key_w), value].into()
 }
 
-pub(crate) fn expired_card<'a, M: Clone + 'a>(
+pub(super) fn expired_card<'a, M: Clone + 'a>(
     l: Look,
     c: &CacheState,
     now: OffsetDateTime,

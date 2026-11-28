@@ -49,7 +49,7 @@ fn text(b64: &str) -> String {
 }
 
 fn hits(c: &Catalogue, ix: usize, t: &str, path: Option<&str>) -> bool {
-    c.active(t)[ix] && !c.find(ix, t, path).is_empty()
+    c.active(t)[ix] && !c.find(ix, t, path, Surface::Archive).is_empty()
 }
 
 #[test]
@@ -123,7 +123,10 @@ fn a_rule_runs_only_near_its_keyword() {
     let token = format!("ghp_{}", "aB3dE5gH7jK9mN1pQ3sT5vX7zA9cD1fG2hJ4");
     assert!(c.active(&token)[ix]);
     assert!(!c.active("nothing here")[ix]);
-    assert_eq!(c.find(ix, &token, None), [(0, token.len())]);
+    assert_eq!(
+        c.find(ix, &token, None, Surface::Archive),
+        [(0, token.len())]
+    );
 }
 
 #[test]
@@ -131,7 +134,7 @@ fn the_secret_group_and_first_group_give_the_span() {
     let c = Catalogue::get();
     let ix = c.index("gitleaks:generic-api-key").unwrap_or(usize::MAX);
     let src = "api_key = \"Zx81Kq0Lm7Rt4Vw2Ny6Pb3\"";
-    let spans = c.find(ix, src, None);
+    let spans = c.find(ix, src, None, Surface::Archive);
     let at = src.find("Zx81").unwrap_or(0);
     assert_eq!(spans, [(at, at + 22)]);
 }
@@ -141,15 +144,28 @@ fn allowlists_and_entropy_drop_findings() {
     let c = Catalogue::get();
     let ix = c.index("gitleaks:generic-api-key").unwrap_or(usize::MAX);
     assert!(
-        c.find(ix, "api_key = \"exampleexampleexample\"", None)
-            .is_empty()
+        c.find(
+            ix,
+            "api_key = \"exampleexampleexample\"",
+            None,
+            Surface::Archive
+        )
+        .is_empty()
     );
     assert!(
-        c.find(ix, "api_key = \"aaaaaaaaaaaaaaaaaaaa\"", None)
-            .is_empty()
+        c.find(
+            ix,
+            "api_key = \"aaaaaaaaaaaaaaaaaaaa\"",
+            None,
+            Surface::Archive
+        )
+        .is_empty()
     );
     let src = "api_key = \"Zx81Kq0Lm7Rt4Vw2Ny6Pb3\"";
-    assert!(c.find(ix, src, Some("web/package-lock.json")).is_empty());
+    assert!(
+        c.find(ix, src, Some("web/package-lock.json"), Surface::Archive)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -183,9 +199,9 @@ fn and_allowlists_need_every_check() {
         "[[rules.allowlists]]\ncondition = \"AND\"\nregexTarget = \"line\"\n",
         "regexes = ['''skip''']\nstopwords = [\"zz\"]\n",
     ));
-    assert_eq!(c.find(0, "k=abzz skip", None).len(), 0);
-    assert_eq!(c.find(0, "k=abzz", None).len(), 1);
-    assert_eq!(c.find(0, "k=ab skip", None).len(), 1);
+    assert_eq!(c.find(0, "k=abzz skip", None, Surface::Archive).len(), 0);
+    assert_eq!(c.find(0, "k=abzz", None, Surface::Archive).len(), 1);
+    assert_eq!(c.find(0, "k=ab skip", None, Surface::Archive).len(), 1);
 }
 
 #[test]

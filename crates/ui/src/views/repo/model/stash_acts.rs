@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::panels::{OpEnd, Pending, STALE};
+#[cfg(test)]
 use super::popover::PopTab;
 use super::primary::BUSY;
 use super::stashes::{
@@ -10,30 +11,30 @@ use super::stashes::{
 use super::{Effect, ErrorCard, RepoModel};
 
 impl RepoModel {
-    pub fn stashes(&self) -> Option<&Arc<StashDoc>> {
+    pub(crate) fn stashes(&self) -> Option<&Arc<StashDoc>> {
         self.stashes.get()
     }
 
-    pub fn stashes_live(&self) -> Option<u64> {
+    pub(crate) fn stashes_live(&self) -> Option<u64> {
         self.stashes
             .live(self.latest())
             .map(|_| self.stashes.generation())
     }
 
-    pub fn stash_lines(&self) -> Vec<StashLine> {
+    pub(crate) fn stash_lines(&self) -> Vec<StashLine> {
         let (Some(p), Some(doc)) = (&self.pop, self.stashes.get()) else {
             return Vec::new();
         };
         stash_lines(doc, &p.expanded, &self.stats)
     }
 
-    pub fn stash_push_refusal(&self) -> Option<String> {
+    pub(crate) fn stash_push_refusal(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
         let untracked = self.pop.as_ref().is_some_and(|p| p.untracked);
         push_refusal(snap, &self.allowed(), untracked)
     }
 
-    pub fn stash_apply_refusal(&self) -> Option<String> {
+    pub(crate) fn stash_apply_refusal(&self) -> Option<String> {
         stash_refusal(self.snapshot.as_ref()?, &self.allowed())
     }
 
@@ -230,7 +231,8 @@ impl RepoModel {
         }
     }
 
-    pub fn on_stashes(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn on_stashes(&self) -> bool {
         self.pop.as_ref().is_some_and(|p| p.tab == PopTab::Stashes)
     }
 }

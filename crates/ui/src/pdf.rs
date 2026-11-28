@@ -9,7 +9,7 @@ pub(crate) const MAX_SIDE: f32 = 8192.0;
 pub(crate) const MIN_SCALE: f32 = 0.1;
 pub(crate) const MAX_SCALE: f32 = 8.0;
 
-pub fn fit(w: f32, want: f32) -> f32 {
+pub(crate) fn fit(w: f32, want: f32) -> f32 {
     if w <= 0.0 || !want.is_finite() {
         return 1.0;
     }
@@ -17,13 +17,13 @@ pub fn fit(w: f32, want: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Size {
+pub(crate) struct Size {
     pub w: f32,
     pub h: f32,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct Page {
+pub(crate) struct Page {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,

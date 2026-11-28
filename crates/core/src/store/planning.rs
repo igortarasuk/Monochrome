@@ -68,7 +68,7 @@ pub fn add_entry(conn: &Connection, e: &Entry) -> Result<()> {
             e.identifier,
             format_date(e.day),
             e.hours,
-            Redacted::new(&e.note),
+            Redacted::precise(&e.note),
             e.created_at
         ],
     )?;
@@ -90,7 +90,7 @@ pub fn log(
         identifier: identifier.to_owned(),
         day,
         hours,
-        note: Redacted::new(note).into_string(),
+        note: Redacted::precise(note).into_string(),
         created_at: now_ms,
     };
     add_entry(conn, &e)?;

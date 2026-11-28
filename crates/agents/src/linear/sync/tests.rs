@@ -164,6 +164,37 @@ fn a_second_pull_changes_nothing() {
 }
 
 #[test]
+fn a_title_with_a_hash_or_a_key_is_stored_once_and_unchanged_on_the_next_pull() {
+    let tx = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
+    let key = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+    let store = Store::open_in_memory().unwrap();
+    let mut v = viewer_json();
+    node(&mut v, "ENG-15")["title"] = json!(format!("Investigate tx {tx}"));
+    node(&mut v, "ENG-24")["title"] = json!(format!("Rotate {key} after the leak"));
+    pull_with(&store, &v);
+    assert_eq!(
+        by_identifier(&store, "ENG-15").title,
+        format!("Investigate tx {tx}")
+    );
+    let rotated = by_identifier(&store, "ENG-24").title;
+    assert!(
+        rotated.starts_with("Rotate ") && !rotated.contains(key),
+        "{rotated}"
+    );
+    let before = tasks::list(store.conn()).unwrap();
+    assert_eq!(
+        pull_with(&store, &v),
+        PullReport {
+            inserted: 0,
+            updated: 0,
+            canceled: 0,
+            unchanged: 9
+        }
+    );
+    assert_eq!(tasks::list(store.conn()).unwrap(), before);
+}
+
+#[test]
 fn a_higher_local_stage_survives_and_local_fields_are_kept() {
     let store = Store::open_in_memory().unwrap();
     pull_with(&store, &viewer_json());

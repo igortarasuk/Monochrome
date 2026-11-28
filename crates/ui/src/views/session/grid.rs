@@ -9,7 +9,7 @@ use crate::theme;
 
 const MIN_COLS: u16 = 2;
 const MIN_ROWS: u16 = 1;
-pub(crate) const SPACER: char = '\0';
+const SPACER: char = '\0';
 
 const ANSI: [u32; 16] = [
     theme::BG_BLACK,
@@ -32,8 +32,8 @@ const ANSI: [u32; 16] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Cells {
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
 }
 
 impl Dimensions for Cells {
@@ -53,7 +53,7 @@ impl Dimensions for Cells {
     clippy::cast_sign_loss,
     reason = "clamped to a small positive count"
 )]
-pub(crate) fn fit(width: f32, height: f32, cell: (f32, f32)) -> Cells {
+pub(super) fn fit(width: f32, height: f32, cell: (f32, f32)) -> Cells {
     let count = |px: f32, each: f32, min: u16| {
         let n = (px / each.max(1.0)).floor();
         if n.is_finite() {
@@ -69,22 +69,22 @@ pub(crate) fn fit(width: f32, height: f32, cell: (f32, f32)) -> Cells {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Run {
-    pub(crate) col: u16,
-    pub(crate) cols: u16,
-    pub(crate) text: String,
-    pub(crate) fg: u32,
-    pub(crate) bg: Option<u32>,
-    pub(crate) bold: bool,
+pub(super) struct Run {
+    pub(super) col: u16,
+    pub(super) cols: u16,
+    pub(super) text: String,
+    pub(super) fg: u32,
+    pub(super) bg: Option<u32>,
+    pub(super) bold: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Exit(pub(crate) Option<i32>);
+pub(super) struct Exit(pub(crate) Option<i32>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MouseMode {
-    pub(crate) drag: bool,
-    pub(crate) sgr: bool,
+pub(super) struct MouseMode {
+    pub(super) drag: bool,
+    pub(super) sgr: bool,
 }
 
 impl MouseMode {
@@ -97,7 +97,7 @@ impl MouseMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Press {
+pub(super) enum Press {
     Down(u8),
     Up(u8),
     Drag(u8),
@@ -109,7 +109,7 @@ const DRAGGED: u8 = 32;
 const X10_RELEASE: u8 = 3;
 const X10_BASE: u8 = 32;
 
-pub(crate) fn mouse_bytes(
+pub(super) fn mouse_bytes(
     press: Press,
     (row, col): Pos,
     mods: Modifiers,
@@ -138,24 +138,24 @@ pub(crate) fn mouse_bytes(
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GridSnap {
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
-    pub(crate) runs: Vec<Vec<Run>>,
-    pub(crate) cells: Vec<Vec<char>>,
-    pub(crate) cursor: Option<(u16, u16)>,
-    pub(crate) app_cursor: bool,
-    pub(crate) mouse: Option<MouseMode>,
-    pub(crate) bracketed: bool,
-    pub(crate) exited: Option<Exit>,
-    pub(crate) offset: usize,
-    pub(crate) history: usize,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+    pub(super) runs: Vec<Vec<Run>>,
+    pub(super) cells: Vec<Vec<char>>,
+    pub(super) cursor: Option<(u16, u16)>,
+    pub(super) app_cursor: bool,
+    pub(super) mouse: Option<MouseMode>,
+    pub(super) bracketed: bool,
+    pub(super) exited: Option<Exit>,
+    pub(super) offset: usize,
+    pub(super) history: usize,
 }
 
 fn rgb(c: Rgb) -> u32 {
     (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b)
 }
 
-pub(crate) fn xterm(i: u8) -> u32 {
+fn xterm(i: u8) -> u32 {
     let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * u32::from(v) };
     match i {
         0..=15 => ANSI[usize::from(i)],
@@ -170,7 +170,7 @@ pub(crate) fn xterm(i: u8) -> u32 {
     }
 }
 
-pub(crate) fn nearest(hex: u32) -> u32 {
+fn nearest(hex: u32) -> u32 {
     let parts = |c: u32| {
         let [_, r, g, b] = c.to_be_bytes();
         [i32::from(r), i32::from(g), i32::from(b)]
@@ -188,7 +188,7 @@ pub(crate) fn nearest(hex: u32) -> u32 {
         .unwrap_or(theme::TEXT)
 }
 
-pub(crate) fn resolve(color: Color, colors: &Colors) -> Option<u32> {
+fn resolve(color: Color, colors: &Colors) -> Option<u32> {
     match color {
         Color::Spec(c) => Some(nearest(rgb(c))),
         Color::Indexed(i) => Some(match colors[usize::from(i)] {
@@ -218,7 +218,7 @@ fn named(n: NamedColor, colors: &Colors) -> Option<u32> {
     }
 }
 
-pub(crate) fn snapshot<T: alacritty_terminal::event::EventListener>(
+pub(super) fn snapshot<T: alacritty_terminal::event::EventListener>(
     term: &Term<T>,
     exited: Option<Exit>,
 ) -> GridSnap {
@@ -336,7 +336,7 @@ fn trim_blanks(row: &mut Vec<Run>) {
     }
 }
 
-pub(crate) type Pos = (u16, u16);
+pub(super) type Pos = (u16, u16);
 
 pub(crate) fn selected_text(cells: &[Vec<char>], a: Pos, b: Pos) -> String {
     let (start, end) = if a <= b { (a, b) } else { (b, a) };
@@ -366,12 +366,12 @@ pub(crate) fn selected_text(cells: &[Vec<char>], a: Pos, b: Pos) -> String {
     lines.join("\n")
 }
 
-pub(crate) fn within(p: Pos, a: Pos, b: Pos) -> bool {
+pub(super) fn within(p: Pos, a: Pos, b: Pos) -> bool {
     let (start, end) = if a <= b { (a, b) } else { (b, a) };
     p >= start && p <= end
 }
 
-pub(crate) fn key_bytes(
+pub(super) fn key_bytes(
     key: &Key,
     text: Option<&str>,
     mods: Modifiers,
@@ -416,7 +416,7 @@ pub(crate) fn key_bytes(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Paste {
+pub(super) enum Paste {
     Send(Vec<u8>),
     Refuse(usize),
 }
@@ -433,7 +433,7 @@ fn paste_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn paste(text: &str, bracketed: bool) -> Paste {
+pub(super) fn paste(text: &str, bracketed: bool) -> Paste {
     let lines = paste_lines(text);
     if bracketed {
         let body = lines.join("\r");
@@ -445,11 +445,11 @@ pub(crate) fn paste(text: &str, bracketed: bool) -> Paste {
     }
 }
 
-pub(crate) fn first_line_bytes(text: &str) -> Vec<u8> {
+pub(super) fn first_line_bytes(text: &str) -> Vec<u8> {
     paste_lines(text).swap_remove(0).into_bytes()
 }
 
-pub(crate) fn run_bytes(text: &str) -> Vec<u8> {
+pub(super) fn run_bytes(text: &str) -> Vec<u8> {
     let mut out = String::new();
     for line in paste_lines(text) {
         out.push_str(&line);

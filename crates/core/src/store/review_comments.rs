@@ -44,7 +44,7 @@ fn from_row(row: &Row) -> Result<ReviewComment> {
 }
 
 pub fn add(conn: &Connection, c: &New) -> Result<ReviewComment> {
-    let body = Redacted::new(&c.body);
+    let body = Redacted::precise(&c.body);
     conn.execute(
         "INSERT INTO review_comment \
          (session, path, side, line, part, hunk, anchor, body, created_at, \
@@ -182,12 +182,12 @@ mod tests {
         assert_eq!(mine, vec![one.clone(), two.clone()], "oldest first");
         assert!(one.id < two.id);
         let at = datetime!(2026-01-04 00:00:00 UTC);
-        assert!(edit(c, one.id, &Redacted::new("why not?"), at).unwrap());
+        assert!(edit(c, one.id, &Redacted::precise("why not?"), at).unwrap());
         let got = &for_session(c, a).unwrap()[0];
         assert_eq!((got.body.as_str(), got.edited_at), ("why not?", Some(at)));
         assert!(delete(c, two.id).unwrap());
         assert!(!delete(c, two.id).unwrap());
-        assert!(!edit(c, two.id, &Redacted::new("x"), at).unwrap());
+        assert!(!edit(c, two.id, &Redacted::precise("x"), at).unwrap());
         assert_eq!(for_session(c, a).unwrap().len(), 1);
         assert_eq!(for_session(c, b).unwrap().len(), 1);
     }
@@ -223,7 +223,7 @@ mod tests {
                 .iter()
                 .all(|x| x.sent_at == Some(at))
         );
-        edit(c, one.id, &Redacted::new("why, really?"), at).unwrap();
+        edit(c, one.id, &Redacted::precise("why, really?"), at).unwrap();
         let got = for_session(c, a).unwrap();
         assert_eq!((got[0].sent_at, got[1].sent_at), (None, Some(at)));
     }

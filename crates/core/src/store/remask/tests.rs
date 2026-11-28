@@ -156,6 +156,27 @@ const NOT_YET: &[(&str, &str)] = &[
 ];
 const NOT_YET_COUNT: usize = 5;
 
+/// The columns masked for the precise surface, each with one word for the consumer that needs its
+/// text whole: `prompt` (handed to an agent), `branch` (turned into a branch name), `command`
+/// (a command line the engineer wrote), `skill` (becomes a skill body), `shown` (the engineer's
+/// own words, edited and saved again). Every other registered column is an archive.
+const PRECISE: &[(&str, &str)] = &[
+    ("task", "title:branch purpose:prompt"),
+    ("session", "title:shown"),
+    (
+        "infra_node",
+        "location:prompt access:prompt check_cmd:command logs:prompt notes:prompt",
+    ),
+    ("secret", "note:shown"),
+    ("planning_time_entries", "note:shown"),
+    ("review_comment", "body:prompt"),
+    ("skill", "body:prompt"),
+    ("skill_review", "proposal:skill"),
+    ("mono", "soul:prompt"),
+    ("mono_schedule", "prompt:prompt"),
+    ("mono_run", "prompt:prompt error:shown"),
+];
+
 /// Registered columns no store function writes yet.
 const NO_WRITER: &[&str] = &["mono_schedule.prompt"];
 
@@ -197,14 +218,45 @@ fn declared(list: &[(&str, &str)], keep_why: bool) -> BTreeSet<(String, String)>
 }
 
 fn registered() -> BTreeSet<(String, String)> {
+    on(|_| true)
+}
+
+fn on(keep: fn(&Column) -> bool) -> BTreeSet<(String, String)> {
     MASKED
         .iter()
         .flat_map(|t| {
             t.columns
                 .iter()
-                .map(move |(c, _)| (t.table.to_owned(), (*c).to_owned()))
+                .filter(move |c| keep(c))
+                .map(move |(c, _, _)| (t.table.to_owned(), (*c).to_owned()))
         })
         .collect()
+}
+
+fn keyed(set: BTreeSet<(String, String)>) -> BTreeSet<String> {
+    set.into_iter().map(|(t, c)| format!("{t}.{c}")).collect()
+}
+
+#[test]
+fn every_registered_column_declares_the_surface_its_readers_need() {
+    let wire = on(|c| c.2 == Surface::Wire);
+    assert!(wire.is_empty(), "the store masks for no wire: {wire:?}");
+    let argv = on(|c| c.1 == Argv && c.2 != Archive);
+    assert!(
+        argv.is_empty(),
+        "an argv list is an audit archive: {argv:?}"
+    );
+    assert_eq!(
+        on(|c| c.2 == Precise),
+        declared(PRECISE, true),
+        "the precise columns are the ones PRECISE names"
+    );
+    for (_, cols) in PRECISE {
+        assert!(
+            words(cols).all(|c| c.split(':').nth(1).is_some_and(|why| !why.is_empty())),
+            "every precise column names its reader: {cols}"
+        );
+    }
 }
 
 #[test]
@@ -272,21 +324,31 @@ fn masking_twice_is_masking_once() {
     let argv = [r#"["deploy","--token","abc123def"]"#, r#"["ls","-la"]"#];
     let rules = Rules::compile(&builtin_rules(), &[]).unwrap();
     for text in corpus {
-        let once = rules.mask(text);
-        assert_eq!(rules.mask(&once), once, "{text}");
-        assert_eq!(Redacted::new(&once), once, "{text}");
+        let once = rules.mask(text, Archive);
+        assert_eq!(rules.mask(&once, Archive), once, "{text}");
+        assert_eq!(Redacted::archive(&once), once, "{text}");
+        let once = rules.mask(text, Precise);
+        assert_eq!(rules.mask(&once, Precise), once, "{text}");
+        assert_eq!(Redacted::precise(&once), once, "{text}");
+        assert_eq!(
+            rules.mask(&once, Archive),
+            rules.mask(text, Archive),
+            "{text}"
+        );
     }
     for text in argv {
         let once = rules.mask_argv(text);
         assert_eq!(rules.mask_argv(&once), once, "{text}");
     }
     let doc = r#"{"body":"TOKEN=abc123","blob":"0123456789abcdef0123456789abcdef01234567"}"#;
-    let once = rules.mask_json(doc, &["body"]);
-    assert_eq!(rules.mask_json(&once, &["body"]), once);
-    assert!(
-        once.contains("0123456789abcdef0123456789abcdef01234567"),
-        "{once}"
-    );
+    for surface in [Archive, Precise] {
+        let once = rules.mask_json(doc, &["body"], surface);
+        assert_eq!(rules.mask_json(&once, &["body"], surface), once);
+        assert!(
+            once.contains("0123456789abcdef0123456789abcdef01234567"),
+            "{once}"
+        );
+    }
 }
 
 struct Fx {
@@ -458,7 +520,7 @@ fn probes() -> Vec<(&'static str, Probe)> {
                 blocked_by: vec![],
             };
             tasks::insert(f.c(), &task).unwrap();
-            tasks::set_purpose(f.c(), task.id, &Redacted::new(t)).unwrap();
+            tasks::set_purpose(f.c(), task.id, &Redacted::precise(t)).unwrap();
             tasks::update(f.c(), &task).unwrap();
         }),
         ("session.title", |f, t| {
@@ -534,7 +596,8 @@ fn probes() -> Vec<(&'static str, Probe)> {
                 },
             )
             .unwrap();
-            review_comments::edit(f.c(), ReviewCommentId(c.id.0), &Redacted::new(t), AT).unwrap();
+            review_comments::edit(f.c(), ReviewCommentId(c.id.0), &Redacted::precise(t), AT)
+                .unwrap();
         }),
         ("memory.text", |f, t| {
             memory::insert(f.c(), f.repo, AT, &[f.draft(t, "")]).unwrap();
@@ -544,7 +607,7 @@ fn probes() -> Vec<(&'static str, Probe)> {
                     clock: 9,
                 },
                 kind: Kind::Note,
-                text: Redacted::new(t),
+                text: Redacted::archive(t),
                 paths: vec![],
             };
             shares::import_record(f.c(), &Fx::incoming(1, "team:a"), f.repo, &rec).unwrap();
@@ -554,7 +617,7 @@ fn probes() -> Vec<(&'static str, Probe)> {
         }),
         ("memory_gc.removed", |f, t| {
             let removed = serde_json::json!([{"id": "x", "kind": "note", "text": t}]);
-            let removed = Redacted::json(&removed.to_string(), &["text"]);
+            let removed = Redacted::json(&removed.to_string(), &["text"], Surface::Archive);
             memory::apply_pass(f.c(), f.repo, f.session, AT, (&[], &[]), &removed).unwrap();
         }),
         ("skill.body", |f, t| {
@@ -590,29 +653,33 @@ fn probes() -> Vec<(&'static str, Probe)> {
             let m = f.mono("s");
             monos::insert(f.c(), &m).unwrap();
             let id = run(f, &m, "go");
-            mono_runs::fail(f.c(), id, &Redacted::new(t), AT).unwrap();
+            mono_runs::fail(f.c(), id, &Redacted::precise(t), AT).unwrap();
         }),
         ("note.title", |f, t| {
             let n = new_note(t, "body");
             notes::insert(f.c(), f.repo, AT, &n).unwrap();
             let id = notes::insert(f.c(), f.repo, AT, &new_note("t", "b")).unwrap();
-            let (title, body, kind) = (Redacted::new(t), Redacted::new("b"), Redacted::new("k"));
+            let (title, body, kind) = (
+                Redacted::archive(t),
+                Redacted::archive("b"),
+                Redacted::archive("k"),
+            );
             notes::edit(f.c(), id, &title, &body, &kind, AT).unwrap();
         }),
         ("note.body", |f, t| {
             notes::insert(f.c(), f.repo, AT, &new_note("t", t)).unwrap();
-            notes::append(f.c(), f.repo, None, "report", &Redacted::new(t), AT).unwrap();
+            notes::append(f.c(), f.repo, None, "report", &Redacted::archive(t), AT).unwrap();
             let inc = Fx::incoming(3, "team:a");
             let imported = (
-                &Redacted::new("note"),
-                &Redacted::new("t"),
-                &Redacted::new(t),
+                &Redacted::archive("note"),
+                &Redacted::archive("t"),
+                &Redacted::archive(t),
             );
             shares::import_note(f.c(), &inc, f.repo, imported).unwrap();
         }),
         ("note.kind", |f, t| {
             let mut n = new_note("t", "b");
-            n.kind = Redacted::new(t);
+            n.kind = Redacted::archive(t);
             notes::insert(f.c(), f.repo, AT, &n).unwrap();
         }),
         ("event.body", |f, t| {
@@ -622,7 +689,7 @@ fn probes() -> Vec<(&'static str, Probe)> {
                 parent: None,
                 kind: "user/message".into(),
                 at: AT,
-                body: Redacted::new(t),
+                body: Redacted::archive(t),
                 request_id: None,
             };
             events::append(f.c(), &e).unwrap();
@@ -661,9 +728,9 @@ fn run(f: &Fx, m: &Mono, prompt: &str) -> i64 {
 
 fn new_note(title: &str, body: &str) -> notes::NewNote {
     notes::NewNote {
-        title: Redacted::new(title),
-        body: Redacted::new(body),
-        kind: Redacted::new("data"),
+        title: Redacted::archive(title),
+        body: Redacted::archive(body),
+        kind: Redacted::archive("data"),
         source: notes::Source::Engineer,
         session: None,
         event: None,
@@ -699,6 +766,73 @@ fn every_registered_column_is_written_masked_by_the_function_that_writes_it() {
     }
 }
 
+const TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
+const SHA: &str = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+const UUID: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const ADDRESS: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const POD: &str = "geth-mainnet-7c9d8f6b5-abcde";
+const IDENT: &str = "rollout_20241105a_mainnet_validators";
+const PROVIDER_KEY: &str = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+const VAULT: &str = "hunter2-acme-fake";
+
+fn operational() -> String {
+    format!("Investigate tx {TX} at {SHA} for validator {UUID} on {ADDRESS} in {POD} via {IDENT}")
+}
+
+#[test]
+fn a_precise_column_keeps_hashes_ids_and_names_and_masks_secrets_written_or_added_later() {
+    let precise = keyed(on(|c| c.2 == Precise));
+    let mut seen = 0;
+    for (key, probe) in probes() {
+        if !precise.contains(key) {
+            continue;
+        }
+        seen += 1;
+        let f = Fx::new();
+        probe(
+            &f,
+            &format!("{} key {PROVIDER_KEY} TOKEN={FAKE} {VAULT}", operational()),
+        );
+        let text = stored(f.c(), key);
+        for whole in [TX, SHA, UUID, ADDRESS, POD, IDENT] {
+            assert!(text.contains(whole), "{key} lost {whole}: {text}");
+        }
+        for secret in [PROVIDER_KEY, FAKE] {
+            assert!(!text.contains(secret), "{key} stores {secret}: {text}");
+        }
+        all(f.c(), &vault(VAULT)).unwrap();
+        let text = stored(f.c(), key);
+        assert!(!text.contains(VAULT), "{key} keeps the vault value: {text}");
+        for whole in [TX, SHA, UUID, ADDRESS, POD, IDENT] {
+            assert!(
+                text.contains(whole),
+                "{key} lost {whole} to a re-mask: {text}"
+            );
+        }
+    }
+    let written = precise
+        .iter()
+        .filter(|k| !NO_WRITER.contains(&k.as_str()))
+        .count();
+    assert_eq!(seen, written, "every written precise column");
+}
+
+#[test]
+fn an_archive_column_still_masks_what_only_looks_like_a_secret() {
+    let archive = keyed(on(|c| c.2 == Archive));
+    for (key, probe) in probes() {
+        if !archive.contains(key) {
+            continue;
+        }
+        let f = Fx::new();
+        probe(&f, &operational());
+        let text = stored(f.c(), key);
+        for gone in [SHA, POD, IDENT] {
+            assert!(!text.contains(gone), "{key} keeps {gone}: {text}");
+        }
+    }
+}
+
 #[test]
 fn a_secret_after_its_flag_is_masked_in_the_audit_row() {
     let f = Fx::new();
@@ -729,7 +863,7 @@ fn a_vault_value_added_later_leaves_every_table_that_held_it() {
         parent: None,
         kind: "user/message".into(),
         at: AT,
-        body: Redacted::new(&format!("{{\"text\":\"use {v}\"}}")),
+        body: Redacted::archive(&format!("{{\"text\":\"use {v}\"}}")),
         request_id: None,
     };
     events::append(f.c(), &e(0)).unwrap();
@@ -780,7 +914,7 @@ fn rows_past_one_batch_are_all_visited() {
     let v = "hunter2-acme-fake";
     let n = BATCH * 2 + 5;
     for i in 0..n {
-        let body = Redacted::new(&format!("line {i} {v}"));
+        let body = Redacted::archive(&format!("line {i} {v}"));
         let e = events::NewEvent {
             session: f.session,
             line: Some(i as u64),
@@ -830,7 +964,7 @@ fn the_secure_delete_setting_is_put_back_and_the_wal_is_truncated() {
         parent: None,
         kind: "assistant".into(),
         at: AT,
-        body: Redacted::new(&format!("{}{v}", "padding ".repeat(500))),
+        body: Redacted::archive(&format!("{}{v}", "padding ".repeat(500))),
         request_id: None,
     };
     events::append(s.conn(), &e).unwrap();

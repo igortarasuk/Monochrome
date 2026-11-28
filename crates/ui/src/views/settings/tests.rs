@@ -818,6 +818,7 @@ fn writing_a_repo_policy_becomes_a_message_and_the_stream_ends_with_the_settings
         block_on(refresh.next()),
         Some(Msg::RefreshChanged)
     ));
+    assert!(super::watch::REFRESH_SETTINGS.contains(&Setting::GitBinary));
     drop(open);
     assert!(block_on(stream.next()).is_none());
 }

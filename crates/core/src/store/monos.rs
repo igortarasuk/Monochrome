@@ -56,7 +56,7 @@ pub fn insert(conn: &Connection, m: &Mono) -> Result<()> {
             params![
                 uuid_text(m.id.0),
                 m.name,
-                Redacted::new(&m.soul),
+                Redacted::precise(&m.soul),
                 m.profile,
                 m.model,
                 m.effort,
@@ -94,7 +94,7 @@ pub fn update(conn: &Connection, m: &Mono) -> Result<bool> {
             params![
                 uuid_text(m.id.0),
                 m.name,
-                Redacted::new(&m.soul),
+                Redacted::precise(&m.soul),
                 m.profile,
                 m.model,
                 m.effort,

@@ -31,7 +31,6 @@ fn review_doc(session: SessionId, pair: (u64, u64), commits: Vec<RangeRow>) -> R
         line_rows: Arc::new(super::super::line_rows(&diff)),
         comments: Vec::new(),
         draft: None,
-        session,
         main_gen: pair.0,
         wt_gen: pair.1,
         wt_head: TIP.into(),

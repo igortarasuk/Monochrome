@@ -10,7 +10,7 @@ use super::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RepoAction {
+pub(crate) enum RepoAction {
     Stage,
     Unstage,
     StageHunk,
@@ -33,7 +33,7 @@ pub enum RepoAction {
 }
 
 impl RepoAction {
-    pub const ALL: [RepoAction; 19] = [
+    pub(crate) const ALL: [RepoAction; 19] = [
         RepoAction::Stage,
         RepoAction::Unstage,
         RepoAction::StageHunk,
@@ -55,7 +55,7 @@ impl RepoAction {
         RepoAction::SendToTerminal,
     ];
 
-    pub fn fold_act(self) -> Option<FoldAct> {
+    pub(crate) fn fold_act(self) -> Option<FoldAct> {
         Some(match self {
             RepoAction::FoldAtCursor => FoldAct::Fold,
             RepoAction::UnfoldAtCursor => FoldAct::Unfold,
@@ -65,7 +65,7 @@ impl RepoAction {
         })
     }
 
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             RepoAction::Stage => "Stage file",
             RepoAction::Unstage => "Unstage file",
@@ -102,7 +102,7 @@ impl RepoModel {
         self.file_target(top).or_else(|| self.target(top))
     }
 
-    pub fn available(&self, a: RepoAction, top: usize) -> bool {
+    pub(crate) fn available(&self, a: RepoAction, top: usize) -> bool {
         if a == RepoAction::ToggleCiJobs {
             return self.pipeline().is_some();
         }

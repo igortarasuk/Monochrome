@@ -6,6 +6,7 @@ pub mod head;
 pub mod ignore;
 pub mod log;
 pub mod numstat;
+pub mod raw;
 pub mod stash;
 pub mod status;
 pub mod work;

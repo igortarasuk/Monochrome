@@ -10,7 +10,7 @@ pub(crate) struct ShellTab {
     pub(crate) frame: Option<Arc<GridSnap>>,
     pub(crate) handle: Option<Arc<TermHandle>>,
     pub(crate) error: Option<String>,
-    pub(crate) size: Option<Cells>,
+    pub(super) size: Option<Cells>,
     pub(crate) mouse_off: bool,
 }
 

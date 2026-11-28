@@ -27,49 +27,49 @@ use crate::wiring::Ties;
 
 #[derive(Clone)]
 pub(crate) struct AgentSpec {
-    pub(crate) harness: Arc<dyn Harness>,
+    pub(super) harness: Arc<dyn Harness>,
     pub(crate) repo: Arc<jobs::Session>,
-    pub(crate) snapshot: Arc<Snapshot>,
-    pub(crate) resolve: bool,
-    pub(crate) send_opening: bool,
-    pub(crate) title: String,
-    pub(crate) model: Option<String>,
-    pub(crate) mode: Option<String>,
-    pub(crate) effort: Option<String>,
-    pub(crate) profile: Option<Profile>,
-    pub(crate) store_dir: Option<PathBuf>,
-    pub(crate) path_env: OsString,
+    pub(super) snapshot: Arc<Snapshot>,
+    pub(super) resolve: bool,
+    pub(super) send_opening: bool,
+    pub(super) title: String,
+    pub(super) model: Option<String>,
+    pub(super) mode: Option<String>,
+    pub(super) effort: Option<String>,
+    pub(super) profile: Option<Profile>,
+    pub(super) store_dir: Option<PathBuf>,
+    pub(super) path_env: OsString,
     pub(crate) mcp_command: Option<PathBuf>,
-    pub(crate) now: time::OffsetDateTime,
-    pub(crate) checkout: Checkout,
-    pub(crate) from_default: bool,
-    pub(crate) gate: Option<Arc<Gatekeeper>>,
-    pub(crate) ties: Ties,
-    pub(crate) main_busy: Option<String>,
-    pub(crate) live: Vec<SessionId>,
-    pub(crate) resume: Option<Continue>,
-    pub(crate) images: Vec<Attachment>,
+    pub(super) now: time::OffsetDateTime,
+    pub(super) checkout: Checkout,
+    pub(super) from_default: bool,
+    pub(super) gate: Option<Arc<Gatekeeper>>,
+    pub(super) ties: Ties,
+    pub(super) main_busy: Option<String>,
+    pub(super) live: Vec<SessionId>,
+    pub(super) resume: Option<Continue>,
+    pub(super) images: Vec<Attachment>,
     pub(crate) mono: Option<crate::views::monos::start::MonoStart>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Continue {
-    pub(crate) conversation: String,
-    pub(crate) session: Option<SessionId>,
-    pub(crate) cwd: PathBuf,
-    pub(crate) text: String,
-    pub(crate) fork: bool,
+pub(super) struct Continue {
+    pub(super) conversation: String,
+    pub(super) session: Option<SessionId>,
+    pub(super) cwd: PathBuf,
+    pub(super) text: String,
+    pub(super) fork: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Failed {
     pub(crate) text: String,
     pub(crate) current_helps: bool,
-    pub(crate) cause: Cause,
+    pub(super) cause: Cause,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cause {
+pub(super) enum Cause {
     Plain,
     Refused,
     WorktreeDeleted,
@@ -116,14 +116,14 @@ pub(crate) struct OwnWorktree {
 
 pub(crate) struct Opened {
     pub(crate) session: Session,
-    pub(crate) recorder: Option<Recorder>,
-    pub(crate) task: Option<String>,
-    pub(crate) workstream: Option<String>,
-    pub(crate) opening: Option<String>,
-    pub(crate) worktree: Option<OwnWorktree>,
-    pub(crate) notices: Vec<String>,
-    pub(crate) notes: Vec<String>,
-    pub(crate) cwd: PathBuf,
+    pub(super) recorder: Option<Recorder>,
+    pub(super) task: Option<String>,
+    pub(super) workstream: Option<String>,
+    pub(super) opening: Option<String>,
+    pub(super) worktree: Option<OwnWorktree>,
+    pub(super) notices: Vec<String>,
+    pub(super) notes: Vec<String>,
+    pub(super) cwd: PathBuf,
 }
 
 impl std::fmt::Debug for Opened {
@@ -276,7 +276,7 @@ fn context_of(
     (!text.is_empty()).then(|| text.join("\n\n"))
 }
 
-pub(crate) fn opening(base: Option<String>, snapshot: &Snapshot, resolve: bool) -> String {
+fn opening(base: Option<String>, snapshot: &Snapshot, resolve: bool) -> String {
     let extra = if resolve {
         resolve::block(snapshot)
     } else {
@@ -289,7 +289,7 @@ pub(crate) fn opening(base: Option<String>, snapshot: &Snapshot, resolve: bool) 
         .join("\n\n")
 }
 
-pub(crate) fn json_string(s: &str) -> String {
+fn json_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -334,13 +334,13 @@ fn shadow_up(spec: &AgentSpec) {
     }
 }
 
-pub(crate) struct LearnJob {
-    pub(crate) harness: Arc<dyn Harness>,
+pub(super) struct LearnJob {
+    pub(super) harness: Arc<dyn Harness>,
     pub(crate) repo: Arc<jobs::Session>,
-    pub(crate) store_dir: PathBuf,
-    pub(crate) path_env: OsString,
+    pub(super) store_dir: PathBuf,
+    pub(super) path_env: OsString,
     pub(crate) gate: Option<Arc<Gatekeeper>>,
-    pub(crate) learn: super::model::Learn,
+    pub(super) learn: super::model::Learn,
 }
 
 struct JobStore<'a>(&'a jobs::Session);
@@ -369,7 +369,7 @@ impl mono_agents::memory::gc::StoreAccess for JobStore<'_> {
     }
 }
 
-pub(crate) fn learn(j: &LearnJob) -> Result<Option<crate::views::memory::model::PassRow>, String> {
+pub(super) fn learn(j: &LearnJob) -> Result<Option<crate::views::memory::model::PassRow>, String> {
     use mono_agents::memory::gc;
     let l = &j.learn;
     let cwd = l.cwd.clone().unwrap_or_else(|| j.repo.root.clone());
@@ -418,21 +418,21 @@ pub(crate) fn learn(j: &LearnJob) -> Result<Option<crate::views::memory::model::
 }
 
 pub(crate) struct ForkJob {
-    pub(crate) harness: Arc<dyn Harness>,
+    pub(super) harness: Arc<dyn Harness>,
     pub(crate) repo: Arc<jobs::Session>,
-    pub(crate) store_dir: PathBuf,
-    pub(crate) path_env: OsString,
+    pub(super) store_dir: PathBuf,
+    pub(super) path_env: OsString,
     pub(crate) gate: Option<Arc<Gatekeeper>>,
     pub(crate) session: SessionId,
-    pub(crate) conversation: String,
-    pub(crate) cwd: PathBuf,
-    pub(crate) model: Option<String>,
-    pub(crate) profile: Option<Profile>,
+    pub(super) conversation: String,
+    pub(super) cwd: PathBuf,
+    pub(super) model: Option<String>,
+    pub(super) profile: Option<Profile>,
 }
 
-pub(crate) struct NameJob {
-    pub(crate) fork: ForkJob,
-    pub(crate) task: String,
+pub(super) struct NameJob {
+    pub(super) fork: ForkJob,
+    pub(super) task: String,
 }
 
 pub(crate) fn with_fork<T>(
@@ -466,7 +466,7 @@ pub(crate) fn with_fork<T>(
     Ok(out)
 }
 
-pub(crate) fn fork_name(j: &NameJob) -> Option<String> {
+pub(super) fn fork_name(j: &NameJob) -> Option<String> {
     with_fork(&j.fork, "name", |spec| {
         mono_agents::session_branch::fork_name(spec, &j.task)
     })
@@ -617,9 +617,9 @@ pub(crate) enum Answer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EnvAsk {
-    pub(crate) branch: Option<String>,
-    pub(crate) vars: Vec<Ask>,
+pub(super) struct EnvAsk {
+    pub(super) branch: Option<String>,
+    pub(super) vars: Vec<Ask>,
 }
 
 pub(crate) struct Paused {
@@ -634,11 +634,11 @@ pub(crate) struct Paused {
     checkout: Option<Notice>,
     allow: Vec<String>,
     skip: Vec<String>,
-    pub(crate) ask: EnvAsk,
+    pub(super) ask: EnvAsk,
 }
 
 impl Paused {
-    pub(crate) fn session(&self) -> Option<SessionId> {
+    pub(super) fn session(&self) -> Option<SessionId> {
         self.recorder.as_ref().map(Recorder::id)
     }
 }
@@ -657,7 +657,7 @@ pub(crate) enum Started {
     Asked(Box<Paused>),
 }
 
-pub(crate) fn open(mut spec: AgentSpec) -> Result<Started, Failed> {
+pub(super) fn open(mut spec: AgentSpec) -> Result<Started, Failed> {
     if let Some(c) = spec.resume.clone() {
         return reopen(spec, c);
     }
@@ -773,9 +773,9 @@ fn reopen(mut spec: AgentSpec, c: Continue) -> Result<Started, Failed> {
     proceed(paused, branch)
 }
 
-pub(crate) const WORKTREE_DELETED: &str = "Worktree deleted. Session is read-only.";
+pub(super) const WORKTREE_DELETED: &str = "Worktree deleted. Session is read-only.";
 
-pub(crate) fn continue_place(cwd: &Path, root: &Path) -> Result<PathBuf, Failed> {
+fn continue_place(cwd: &Path, root: &Path) -> Result<PathBuf, Failed> {
     match vanished(cwd, root) {
         None => Ok(cwd.to_owned()),
         Some(why) if cwd == root => Err(why.into()),
@@ -809,7 +809,7 @@ fn vanished(cwd: &Path, root: &Path) -> Option<String> {
     })
 }
 
-pub(crate) fn resume(mut p: Box<Paused>, answer: Answer) -> Result<Started, Failed> {
+pub(super) fn resume(mut p: Box<Paused>, answer: Answer) -> Result<Started, Failed> {
     let branch = crate::refresher::pipeline::current_branch(&p.spec.repo.git, &p.cwd);
     if branch != p.ask.branch {
         p.allow.clear();
@@ -830,7 +830,7 @@ pub(crate) fn resume(mut p: Box<Paused>, answer: Answer) -> Result<Started, Fail
     proceed(*p, branch)
 }
 
-pub(crate) fn abandon(p: &Paused, outcome: &str, why: String) -> Failed {
+pub(super) fn abandon(p: &Paused, outcome: &str, why: String) -> Failed {
     end_start(&p.spec, p.recorder.as_ref(), p.worktree.as_ref(), outcome);
     why.into()
 }
@@ -932,7 +932,7 @@ fn proceed(mut p: Paused, branch: Option<String>) -> Result<Started, Failed> {
     }
 }
 
-pub(crate) fn retire(
+pub(super) fn retire(
     repo: &jobs::Session,
     gate: Option<&Gatekeeper>,
     w: &OwnWorktree,
@@ -1050,7 +1050,7 @@ fn run(
     Ok(session)
 }
 
-pub(crate) fn outcome_line(outcome: &str) -> String {
+fn outcome_line(outcome: &str) -> String {
     format!(
         r#"{{"type":"monochrome","outcome":{}}}"#,
         json_string(outcome)
@@ -1069,7 +1069,7 @@ fn sync_ended(store: &Store, id: SessionId) {
     }
 }
 
-pub(crate) fn end_row(
+pub(super) fn end_row(
     store: &Store,
     recorder: &Recorder,
     model: Option<&str>,
@@ -1088,7 +1088,7 @@ pub(crate) fn end_row(
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Cmd {
+pub(super) enum Cmd {
     Send(String, Vec<Attachment>),
     Control(Change),
     Answer(String, Permission),
@@ -1097,33 +1097,33 @@ pub(crate) enum Cmd {
 }
 
 #[derive(Debug)]
-pub(crate) struct AgentLink {
+pub(super) struct AgentLink {
     tx: mpsc::UnboundedSender<Cmd>,
 }
 
 impl AgentLink {
-    pub(crate) fn new() -> (Self, mpsc::UnboundedReceiver<Cmd>) {
+    pub(super) fn new() -> (Self, mpsc::UnboundedReceiver<Cmd>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (Self { tx }, rx)
     }
 
-    pub(crate) fn send(&self, text: String, images: Vec<Attachment>) {
+    pub(super) fn send(&self, text: String, images: Vec<Attachment>) {
         let _ = self.tx.send(Cmd::Send(text, images));
     }
 
-    pub(crate) fn control(&self, change: Change) {
+    pub(super) fn control(&self, change: Change) {
         let _ = self.tx.send(Cmd::Control(change));
     }
 
-    pub(crate) fn answer(&self, request_id: String, answer: Permission) {
+    pub(super) fn answer(&self, request_id: String, answer: Permission) {
         let _ = self.tx.send(Cmd::Answer(request_id, answer));
     }
 
-    pub(crate) fn interrupt(&self) {
+    pub(super) fn interrupt(&self) {
         let _ = self.tx.send(Cmd::Interrupt);
     }
 
-    pub(crate) fn kill(&self) {
+    pub(super) fn kill(&self) {
         let _ = self.tx.send(Cmd::Kill);
     }
 }
@@ -1150,7 +1150,7 @@ enum Got {
     Cmd(Option<Cmd>),
 }
 
-pub(crate) fn drive(
+pub(super) fn drive(
     session: Session,
     rx: mpsc::UnboundedReceiver<Cmd>,
     pool: Pool,

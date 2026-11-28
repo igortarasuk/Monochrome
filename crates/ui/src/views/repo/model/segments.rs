@@ -9,7 +9,7 @@ use super::{EditorInput, Effect, Input, RepoModel};
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Segment {
+pub(crate) enum Segment {
     Position,
     Indent,
     Encoding,
@@ -23,7 +23,7 @@ pub enum Segment {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Menu {
+pub(crate) struct Menu {
     pub seg: Segment,
     pub group: u32,
     pub rel: String,
@@ -31,7 +31,7 @@ pub struct Menu {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
+pub(crate) enum Choice {
     Indent(Indent),
     LineEnding { crlf: bool },
     Encoding(SaveEncoding),
@@ -41,7 +41,7 @@ pub enum Choice {
 
 pub(crate) const STALE_JUMP: &str = "the symbols changed underneath: look again";
 
-pub fn symbol_label(s: &Symbol) -> String {
+pub(crate) fn symbol_label(s: &Symbol) -> String {
     match s.kind {
         SymbolKind::Object => format!("{{}} {}", s.name),
         SymbolKind::Array => format!("[ ] {}", s.name),
@@ -77,7 +77,7 @@ fn symbol_choices(
         .collect()
 }
 
-pub fn segments(m: &EditorModel) -> Vec<(Segment, String)> {
+pub(crate) fn segments(m: &EditorModel) -> Vec<(Segment, String)> {
     let doc = m.doc();
     let (line, col) = doc.line_col(doc.selection().head);
     let selected = doc.selection().range().len();
@@ -98,11 +98,11 @@ pub fn segments(m: &EditorModel) -> Vec<(Segment, String)> {
     ]
 }
 
-pub fn lang_name(lang: Option<Lang>) -> &'static str {
+pub(crate) fn lang_name(lang: Option<Lang>) -> &'static str {
     lang.map_or("Plain Text", Lang::name)
 }
 
-pub fn choices(seg: Segment, m: &EditorModel) -> Vec<(String, Choice, bool)> {
+pub(crate) fn choices(seg: Segment, m: &EditorModel) -> Vec<(String, Choice, bool)> {
     match seg {
         Segment::Position => Vec::new(),
         Segment::Indent => [
@@ -209,7 +209,7 @@ impl RepoModel {
         }
     }
 
-    pub fn focused_file(&self) -> Option<(u32, String)> {
+    pub(crate) fn focused_file(&self) -> Option<(u32, String)> {
         let group = self.tabs.focus_group();
         let rel = match self.tabs.active()? {
             super::Tab::File(rel) => rel.clone(),

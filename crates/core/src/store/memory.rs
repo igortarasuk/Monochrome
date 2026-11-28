@@ -87,7 +87,7 @@ fn insert_all(
             d.session.map(|s| uuid_text(s.0)),
             enum_text(&d.kind)?,
             enum_text(&d.source)?,
-            Redacted::new(&d.text),
+            Redacted::archive(&d.text),
             at,
         ])?;
         let seq = conn.last_insert_rowid();
@@ -100,7 +100,7 @@ fn insert_all(
                 seq,
                 i64::try_from(i).unwrap_or(i64::MAX),
                 e.event,
-                Redacted::new(&e.excerpt),
+                Redacted::archive(&e.excerpt),
                 cause.as_ref().map(|c| c.actor.clone()),
                 cause.as_ref().map(clock_int),
             ])?;

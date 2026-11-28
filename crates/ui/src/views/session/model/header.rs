@@ -39,7 +39,7 @@ pub(crate) struct Header {
 }
 
 impl Header {
-    pub(crate) fn fold_run(&mut self) {
+    pub(super) fn fold_run(&mut self) {
         self.prior_cost += self.cost.take().unwrap_or(0.0);
     }
 

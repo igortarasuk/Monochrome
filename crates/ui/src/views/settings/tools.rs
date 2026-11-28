@@ -13,9 +13,9 @@ use crate::pool::Pool;
 use crate::theme::{self, Look, color};
 use crate::wiring::AgentWiring;
 
-pub(crate) const REFRESH: &str = "Check again";
-pub(crate) const CHECKING: &str = "checking…";
-pub(crate) const MONOCHROME: &str = "Monochrome";
+const REFRESH: &str = "Check again";
+const CHECKING: &str = "checking…";
+const MONOCHROME: &str = "Monochrome";
 
 #[derive(Clone, Debug)]
 pub(crate) enum Msg {
@@ -24,14 +24,14 @@ pub(crate) enum Msg {
 }
 
 #[derive(Debug)]
-pub(crate) struct ToolsView {
+pub(super) struct ToolsView {
     pool: Pool,
     wiring: AgentWiring,
     asked: u64,
-    pub(crate) checks: Option<Vec<Check>>,
+    checks: Option<Vec<Check>>,
 }
 
-pub(crate) const INDEX: &str = "vector index";
+const INDEX: &str = "vector index";
 pub(crate) const LIGHT: &str = "memory";
 
 pub(crate) fn vector_state(p: Option<&mono_agents::embed::index::Progress>) -> State {
@@ -107,7 +107,7 @@ fn own(w: &AgentWiring) -> Vec<Check> {
 }
 
 impl ToolsView {
-    pub(crate) fn new(pool: Pool, wiring: AgentWiring) -> Self {
+    pub(super) fn new(pool: Pool, wiring: AgentWiring) -> Self {
         Self {
             pool,
             wiring,
@@ -116,7 +116,7 @@ impl ToolsView {
         }
     }
 
-    pub(crate) fn update(
+    pub(super) fn update(
         &mut self,
         msg: Msg,
         settings: Option<Arc<Settings>>,

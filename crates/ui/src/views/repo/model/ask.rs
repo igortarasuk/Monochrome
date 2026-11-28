@@ -1,21 +1,21 @@
 use super::{Effect, ErrorCard, RepoModel, SplitAct, Tab};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Closing {
+pub(crate) enum Closing {
     Tab { group: u32, tab: Tab },
     Others { group: u32, keep: Tab },
     Group(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ask {
+pub(crate) struct Ask {
     pub closing: Closing,
     pub files: Vec<String>,
     pub saving: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
+pub(crate) enum Answer {
     Save,
     Discard,
     Cancel,
@@ -214,7 +214,7 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub fn dirty_files(&self) -> Vec<String> {
+    pub(crate) fn dirty_files(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .editors
             .docs
@@ -240,7 +240,7 @@ impl RepoModel {
         fx
     }
 
-    pub fn saving_any(&self) -> bool {
+    pub(crate) fn saving_any(&self) -> bool {
         self.editors
             .docs
             .values()

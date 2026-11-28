@@ -16,9 +16,9 @@ use transcript::Laid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Refused {
-    pub(crate) tab: TabId,
-    pub(crate) text: String,
-    pub(crate) lines: usize,
+    pub(super) tab: TabId,
+    pub(super) text: String,
+    pub(super) lines: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

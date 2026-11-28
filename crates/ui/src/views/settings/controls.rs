@@ -216,11 +216,11 @@ const KNOBS: [Setting; 4] = [
     Setting::AgentBypass,
 ];
 
-pub(crate) const ALERT_DENIED: &str = "Permission needed";
+pub(super) const ALERT_DENIED: &str = "Permission needed";
 
-pub(crate) const ALERT_OPEN: &str = "Open System Settings";
+pub(super) const ALERT_OPEN: &str = "Open System Settings";
 
-pub(crate) const ALERT_UNSUPPORTED: &str = "Not available on this system";
+pub(super) const ALERT_UNSUPPORTED: &str = "Not available on this system";
 
 impl SettingsView {
     pub(super) fn banners_control<'a>(

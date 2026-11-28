@@ -50,28 +50,27 @@ const TX_TOP: f32 = 12.0;
 const KNOB_MAX: usize = 24;
 const KNOB_MARKED_MAX: usize = 16;
 const GAP: f32 = theme::MAX_PAD;
-pub(crate) static PLACEHOLDER: std::sync::LazyLock<String> =
+static PLACEHOLDER: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| crate::keymap::keys("Ask or build · Ctrl+Enter sends"));
-pub(crate) const SEND_TIP: &str = "Send";
-pub(crate) const CONTINUE_TIP: &str = "Send: continues this ended session";
-pub(crate) const ENDED_TIP: &str =
+pub(super) const SEND_TIP: &str = "Send";
+pub(super) const CONTINUE_TIP: &str = "Send: continues this ended session";
+pub(super) const ENDED_TIP: &str =
     "This session ended without a usable conversation id and cannot be continued";
 pub(crate) const COMPOSER_ID: &str = "session-composer";
 pub(crate) const STOP_TIP: &str = "Stop";
-pub(crate) const INTERRUPT_TIP: &str =
-    "Interrupt: cancel the running step or command, keep the session (Esc)";
-pub(crate) const SAVE_NOTE_TIP: &str = "Save to notes: the selection, else the last answer";
-pub(crate) const REVIEW_TIP: &str = "Review and Sync";
-pub(crate) const SECOND_OPINION_TIP: &str = "Second opinion: a fork of this conversation";
-pub(crate) const OPEN_AUDIT_TIP: &str = "Open in audit: this session's calls and commands";
+const INTERRUPT_TIP: &str = "Interrupt: cancel the running step or command, keep the session (Esc)";
+const SAVE_NOTE_TIP: &str = "Save to notes: the selection, else the last answer";
+const REVIEW_TIP: &str = "Review and Sync";
+const SECOND_OPINION_TIP: &str = "Second opinion: a fork of this conversation";
+const OPEN_AUDIT_TIP: &str = "Open in audit: this session's calls and commands";
 pub(crate) const ALLOW: &str = "Allow for this session";
 pub(crate) const ALWAYS: &str = "Always on this branch";
 pub(crate) const SKIP: &str = "Skip";
-pub(crate) const APPROVAL_ID: &str = "session-approval";
-pub(crate) const PERMIT_ALLOW: &str = "Allow";
-pub(crate) const PERMIT_DENY: &str = "Deny";
-pub(crate) const ASK_TIP: &str = "Answer the permission request first";
-pub(crate) const FULL_INPUT: &str = "Full input in the transcript";
+pub(super) const APPROVAL_ID: &str = "session-approval";
+pub(super) const PERMIT_ALLOW: &str = "Allow";
+pub(super) const PERMIT_DENY: &str = "Deny";
+pub(super) const ASK_TIP: &str = "Answer the permission request first";
+pub(super) const FULL_INPUT: &str = "Full input in the transcript";
 
 pub(crate) fn tone(t: Tone) -> u32 {
     match t {
@@ -85,7 +84,7 @@ pub(crate) fn tone(t: Tone) -> u32 {
     }
 }
 
-pub(crate) fn slanted(t: Tone) -> bool {
+fn slanted(t: Tone) -> bool {
     t == Tone::Thinking
 }
 
@@ -101,7 +100,7 @@ pub(crate) fn state_word(s: &RunState) -> (&'static str, u32) {
     }
 }
 
-pub(crate) fn header_meta(h: &Header, now: Option<Instant>) -> Vec<String> {
+pub(super) fn header_meta(h: &Header, now: Option<Instant>) -> Vec<String> {
     let mut out = Vec::new();
     out.extend(h.workstream.as_ref().map(|w| format!("on {w}")));
     out.extend(h.changed.map(|n| format!("{n} changed")));
@@ -119,7 +118,7 @@ pub(crate) fn header_meta(h: &Header, now: Option<Instant>) -> Vec<String> {
     out
 }
 
-pub(crate) type Measure<'m> = &'m dyn Fn(&str) -> f32;
+type Measure<'m> = &'m dyn Fn(&str) -> f32;
 
 pub(crate) const MARK_GAP: f32 = 2.0;
 
@@ -158,7 +157,7 @@ pub(crate) struct Lead {
 }
 
 pub(crate) const PROBLEMS_TAB: &str = "Problems";
-pub(crate) const HIDE_DOCK: &str = "Hide the panel";
+const HIDE_DOCK: &str = "Hide the panel";
 
 fn lead_tab<'a>(l: Look, lead: Lead) -> Element<'a, Msg> {
     let bg = if lead.on {
@@ -536,7 +535,7 @@ impl SessionView {
     }
 }
 
-pub(crate) fn send_tip(a: &AgentTab) -> &'static str {
+pub(super) fn send_tip(a: &AgentTab) -> &'static str {
     let ended = matches!(
         a.state,
         RunState::Done(_) | RunState::Stopped | RunState::Failed(_) | RunState::Refused(_)
@@ -552,7 +551,7 @@ pub(crate) fn send_tip(a: &AgentTab) -> &'static str {
     }
 }
 
-pub(crate) fn composer_keys(id: TabId, suggesting: bool, kp: KeyPress) -> Option<Binding<Msg>> {
+pub(super) fn composer_keys(id: TabId, suggesting: bool, kp: KeyPress) -> Option<Binding<Msg>> {
     if !matches!(kp.status, Status::Focused { .. }) {
         return None;
     }
@@ -618,7 +617,7 @@ fn shot_row(l: Look, id: TabId, ix: usize, shot: &crate::clipboard::Pasted) -> E
     .into()
 }
 
-pub(crate) fn shots_label(shots: &[crate::clipboard::Pasted]) -> Option<String> {
+pub(super) fn shots_label(shots: &[crate::clipboard::Pasted]) -> Option<String> {
     match shots {
         [] => None,
         [one] => Some(one.label()),
@@ -626,7 +625,7 @@ pub(crate) fn shots_label(shots: &[crate::clipboard::Pasted]) -> Option<String> 
     }
 }
 
-pub(crate) fn elide_end(text: &str, room: f32, size: f32) -> String {
+fn elide_end(text: &str, room: f32, size: f32) -> String {
     if ui_width(text, size) <= room {
         return text.to_owned();
     }
@@ -659,9 +658,9 @@ fn mouse_chip(l: Look, t: &Tab) -> f32 {
     }
 }
 
-pub(crate) const MOUSE_ON: &str =
+const MOUSE_ON: &str =
     "Clicks go to the app; Shift selects text. Press to keep the mouse for selection";
-pub(crate) const MOUSE_OFF: &str = "The mouse selects text. Press to send clicks to the app";
+const MOUSE_OFF: &str = "The mouse selects text. Press to send clicks to the app";
 
 fn mouse_toggle<'a>(l: Look, t: &Tab) -> Option<Element<'a, Msg>> {
     let Kind::Shell(s) = &t.kind else {
@@ -747,16 +746,16 @@ fn tab_style(l: Look, bg: u32) -> button::Style {
     }
 }
 
-pub(crate) const REVIEW: &str = "Review";
+pub(super) const REVIEW: &str = "Review";
 
-pub(crate) const META_SEP: &str = " · ";
+const META_SEP: &str = " · ";
 const TITLE_CHARS: usize = 48;
 
 fn word_of(s: &RunState) -> &'static str {
     state_word(s).0
 }
 
-pub(crate) fn fit_meta(meta: &[String], room: f32, width: Measure<'_>) -> String {
+pub(super) fn fit_meta(meta: &[String], room: f32, width: Measure<'_>) -> String {
     let mut shown = String::new();
     for label in meta {
         let next = if shown.is_empty() {
@@ -777,7 +776,7 @@ pub(crate) fn fit_meta(meta: &[String], room: f32, width: Measure<'_>) -> String
     shown
 }
 
-pub(crate) fn header_word(a: &AgentTab) -> (kit::activity::Mark, String) {
+fn header_word(a: &AgentTab) -> (kit::activity::Mark, String) {
     let (mark, word) = a.activity();
     match mark {
         kit::activity::Mark::Tool | kit::activity::Mark::Thinking => {
@@ -865,7 +864,7 @@ fn header<'a>(l: Look, (t, a): (&Tab, &AgentTab), face: Face) -> Element<'a, Msg
         .into()
 }
 
-pub(crate) const TO_END_TIP: &str = "Scroll to the end";
+const TO_END_TIP: &str = "Scroll to the end";
 
 fn to_end_button<'a>(l: Look, id: TabId) -> Element<'a, Msg> {
     let glyph = ui::bare(Ui::ArrowLineDown, ui::size(l));

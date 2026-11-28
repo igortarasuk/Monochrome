@@ -10,7 +10,7 @@ use super::codec::{
 };
 use super::skills;
 use crate::domain::{RepoId, Skill, SkillId, SkillSource, WorkstreamId};
-use crate::redact::Redacted;
+use crate::redact::{Redacted, Surface};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
@@ -125,7 +125,7 @@ pub fn propose(conn: &Connection, skill: SkillId, p: &Proposal) -> Result<bool> 
         "UPDATE skill_review SET proposal = ?2, regenerated_at = ?3 WHERE skill = ?1",
         params![
             uuid_text(skill.0),
-            Redacted::json(&json_text(p)?, &["body"]),
+            Redacted::json(&json_text(p)?, &["body"], Surface::Precise),
             now_text()?
         ],
     )?;

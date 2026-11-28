@@ -72,7 +72,6 @@ fn reviewing(commits: Vec<RangeRow>, uncommitted: usize) -> (RepoModel, SessionI
     let files: Vec<_> = files.into_iter().map(|f| (f, HunkOp::Stage)).collect();
     let n = files.len();
     let doc = ReviewDoc {
-        session: id,
         main_gen: 2,
         wt_gen: 5,
         wt_head: TIP.into(),

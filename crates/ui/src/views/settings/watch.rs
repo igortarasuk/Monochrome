@@ -35,6 +35,8 @@ pub(super) fn scoped(
     })
 }
 
+pub(super) const REFRESH_SETTINGS: [Setting; 2] = [Setting::ForgeRefreshSecs, Setting::GitBinary];
+
 pub(super) fn watch_policy(settings: &Settings) -> Task<Msg> {
     let lint = Tool::ALL.map(|t| Task::stream(lint_changes(settings.watch_setting(t.setting()))));
     let agents = [
@@ -60,18 +62,22 @@ pub(super) fn watch_policy(settings: &Settings) -> Task<Msg> {
         Setting::TerminalCopy,
     ]
     .map(|s| Task::stream(changes(settings.watch_setting(s), Msg::LookChanged)));
-    Task::batch(look.into_iter().chain(lint).chain(agents).chain([
-        Task::stream(changes(
-            settings.watch_setting(Setting::DefaultBranch),
-            Msg::PolicyChanged,
-        )),
-        Task::stream(changes(
-            settings.watch_setting(Setting::AllowDirectCommits),
-            Msg::PolicyChanged,
-        )),
-        Task::stream(changes(
-            settings.watch_setting(Setting::ForgeRefreshSecs),
-            Msg::RefreshChanged,
-        )),
-    ]))
+    let refresh = REFRESH_SETTINGS
+        .map(|s| Task::stream(changes(settings.watch_setting(s), Msg::RefreshChanged)));
+    Task::batch(
+        look.into_iter()
+            .chain(lint)
+            .chain(agents)
+            .chain(refresh)
+            .chain([
+                Task::stream(changes(
+                    settings.watch_setting(Setting::DefaultBranch),
+                    Msg::PolicyChanged,
+                )),
+                Task::stream(changes(
+                    settings.watch_setting(Setting::AllowDirectCommits),
+                    Msg::PolicyChanged,
+                )),
+            ]),
+    )
 }

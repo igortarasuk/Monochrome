@@ -844,3 +844,150 @@ fn api_ids_survive_every_archive_guess() {
         }
     }
 }
+
+const TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
+const SHA: &str = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+const UUID: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const ADDRESS: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const POD: &str = "geth-mainnet-7c9d8f6b5-abcde";
+const IDENT: &str = "rollout_20241105a_mainnet_validators";
+
+fn operational_lines() -> Vec<String> {
+    vec![
+        format!("Investigate tx {TX}"),
+        format!("check validator {UUID}"),
+        format!("diff against {SHA}"),
+        format!("sourcegraph search for {SHA}"),
+        format!("heroku app: {UUID}"),
+        format!("Token: {ADDRESS}"),
+        format!("restart {POD} then {IDENT}"),
+        format!("access: {IDENT}"),
+        "move global-config-for-mainnet-nodes-7c9d8f6b5 aside".to_owned(),
+        "the PR Zx9#mK2vQ7wL fixed it".to_owned(),
+        "clone ssh://git@example.com/acme/node.git".to_owned(),
+    ]
+}
+
+#[test]
+fn the_precise_surface_leaves_hashes_ids_addresses_and_names_whole() {
+    for text in operational_lines() {
+        assert_eq!(Redacted::precise(&text).as_str(), text, "{text}");
+    }
+    for text in [format!("diff against {SHA}"), format!("restart {POD}")] {
+        assert_ne!(Redacted::archive(&text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn the_precise_surface_masks_every_credential_format() {
+    let key_block = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAfakefakefake\n\
+                     -----END OPENSSH PRIVATE KEY-----";
+    let gitlab = ["glpat", "-FAKEfake0123456789ab"].concat();
+    let mailgun = ["key", "-0123456789abcdef0123456789abcdef"].concat();
+    for (text, secret) in [
+        (key_block.to_owned(), "b3BlbnNzaC1rZXktdjEAAAAfakefakefake"),
+        (
+            "use AKIAABCDEFGHIJKLMNOP".to_owned(),
+            "AKIAABCDEFGHIJKLMNOP",
+        ),
+        (
+            "push with ghp_0123456789abcdefghijklmnopqrstuvwxyz".to_owned(),
+            "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+        ),
+        (
+            "bot xoxb-0000000000-fakefakefake".to_owned(),
+            "xoxb-0000000000-fakefakefake",
+        ),
+        (
+            "key sk-fakefakefake0123456789".to_owned(),
+            "sk-fakefakefake0123456789",
+        ),
+        (
+            "sent eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.fakesig".to_owned(),
+            "eyJhbGciOiJIUzI1NiJ9",
+        ),
+        (
+            "clone https://bob:hunter2fake@example.com/x.git".to_owned(),
+            "hunter2fake",
+        ),
+        (
+            "Authorization: Bearer fake0123token".to_owned(),
+            "fake0123token",
+        ),
+        (
+            "machine example.com login bob password hunter2fake".to_owned(),
+            "hunter2fake",
+        ),
+        ("deploy --password hunter2fake".to_owned(), "hunter2fake"),
+        ("TOKEN=abc123fake".to_owned(), "abc123fake"),
+        (r#"{"password": "hunter2fake"}"#.to_owned(), "hunter2fake"),
+        (format!("token {gitlab}"), gitlab.as_str()),
+        (format!("mailgun_key = {mailgun}"), mailgun.as_str()),
+    ] {
+        let out = Redacted::precise(&text);
+        assert!(!out.contains(secret), "{text} -> {out}");
+        assert!(!Redacted::archive(&text).contains(secret), "{text}");
+    }
+}
+
+#[test]
+fn the_precise_surface_keeps_vault_values_and_the_engineers_rules_and_drops_entropy_guesses() {
+    let mut rules = builtin_rules();
+    rules.push(rule(
+        "ticket",
+        Match::Pattern("ACME-SECRET-[0-9]+".into()),
+        Action::Mask,
+    ));
+    rules.push(rule(
+        "guess",
+        Match::Entropy {
+            threshold: 3.0,
+            min_len: 16,
+            globs: vec![],
+        },
+        Action::Mask,
+    ));
+    let values = [(
+        "acme".to_owned(),
+        Zeroizing::new("hunter2-acme-fake".to_owned()),
+    )];
+    let rules = Rules::compile(&rules, &values).unwrap();
+    let text = format!("tx {TX} with hunter2-acme-fake and ACME-SECRET-42");
+    let out = rules.mask(&text, Surface::Precise);
+    assert_eq!(
+        out.as_str(),
+        format!("tx {TX} with {} and {}", "*".repeat(32), "*".repeat(16))
+    );
+    assert!(!rules.mask(&text, Surface::Archive).contains(TX));
+}
+
+#[test]
+fn a_catalogue_entry_is_precise_only_when_its_secret_has_a_shape_of_its_own() {
+    let family = gitleaks::Catalogue::get();
+    for (id, anchored) in [
+        ("gitleaks:github-pat", true),
+        ("gitleaks:stripe-access-token", true),
+        ("gitleaks:mailgun-private-api-token", true),
+        ("gitleaks:new-relic-user-api-key", true),
+        ("gitleaks:generic-api-key", false),
+        ("gitleaks:heroku-api-key", false),
+        ("gitleaks:discord-api-token", false),
+        ("gitleaks:hashicorp-tf-password", false),
+        ("gitleaks:lob-api-key", false),
+    ] {
+        assert_eq!(family.anchored(id), Some(anchored), "{id}");
+    }
+}
+
+#[test]
+fn a_hex_key_in_an_api_key_header_is_masked_on_both_surfaces() {
+    let key = "0123456789abcdef0123456789abcdef01234567";
+    for text in [
+        format!("curl -H 'X-Api-Key: {key}' https://example.test"),
+        format!("X-Api-Key: {key}"),
+        format!("api_key = {key}"),
+    ] {
+        assert!(!Redacted::precise(&text).contains(key), "{text}");
+        assert!(!Redacted::archive(&text).contains(key), "{text}");
+    }
+}

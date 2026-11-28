@@ -10,14 +10,14 @@ use crate::widgets::menu::Key;
 const RECENT: usize = 100;
 
 #[derive(Clone, Debug)]
-pub struct Ranked {
+pub(crate) struct Ranked {
     pub generation: u64,
     pub files: Arc<Vec<PathBuf>>,
     pub order: Arc<Vec<u32>>,
 }
 
 #[derive(Debug, Default)]
-pub struct Finder {
+pub(crate) struct Finder {
     pub query: String,
     seq: u64,
     pub ranked: Option<Ranked>,
@@ -26,18 +26,18 @@ pub struct Finder {
 }
 
 impl Finder {
-    pub fn path(&self, ix: usize) -> Option<&PathBuf> {
+    pub(crate) fn path(&self, ix: usize) -> Option<&PathBuf> {
         let r = self.ranked.as_ref()?;
         r.files.get(usize::try_from(*r.order.get(ix)?).ok()?)
     }
 
-    pub fn rows(&self) -> usize {
+    pub(crate) fn rows(&self) -> usize {
         self.ranked.as_ref().map_or(0, |r| r.order.len())
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct RankJob {
+pub(crate) struct RankJob {
     pub seq: u64,
     pub generation: u64,
     pub query: String,
@@ -46,7 +46,7 @@ pub struct RankJob {
 }
 
 #[derive(Clone, Debug)]
-pub enum FinderMsg {
+pub(crate) enum FinderMsg {
     Open,
     Close,
     Query(String),
@@ -67,7 +67,7 @@ pub enum FinderMsg {
     Lost,
 }
 
-pub fn rank(query: &str, files: &[PathBuf], recent: &[String]) -> Vec<u32> {
+pub(crate) fn rank(query: &str, files: &[PathBuf], recent: &[String]) -> Vec<u32> {
     let id = |ix: usize| u32::try_from(ix).unwrap_or(u32::MAX);
     if !query.chars().all(char::is_whitespace) {
         return fuzzy_rank(query, files)
@@ -89,7 +89,7 @@ pub fn rank(query: &str, files: &[PathBuf], recent: &[String]) -> Vec<u32> {
     order
 }
 
-pub fn match_positions(query: &str, path: &str) -> Vec<usize> {
+pub(crate) fn match_positions(query: &str, path: &str) -> Vec<usize> {
     let q: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).collect();
     let p: Vec<char> = path.chars().collect();
     let same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
@@ -124,7 +124,7 @@ pub fn match_positions(query: &str, path: &str) -> Vec<usize> {
 }
 
 impl RepoModel {
-    pub fn finder(&self) -> Option<&Finder> {
+    pub(crate) fn finder(&self) -> Option<&Finder> {
         self.finder.as_ref()
     }
 

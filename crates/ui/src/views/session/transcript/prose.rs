@@ -4,11 +4,11 @@ use crate::views::repo::chrome::width_in;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fit {
-    pub(crate) cell: f32,
-    pub(crate) small: f32,
-    pub(crate) chip: f32,
-    pub(crate) ui: f32,
-    pub(crate) mono: f32,
+    cell: f32,
+    small: f32,
+    chip: f32,
+    ui: f32,
+    mono: f32,
 }
 
 impl Fit {
@@ -22,7 +22,7 @@ impl Fit {
         }
     }
 
-    pub(crate) fn seg(&self, s: &Seg, text: &str) -> f32 {
+    fn seg(&self, s: &Seg, text: &str) -> f32 {
         if s.code || s.pill.is_some() {
             return width_in(text, self.mono - WORK_SHRINK, theme::mono_font()) + 2.0 * self.chip;
         }
@@ -45,7 +45,7 @@ impl Fit {
         width_in(text, self.ui, font)
     }
 
-    pub(crate) fn width(&self, segs: &[Seg], chars: &[(char, usize)]) -> f32 {
+    fn width(&self, segs: &[Seg], chars: &[(char, usize)]) -> f32 {
         let mut total = 0.0;
         let mut at = 0;
         while at < chars.len() {
@@ -62,7 +62,7 @@ impl Fit {
     }
 
     #[allow(clippy::cast_precision_loss, reason = "a row's few columns")]
-    pub(crate) fn px(&self, cols: usize) -> f32 {
+    pub(super) fn px(&self, cols: usize) -> f32 {
         cols as f32 * self.cell
     }
 
@@ -71,7 +71,7 @@ impl Fit {
         clippy::cast_sign_loss,
         reason = "floored and clamped at zero"
     )]
-    pub(crate) fn small_cols(&self, cols: usize) -> usize {
+    pub(super) fn small_cols(&self, cols: usize) -> usize {
         (self.px(cols) / self.small.max(1.0)).floor().max(0.0) as usize
     }
 
@@ -80,7 +80,7 @@ impl Fit {
         clippy::cast_sign_loss,
         reason = "rounded up and clamped at zero"
     )]
-    pub(crate) fn cols(&self, px: f32) -> usize {
+    pub(super) fn cols(&self, px: f32) -> usize {
         (px / self.cell.max(1.0)).ceil().max(0.0) as usize
     }
 }
@@ -100,7 +100,7 @@ pub(crate) fn prose(row: &Row) -> bool {
     matches!(row, Row::Md { code: false, segs, .. } if !segs.iter().any(|s| s.mono))
 }
 
-pub(crate) fn cut(fit: &Fit, segs: &[Seg], chars: &[(char, usize)], room: f32) -> usize {
+pub(super) fn cut(fit: &Fit, segs: &[Seg], chars: &[(char, usize)], room: f32) -> usize {
     if fit.width(segs, chars) <= room {
         return chars.len();
     }

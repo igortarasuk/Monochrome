@@ -410,7 +410,7 @@ pub(super) async fn report_append(
             repo.id,
             Some(sc.session),
             "report",
-            &Redacted::new(&text),
+            &Redacted::archive(&text),
             at,
         )?;
         Ok(json!({"id": id, "project": repo.id}))

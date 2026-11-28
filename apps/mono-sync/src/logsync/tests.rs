@@ -169,7 +169,7 @@ fn session_with_log(a: &Dev) -> String {
             parent: None,
             kind,
             at: OffsetDateTime::now_utc(),
-            body: Redacted::new(line),
+            body: Redacted::archive(line),
             request_id: None,
         };
         events::append(c, &e).unwrap();
@@ -439,7 +439,7 @@ fn run_here(d: &Dev, session: &str, home: &Path) {
             parent: None,
             kind: "system/init".into(),
             at: OffsetDateTime::now_utc(),
-            body: Redacted::new(&init),
+            body: Redacted::archive(&init),
             request_id: None,
         },
     )

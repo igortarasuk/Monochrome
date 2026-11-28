@@ -3036,17 +3036,17 @@ mod forge {
         load(&mut app, 1, std::slice::from_ref(&project));
         assert!(!app.refresher.running());
         assert_eq!(queries(&rx), 0);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         assert!(app.refresher.running());
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "started once");
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(queries(&rx), 0, "unchanged: not restarted");
         let old = app.refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(1800));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
         rx.recv_timeout(WAIT).unwrap();
@@ -3063,10 +3063,10 @@ mod forge {
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0);
         let old = app.refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(0));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
         assert!(!app.refresher.running() && crate::refresher::ended(&rt, old));
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         let running = app.refresher.watch().unwrap();
         rx.recv_timeout(WAIT).unwrap();
@@ -3105,7 +3105,7 @@ mod forge {
         let (db, project) = registered(dir.path());
         let (mut app, rx) = boot_on(&rt, &db);
         load(&mut app, 1, std::slice::from_ref(&project));
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         rx.recv_timeout(WAIT).unwrap();
         let old = app.refresher.watch().unwrap();
@@ -3116,13 +3116,53 @@ mod forge {
             .unwrap();
         let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
         settle(&mut app, task);
-        assert_eq!(app.refresh_secs, Some(1800));
+        assert_eq!(app.refresh.as_ref().map(|p| p.secs), Some(1800));
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "restarted once");
         let (mut no_db, _rt) = super::app();
         let task = no_db.update(Message::Settings(views::settings::Msg::RefreshChanged));
         assert!(crate::testing::drain(task).is_empty());
+    }
+
+    #[test]
+    fn changing_the_git_binary_restarts_the_refreshers_and_an_unchanged_one_does_not() {
+        use mono_core::settings::{Scope, Settings};
+        use mono_git::settings::GitSettings;
+        let rt = multi();
+        let dir = tempfile::tempdir().unwrap();
+        let (db, project) = registered(dir.path());
+        let (mut app, rx) = boot_on(&rt, &db);
+        load(&mut app, 1, std::slice::from_ref(&project));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::default()));
+        settle(&mut app, task);
+        rx.recv_timeout(WAIT).unwrap();
+        let old = app.refresher.watch().unwrap();
+        let old_ci = app.pipeline_refresher.watch().unwrap();
+        let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
+        settle(&mut app, task);
+        assert_eq!(queries(&rx), 0, "the same binary: not restarted");
+        let settings = Settings::open_at(&db).unwrap();
+        let mut git = GitSettings::load(&settings, &Scope::Global).unwrap();
+        let binary = crate::testing::isolated_git(dir.path()).binary;
+        git.binary = binary.display().to_string();
+        git.save(&settings, &Scope::Global).unwrap();
+        let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
+        settle(&mut app, task);
+        assert_eq!(
+            app.refresh.as_ref().map(|p| p.git.as_str()),
+            Some(git.binary.as_str())
+        );
+        assert!(
+            crate::refresher::ended(&rt, old),
+            "the merge request one stopped"
+        );
+        assert!(
+            crate::refresher::ended(&rt, old_ci),
+            "the pipeline one stopped"
+        );
+        rx.recv_timeout(WAIT).unwrap();
+        assert!(app.refresher.running() && app.pipeline_refresher.running());
     }
 
     #[test]
@@ -3137,7 +3177,7 @@ mod forge {
             meta: RepoMeta::default(),
         };
         let (mut app, rx) = boot_on(&rt, &db);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 1, &[project.clone(), other]);
         rx.recv_timeout(WAIT).unwrap();
@@ -3176,18 +3216,18 @@ mod forge {
             meta: RepoMeta::default(),
         };
         load(&mut app, 1, &[project]);
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         assert!(!app.refresher.running(), "a directory is not a database");
         assert!(!app.pipeline_refresher.running());
-        let again = app.update(Message::RefreshSecs(60));
+        let again = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         assert_eq!(again.units(), 2, "both starts are tried again");
     }
 
     #[test]
     fn no_database_no_refresher() {
         let (mut app, _rt) = super::app();
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         assert!(!app.refresher.running());
         assert!(!app.pipeline_refresher.running());
@@ -3219,17 +3259,17 @@ mod forge {
         load(&mut app, 1, std::slice::from_ref(&project));
         assert!(!app.pipeline_refresher.running(), "the period is unread");
         assert_eq!(ci_queries(&counts), 0);
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         assert!(app.pipeline_refresher.running());
         counts.ci.recv_timeout(WAIT).unwrap();
         assert_eq!(ci_queries(&counts), 0, "started once");
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(ci_queries(&counts), 0, "unchanged: not restarted");
         let old = app.pipeline_refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(1800));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(
             crate::refresher::ended(&rt, old),
@@ -3247,10 +3287,10 @@ mod forge {
         assert!(crate::refresher::ended(&rt, old), "a new set restarts it");
         counts.ci.recv_timeout(WAIT).unwrap();
         let old = app.pipeline_refresher.watch().unwrap();
-        let task = app.update(Message::RefreshSecs(0));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
         assert!(!app.pipeline_refresher.running() && crate::refresher::ended(&rt, old));
-        let task = app.update(Message::RefreshSecs(60));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
         let running = app.pipeline_refresher.watch().unwrap();
         let _ = crate::testing::drain(app.update(Message::CloseRequested));
@@ -3460,7 +3500,7 @@ mod forge {
         let _ = app.update(Message::Rail(projects::Msg::Open(id)));
         on_main(&mut app, id);
         let events = Box::pin(pipeline_events(&PipelineWatch(app.pipeline_cache.clone())));
-        let task = app.update(Message::RefreshSecs(3600));
+        let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         let next = |stream: &mut std::pin::Pin<Box<dyn Stream<Item = Message> + Send>>| {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -3533,7 +3573,10 @@ fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
     let none = crate::testing::drain(refresh_period(&pool, db.clone()));
     assert!(matches!(
         none[..],
-        [Message::RefreshSecs(refresher::DEFAULT_SECS)]
+        [Message::RefreshPeriod(refresher::Period {
+            secs: refresher::DEFAULT_SECS,
+            ..
+        })]
     ));
     let typed = mono_core::settings::Settings::open_at(&db).unwrap();
     let fifteen = Setting::ForgeRefreshSecs.parse("15").unwrap();
@@ -3541,7 +3584,13 @@ fn the_refresh_period_is_read_off_the_ui_thread_at_boot() {
         .write(&Scope::Global, Setting::ForgeRefreshSecs, &fifteen)
         .unwrap();
     let got = crate::testing::drain(refresh_period(&pool, db));
-    assert!(matches!(got[..], [Message::RefreshSecs(15)]), "{got:?}");
+    assert!(
+        matches!(
+            got[..],
+            [Message::RefreshPeriod(refresher::Period { secs: 15, .. })]
+        ),
+        "{got:?}"
+    );
 }
 
 #[test]
@@ -5096,7 +5145,7 @@ fn booting_over_a_database_reads_the_saved_layout_off_the_ui_thread() {
         "RailWidthLoaded",
         "WidthLoaded",
         "IgnoredLoaded",
-        "RefreshSecs",
+        "RefreshPeriod",
     ];
     let mut said = String::new();
     let mut stream = Box::pin(task::into_stream(boot).unwrap());

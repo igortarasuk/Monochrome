@@ -14,7 +14,7 @@ fn new(session: SessionId, kind: &str, at: OffsetDateTime) -> NewEvent {
         parent: None,
         kind: kind.into(),
         at,
-        body: Redacted::new(&format!("{{\"type\":\"{kind}\"}}")),
+        body: Redacted::archive(&format!("{{\"type\":\"{kind}\"}}")),
         request_id: None,
     }
 }

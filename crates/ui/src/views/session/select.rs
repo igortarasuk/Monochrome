@@ -22,7 +22,7 @@ struct State {
     all: u64,
 }
 
-pub(crate) struct Select<'a> {
+struct Select<'a> {
     id: TabId,
     laid: &'a Laid,
     offset: f32,
@@ -33,7 +33,7 @@ pub(crate) struct Select<'a> {
 }
 
 #[cfg(test)]
-pub(crate) fn select<'a>(
+fn select<'a>(
     id: TabId,
     laid: &'a Laid,
     at: (f32, f32),
@@ -43,7 +43,7 @@ pub(crate) fn select<'a>(
     select_all(id, laid, at, (look, 0), content)
 }
 
-pub(crate) fn select_all<'a>(
+pub(super) fn select_all<'a>(
     id: TabId,
     laid: &'a Laid,
     at: (f32, f32),
@@ -68,12 +68,12 @@ fn picked(laid: &Laid, a: Option<Caret>, b: Option<Caret>) -> Option<String> {
     }
 }
 
-pub(crate) fn whole(laid: &Laid) -> Option<(Caret, Caret)> {
+fn whole(laid: &Laid) -> Option<(Caret, Caret)> {
     let last = laid.rows.len().checked_sub(1)?;
     Some(((0, 0), (last, row_text(laid, last).chars().count())))
 }
 
-pub(crate) fn origin(l: Look, laid: &Laid, ix: usize) -> f32 {
+fn origin(l: Look, laid: &Laid, ix: usize) -> f32 {
     let threads = span(l, laid.depth_of(ix) * transcript::NEST_COLS);
     let bubble = laid
         .bubble_of(ix)
@@ -86,7 +86,7 @@ pub(crate) fn origin(l: Look, laid: &Laid, ix: usize) -> f32 {
         }
 }
 
-pub(crate) fn lead(l: Look, laid: &Laid, ix: usize) -> f32 {
+pub(super) fn lead(l: Look, laid: &Laid, ix: usize) -> f32 {
     let work = if laid.depth_of(ix) == 0 {
         span(l, transcript::BUBBLE_PAD)
     } else {
@@ -107,7 +107,7 @@ pub(crate) fn lead(l: Look, laid: &Laid, ix: usize) -> f32 {
     }
 }
 
-pub(crate) fn body_inset(l: Look) -> f32 {
+pub(super) fn body_inset(l: Look) -> f32 {
     transcript::draw::RIM + f32::from(transcript::BODY_PAD_PX) * transcript::scale(l)
 }
 
@@ -130,7 +130,7 @@ fn sparse_row(l: Look, laid: &Laid, y: f32, pitch: f32) -> usize {
 }
 
 #[allow(clippy::cast_precision_loss, reason = "a row's few columns")]
-pub(crate) fn span(l: Look, cols: usize) -> f32 {
+pub(super) fn span(l: Look, cols: usize) -> f32 {
     cols as f32 * cell(l).0
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn span(l: Look, cols: usize) -> f32 {
     clippy::cast_sign_loss,
     reason = "floored or rounded and clamped at zero"
 )]
-pub(crate) fn caret_at(l: Look, laid: &Laid, p: Point, offset: f32, row_h: f32) -> Caret {
+pub(super) fn caret_at(l: Look, laid: &Laid, p: Point, offset: f32, row_h: f32) -> Caret {
     let last = laid.rows.len().saturating_sub(1);
     let row = sparse_row(l, laid, p.y + offset, row_h).min(last);
     let x = p.x - origin(l, laid, row);
@@ -409,17 +409,11 @@ impl Widget<Msg, iced::Theme, Renderer> for Select<'_> {
 }
 
 #[cfg(test)]
-pub(crate) fn spans(
-    l: Look,
-    laid: &Laid,
-    a: Caret,
-    b: Caret,
-    width: f32,
-) -> Vec<(usize, f32, f32)> {
+fn spans(l: Look, laid: &Laid, a: Caret, b: Caret, width: f32) -> Vec<(usize, f32, f32)> {
     spans_in(l, laid, a, b, width, 0..laid.rows.len())
 }
 
-pub(crate) fn spans_in(
+fn spans_in(
     l: Look,
     laid: &Laid,
     a: Caret,

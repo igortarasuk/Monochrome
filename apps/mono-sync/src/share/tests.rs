@@ -277,11 +277,15 @@ async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_co
     assert!(!m.rule.is_empty());
     assert_eq!(
         (p.preselected, p.reason.as_str(), p.team_allowed),
-        (Choice::MyDevices, NO_TEAM, false)
+        (
+            Choice::MyDevices,
+            TeamDenied::NoTeam.to_string().as_str(),
+            false
+        )
     );
     assert_eq!(
-        (p.team.as_deref(), p.team_denied.as_deref()),
-        (None, Some(NO_TEAM))
+        (p.team.as_deref(), p.team_denied),
+        (None, Some(TeamDenied::NoTeam))
     );
     let no = share(
         &a.scope(&rules, &g),
@@ -294,7 +298,7 @@ async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_co
         None,
         OffsetDateTime::now_utc(),
     );
-    assert!(matches!(no, Err(ShareError::Refused(w)) if w == NO_TEAM));
+    assert!(matches!(no, Err(ShareError::Refused(w)) if w == TeamDenied::NoTeam.to_string()));
     bind(&a, Some("team:acme"));
     let p = preview(&a.scope(&rules, &g), &Item::Record(id.clone())).unwrap();
     assert_eq!(p.team.as_deref(), Some("team:acme"));
@@ -331,9 +335,9 @@ async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_co
         a.repo.id,
         OffsetDateTime::now_utc(),
         &notes::NewNote {
-            title: Redacted::new("t"),
-            body: Redacted::new("b"),
-            kind: Redacted::new("note"),
+            title: Redacted::archive("t"),
+            body: Redacted::archive("b"),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,
@@ -342,6 +346,8 @@ async fn the_preview_is_the_exact_bytes_with_each_mask_and_team_is_picked_for_co
     .unwrap();
     let p = preview(&a.scope(&rules, &g), &Item::Note(n)).unwrap();
     assert!(!p.team_allowed);
+    assert_eq!(p.team_denied, Some(TeamDenied::NoteMine));
+    assert_eq!(p.reason, TeamDenied::NoteMine.to_string());
     r.stop().await;
 }
 
@@ -473,9 +479,9 @@ async fn team_gets_global_memory_only_and_never_a_note() {
         a.repo.id,
         now,
         &notes::NewNote {
-            title: Redacted::new("t"),
-            body: Redacted::new("b"),
-            kind: Redacted::new("note"),
+            title: Redacted::archive("t"),
+            body: Redacted::archive("b"),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,
@@ -613,7 +619,7 @@ async fn a_skills_shared_switch_shares_it_to_the_team_reshares_an_edit_and_retra
     let p = preview(&s, &Item::Skill(k.id)).unwrap();
     let on = Some(p.bytes.as_str());
     let unbound = set_skill_shared(&s, &a.sync, (k.id, on), None, now);
-    assert!(matches!(unbound, Err(ShareError::Refused(w)) if w == NO_TEAM));
+    assert!(matches!(unbound, Err(ShareError::Refused(w)) if w == TeamDenied::NoTeam.to_string()));
     bind(&a, Some("team:acme"));
     let first = set_skill_shared(&s, &a.sync, (k.id, on), None, now)
         .unwrap()

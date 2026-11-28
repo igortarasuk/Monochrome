@@ -259,7 +259,7 @@ fn remask_also_rewrites_notes_inbox_and_memory_with_vault_values() {
         repo.id,
         None,
         "data",
-        &mono_core::redact::Redacted::new("pass hunter2-fake-2026"),
+        &mono_core::redact::Redacted::archive("pass hunter2-fake-2026"),
         at,
     )
     .unwrap();

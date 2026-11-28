@@ -11,7 +11,7 @@ use iced::{Element, Event, Length, Rectangle, Size, Task, Vector};
     clippy::cast_precision_loss,
     reason = "row and lane counts stay below 2^24"
 )]
-pub fn px(n: usize, each: f32) -> f32 {
+pub(crate) fn px(n: usize, each: f32) -> f32 {
     n as f32 * each
 }
 
@@ -20,13 +20,13 @@ pub fn px(n: usize, each: f32) -> f32 {
     clippy::cast_sign_loss,
     reason = "the value is clamped to >= 0 and rounded before the cast; `as` saturates"
 )]
-pub fn rows_in(pixels: f32, row_h: f32, round: fn(f32) -> f32) -> usize {
+pub(crate) fn rows_in(pixels: f32, row_h: f32, round: fn(f32) -> f32) -> usize {
     round(pixels / row_h).max(0.0) as usize
 }
 
 const BOOT_ROWS: usize = 48;
 
-pub fn visible_range(offset: f32, height: f32, n: usize, row_h: f32) -> Range<usize> {
+pub(crate) fn visible_range(offset: f32, height: f32, n: usize, row_h: f32) -> Range<usize> {
     if n == 0 || row_h <= 0.0 {
         return 0..0;
     }
@@ -36,7 +36,7 @@ pub fn visible_range(offset: f32, height: f32, n: usize, row_h: f32) -> Range<us
     first..end.max(first)
 }
 
-pub fn sized_range(offset: f32, height: f32, heights: &[f32]) -> Range<usize> {
+pub(crate) fn sized_range(offset: f32, height: f32, heights: &[f32]) -> Range<usize> {
     let offset = offset.max(0.0);
     let bottom = offset + height.max(0.0);
     let mut top = 0.0;
@@ -56,14 +56,14 @@ pub fn sized_range(offset: f32, height: f32, heights: &[f32]) -> Range<usize> {
 }
 
 #[derive(Clone, Debug)]
-pub struct Sparse<'e> {
+pub(crate) struct Sparse<'e> {
     pitch: f32,
     extra: &'e [(usize, f32)],
     prefix: Vec<f32>,
 }
 
 impl<'e> Sparse<'e> {
-    pub fn new(pitch: f32, extra: &'e [(usize, f32)]) -> Self {
+    pub(crate) fn new(pitch: f32, extra: &'e [(usize, f32)]) -> Self {
         debug_assert!(extra.windows(2).all(|w| w[0].0 < w[1].0), "sorted");
         let mut prefix = Vec::with_capacity(extra.len() + 1);
         let mut sum = 0.0;
@@ -79,19 +79,19 @@ impl<'e> Sparse<'e> {
         }
     }
 
-    pub fn top(&self, ix: usize) -> f32 {
+    pub(crate) fn top(&self, ix: usize) -> f32 {
         let k = self.extra.partition_point(|(i, _)| *i < ix);
         px(ix, self.pitch) + self.prefix[k]
     }
 
-    pub fn height(&self, ix: usize) -> f32 {
+    pub(crate) fn height(&self, ix: usize) -> f32 {
         match self.extra.binary_search_by_key(&ix, |(i, _)| *i) {
             Ok(k) => self.extra[k].1,
             Err(_) => self.pitch,
         }
     }
 
-    pub fn range(&self, offset: f32, height: f32, n: usize) -> Range<usize> {
+    pub(crate) fn range(&self, offset: f32, height: f32, n: usize) -> Range<usize> {
         let offset = offset.max(0.0);
         let bottom = offset + height.max(0.0);
         let first = first_where(n, |ix| self.top(ix + 1) > offset);
@@ -113,13 +113,13 @@ fn first_where(n: usize, hit: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
-pub fn offset_for_row(ix: usize, height: f32, n: usize, row_h: f32) -> f32 {
+pub(crate) fn offset_for_row(ix: usize, height: f32, n: usize, row_h: f32) -> f32 {
     let max = (px(n, row_h) - height).max(0.0);
     px(ix, row_h).clamp(0.0, max)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Port {
+pub(crate) struct Port {
     pub offset: f32,
     pub height: f32,
     pub width: f32,
@@ -144,7 +144,7 @@ enum Follow {
 }
 
 #[derive(Debug, Clone)]
-pub struct VirtualList {
+pub(crate) struct VirtualList {
     id: &'static str,
     row_h: f32,
     scale: Option<Follow>,
@@ -157,21 +157,22 @@ pub struct VirtualList {
 }
 
 impl VirtualList {
-    pub fn new(id: &'static str, row_h: f32) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(id: &'static str, row_h: f32) -> Self {
         Self::with(id, row_h, None)
     }
 
-    pub fn rows(id: &'static str) -> Self {
+    pub(crate) fn rows(id: &'static str) -> Self {
         Self::scaled(id, 1.0)
     }
 
-    pub fn scaled(id: &'static str, n: f32) -> Self {
+    pub(crate) fn scaled(id: &'static str, n: f32) -> Self {
         let mut list = Self::with(id, 0.0, Some(Follow::Rows(n)));
         list.follow(crate::theme::Look::default());
         list
     }
 
-    pub fn token(id: &'static str, token: fn(crate::theme::Look) -> f32) -> Self {
+    pub(crate) fn token(id: &'static str, token: fn(crate::theme::Look) -> f32) -> Self {
         let mut list = Self::with(id, 0.0, Some(Follow::Token(token)));
         list.follow(crate::theme::Look::default());
         list
@@ -192,16 +193,16 @@ impl VirtualList {
     }
 
     #[must_use]
-    pub fn tracking_width(mut self) -> Self {
+    pub(crate) fn tracking_width(mut self) -> Self {
         self.track_width = true;
         self
     }
 
-    pub fn width(&self) -> Option<f32> {
+    pub(crate) fn width(&self) -> Option<f32> {
         self.width
     }
 
-    pub fn set_source<M: Send + 'static>(&mut self, key: u64) -> Task<M> {
+    pub(crate) fn set_source<M: Send + 'static>(&mut self, key: u64) -> Task<M> {
         if key == self.source {
             return Task::none();
         }
@@ -217,7 +218,7 @@ impl VirtualList {
         )
     }
 
-    pub fn show_source_sparse<M: Send + 'static>(
+    pub(crate) fn show_source_sparse<M: Send + 'static>(
         &mut self,
         key: u64,
         at: Option<f32>,
@@ -237,23 +238,24 @@ impl VirtualList {
         self.set_offset(offset)
     }
 
-    pub fn reset_height(&mut self) {
+    pub(crate) fn reset_height(&mut self) {
         self.measured = false;
     }
 
-    pub fn forget_width(&mut self) {
+    pub(crate) fn forget_width(&mut self) {
         self.width = None;
     }
 
-    pub fn measured(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn measured(&self) -> bool {
         self.measured
     }
 
-    pub fn row_height(&self) -> f32 {
+    pub(crate) fn row_height(&self) -> f32 {
         self.row_h
     }
 
-    pub fn follow(&mut self, look: crate::theme::Look) {
+    pub(crate) fn follow(&mut self, look: crate::theme::Look) {
         if let Some(follow) = self.scale {
             let h = match follow {
                 Follow::Rows(n) => (look.row_h() * n).round(),
@@ -266,11 +268,11 @@ impl VirtualList {
         }
     }
 
-    pub fn offset(&self) -> f32 {
+    pub(crate) fn offset(&self) -> f32 {
         self.offset
     }
 
-    pub fn height(&self) -> f32 {
+    pub(crate) fn height(&self) -> f32 {
         if self.measured {
             self.height
         } else {
@@ -283,18 +285,18 @@ impl VirtualList {
         self.offset.clamp(0.0, max)
     }
 
-    pub fn visible(&self, n: usize) -> Range<usize> {
+    pub(crate) fn visible(&self, n: usize) -> Range<usize> {
         visible_range(self.offset_in(n), self.height(), n, self.row_height())
     }
 
-    pub fn scrolled(&mut self, port: Port) {
+    pub(crate) fn scrolled(&mut self, port: Port) {
         self.offset = port.offset.max(0.0);
         self.height = port.height;
         self.width = Some(port.width);
         self.measured = true;
     }
 
-    pub fn restore<M: Send + 'static>(&self) -> Task<M> {
+    pub(crate) fn restore<M: Send + 'static>(&self) -> Task<M> {
         iced::widget::operation::scroll_to(
             self.id,
             AbsoluteOffset {
@@ -304,7 +306,7 @@ impl VirtualList {
         )
     }
 
-    pub fn scroll_to_row<M: Send + 'static>(&mut self, ix: usize, n: usize) -> Task<M> {
+    pub(crate) fn scroll_to_row<M: Send + 'static>(&mut self, ix: usize, n: usize) -> Task<M> {
         self.offset = offset_for_row(ix, self.height(), n, self.row_height());
         iced::widget::operation::scroll_to(
             self.id,
@@ -315,7 +317,7 @@ impl VirtualList {
         )
     }
 
-    pub fn reveal<M: Send + 'static>(&mut self, ix: usize, n: usize) -> Task<M> {
+    pub(crate) fn reveal<M: Send + 'static>(&mut self, ix: usize, n: usize) -> Task<M> {
         let top = px(ix, self.row_height());
         if top < self.offset {
             self.scroll_to_row(ix, n)
@@ -327,7 +329,11 @@ impl VirtualList {
         }
     }
 
-    pub fn reveal_sized<M: Send + 'static>(&mut self, ix: usize, heights: &[f32]) -> Task<M> {
+    pub(crate) fn reveal_sized<M: Send + 'static>(
+        &mut self,
+        ix: usize,
+        heights: &[f32],
+    ) -> Task<M> {
         let Some(h) = heights.get(ix) else {
             return Task::none();
         };
@@ -351,7 +357,7 @@ impl VirtualList {
         )
     }
 
-    pub fn reveal_sparse<M: Send + 'static>(
+    pub(crate) fn reveal_sparse<M: Send + 'static>(
         &mut self,
         ix: usize,
         n: usize,
@@ -373,7 +379,7 @@ impl VirtualList {
         self.set_offset(want.clamp(0.0, (total - view).max(0.0)))
     }
 
-    pub fn scroll_to_sparse<M: Send + 'static>(
+    pub(crate) fn scroll_to_sparse<M: Send + 'static>(
         &mut self,
         ix: usize,
         n: usize,
@@ -384,7 +390,7 @@ impl VirtualList {
         self.set_offset(s.top(ix.min(n)).clamp(0.0, max))
     }
 
-    pub fn visible_sparse(&self, n: usize, extra: &[(usize, f32)]) -> Range<usize> {
+    pub(crate) fn visible_sparse(&self, n: usize, extra: &[(usize, f32)]) -> Range<usize> {
         let s = Sparse::new(self.row_height(), extra);
         let offset = self.offset.clamp(0.0, (s.top(n) - self.height()).max(0.0));
         s.range(offset, self.height(), n)
@@ -401,7 +407,7 @@ impl VirtualList {
         )
     }
 
-    pub fn view_sparse<'a, M: 'a>(
+    pub(crate) fn view_sparse<'a, M: 'a>(
         &self,
         n: usize,
         extra: &[(usize, f32)],
@@ -427,7 +433,7 @@ impl VirtualList {
         )
     }
 
-    pub fn view<'a, M: 'a>(
+    pub(crate) fn view<'a, M: 'a>(
         &self,
         n: usize,
         row: impl Fn(usize) -> Element<'a, M>,
@@ -440,7 +446,7 @@ impl VirtualList {
         self.build(range, [above, below, px(n, row_h)], row, on_scroll)
     }
 
-    pub fn view_sized<'a, M: 'a>(
+    pub(crate) fn view_sized<'a, M: 'a>(
         &self,
         heights: &[f32],
         row: impl Fn(usize) -> Element<'a, M>,

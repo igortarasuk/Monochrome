@@ -37,8 +37,7 @@ that removes it lands.
 | Rule | Deviation | Task |
 | --- | --- | --- |
 | crate edges | `ui -> sync` | 20 |
-| errors keep their type | `ui/views/share.rs::shut_line` compares `Preview::team_denied` with `share::NOTE_MINE`; `agents/forge*` branch on git and CLI stderr (`No such remote`, `404 Not found`, `no pipeline`) | open |
-| mono-ui public surface | `pub mod repo { diff, jobs, model }` exists only for `crates/ui/tests/repo_*.rs`; the binary needs `run` and `AgentWiring` only. Closing it means moving those tests into the crate and demoting ~1100 `pub` items | 7 |
+| errors keep their type | `agents/forge*` branch on git and CLI stderr (`No such remote`, `404 Not found`, `no pipeline`) | open |
 | workspace lints apply everywhere | mono-git does not inherit them | 22 |
 
 ## UI design system

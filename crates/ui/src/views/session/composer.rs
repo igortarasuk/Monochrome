@@ -120,11 +120,11 @@ impl SessionView {
         }
     }
 
-    pub(crate) fn shots_of(&self, id: TabId) -> &[clipboard::Pasted] {
+    pub(super) fn shots_of(&self, id: TabId) -> &[clipboard::Pasted] {
         self.states.get(&id).map_or(&[], |s| s.shots.as_slice())
     }
 
-    pub(crate) fn asking_image(&self, id: TabId) -> bool {
+    pub(super) fn asking_image(&self, id: TabId) -> bool {
         self.asking == Some(id)
     }
 

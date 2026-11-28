@@ -26,7 +26,7 @@ use crate::widgets::menu;
 use crate::wiring::AgentWiring;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum Page {
+pub(crate) enum Page {
     Board,
     Infra,
     Vault,

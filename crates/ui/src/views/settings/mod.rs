@@ -31,7 +31,7 @@ use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
 use crate::wiring::AgentWiring;
 
-pub(crate) const SEARCH_ID: &str = "settings-search";
+const SEARCH_ID: &str = "settings-search";
 const REPO_LIST: &str = "settings-repos";
 const ENV_LIST: &str = "settings-env";
 const NOT_OPEN: &str = "the settings database is not open";
@@ -90,7 +90,7 @@ pub(crate) struct SettingsView {
     monos: crate::views::monos::editor::Editor,
     pub(crate) sync: sync::SyncView,
     pub(crate) embed: embed::EmbedView,
-    pub(crate) tools: tools::ToolsView,
+    tools: tools::ToolsView,
     look_asked: u64,
     look_shown: u64,
     search_path: Option<std::ffi::OsString>,

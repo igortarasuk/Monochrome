@@ -50,7 +50,7 @@ pub fn insert(conn: &Connection, s: &Secret) -> Result<()> {
             enum_text(&s.approval)?,
             ts_text(s.created_at)?,
             enum_text(&s.delivery)?,
-            Redacted::new(&s.note),
+            Redacted::precise(&s.note),
             s.allow_shell,
             s.profile
         ],
@@ -93,7 +93,7 @@ pub fn update(conn: &Connection, s: &Secret) -> Result<bool> {
             enum_text(&s.approval)?,
             ts_text(s.created_at)?,
             enum_text(&s.delivery)?,
-            Redacted::new(&s.note),
+            Redacted::precise(&s.note),
             s.allow_shell,
             s.profile
         ],
@@ -116,7 +116,7 @@ pub fn audit(conn: &Connection, a: &SecretAudit) -> Result<i64> {
             a.argv.as_deref().map(Redacted::argv),
             ts_text(a.at)?,
             a.exit_code,
-            a.reason.as_deref().map(Redacted::new)
+            a.reason.as_deref().map(Redacted::archive)
         ],
     )?;
     Ok(conn.last_insert_rowid())

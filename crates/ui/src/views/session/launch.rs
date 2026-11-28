@@ -34,16 +34,16 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
-    pub(crate) fn profile_name(&self) -> Option<&str> {
+    pub(super) fn profile_name(&self) -> Option<&str> {
         self.profile.as_ref().map(|p| p.name.as_str())
     }
 
-    pub(crate) fn profile_of(&self, name: Option<&str>) -> Option<Profile> {
+    pub(super) fn profile_of(&self, name: Option<&str>) -> Option<Profile> {
         let name = name?;
         self.profiles.iter().find(|p| p.name == name).cloned()
     }
 
-    pub(crate) fn set_profile(&mut self, name: Option<&str>) {
+    pub(super) fn set_profile(&mut self, name: Option<&str>) {
         self.profile = self.profile_of(name);
     }
 
@@ -55,7 +55,7 @@ impl Launch {
         }
     }
 
-    pub(crate) fn set(&mut self, knob: choice::Knob, value: Option<String>) {
+    pub(super) fn set(&mut self, knob: choice::Knob, value: Option<String>) {
         match knob {
             choice::Knob::Model => self.model = value,
             choice::Knob::Mode => self.mode = value,
@@ -155,7 +155,7 @@ impl SessionView {
         started
     }
 
-    pub(crate) fn start_prompted(
+    pub(super) fn start_prompted(
         &mut self,
         ctx: &Ctx<'_>,
         title: String,

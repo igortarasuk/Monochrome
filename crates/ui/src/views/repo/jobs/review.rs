@@ -24,7 +24,7 @@ use super::super::model::{
 };
 use super::{Session, long_line, refreshed_at, with_store};
 
-pub struct Watched {
+pub(crate) struct Watched {
     pub handle: Arc<RepoHandle>,
     _watcher: Option<Watcher>,
 }
@@ -35,7 +35,7 @@ impl std::fmt::Debug for Watched {
     }
 }
 
-pub fn watch(s: &Session, path: &Path) -> Result<Watched, ErrorCard> {
+pub(crate) fn watch(s: &Session, path: &Path) -> Result<Watched, ErrorCard> {
     let title = "Cannot open the session's worktree";
     let handle = RepoHandle::open(RepoId::new(), path.to_owned(), &s.git)
         .map_err(|e| ErrorCard::snapshot(title, &e))?;
@@ -61,7 +61,7 @@ fn tip_of(s: &Session, root: &Path, missing: &str) -> Result<String, ErrorCard> 
         .ok_or_else(|| plain(missing))
 }
 
-pub fn review(
+pub(crate) fn review(
     s: &Session,
     session: SessionId,
     path: &Path,
@@ -119,7 +119,6 @@ pub fn review(
         (seq, placed.into_iter().next())
     });
     Ok(ReviewDoc {
-        session,
         main_gen: main.generation,
         wt_gen: wt.generation,
         ancestor: base == head,
@@ -188,7 +187,7 @@ fn cards(
     Ok(out.collect())
 }
 
-pub fn comment(
+pub(crate) fn comment(
     s: &Session,
     session: SessionId,
     act: CommentAct,
@@ -203,7 +202,7 @@ pub fn comment(
                 review_comments::add(c, &n).map(|_| ())
             }
             CommentAct::Edit(id, body) => {
-                review_comments::edit(c, id, &Redacted::new(&body), now).map(|_| ())
+                review_comments::edit(c, id, &Redacted::precise(&body), now).map(|_| ())
             }
             CommentAct::Delete(id) => review_comments::delete(c, id).map(|_| ()),
             CommentAct::Sent(ids) => review_comments::mark_sent(c, &ids, now).map(|_| ()),
@@ -261,7 +260,7 @@ fn record(s: &Session, session: SessionId, tip: &str, head: &str) {
     }
 }
 
-pub fn hunk(
+pub(crate) fn hunk(
     s: &Session,
     w: &Watched,
     (snapshot, policy): (&Snapshot, &Policy),
@@ -300,7 +299,7 @@ fn audit(gate: Option<&Gatekeeper>, session: SessionId, step: Step) {
     }
 }
 
-pub fn refused(
+pub(crate) fn refused(
     s: &Session,
     gate: Option<&Gatekeeper>,
     session: SessionId,
@@ -360,7 +359,7 @@ fn stop_reason(stderr: &str) -> String {
     }
 }
 
-pub fn run(
+pub(crate) fn run(
     s: &Session,
     gate: Option<&Gatekeeper>,
     session: SessionId,

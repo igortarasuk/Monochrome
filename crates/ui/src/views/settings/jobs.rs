@@ -12,12 +12,12 @@ use mono_core::settings::{
 use super::SettingsRef;
 use super::model::{Facts, Masked, Planned, RepoFacts, TeamChoice, Write};
 
-pub(crate) type Scan = (
+pub(super) type Scan = (
     Vec<mono_agents::harness::scan::Checked>,
     Vec<(String, usize)>,
 );
 
-pub(crate) fn scan_profiles(
+pub(super) fn scan_profiles(
     settings: Option<&Settings>,
     path: &std::ffi::OsStr,
     home: &mono_agents::harness::profiles::Home,
@@ -39,7 +39,7 @@ pub(crate) fn scan_profiles(
     ))
 }
 
-pub(crate) fn fetch(
+pub(super) fn fetch(
     existing: Option<SettingsRef>,
     path: Option<PathBuf>,
 ) -> Result<(SettingsRef, Overview), String> {
@@ -54,14 +54,14 @@ pub(crate) fn fetch(
     Ok((settings, overview))
 }
 
-pub(crate) fn boot(path: Option<PathBuf>) -> Result<(SettingsRef, GeneralSettings), String> {
+pub(super) fn boot(path: Option<PathBuf>) -> Result<(SettingsRef, GeneralSettings), String> {
     let path = path.ok_or("no data directory: neither XDG_DATA_HOME nor HOME is set")?;
     let settings = Settings::open_at(&path).map_err(|e| format!("{e:#}"))?;
     let general = GeneralSettings::load(&settings).map_err(mono_core::err::text)?;
     Ok((SettingsRef(Arc::new(settings)), general))
 }
 
-pub(crate) fn save(settings: &Settings, writes: &[Planned]) -> Vec<Result<(), String>> {
+pub(super) fn save(settings: &Settings, writes: &[Planned]) -> Vec<Result<(), String>> {
     writes
         .iter()
         .map(|w| {
@@ -76,7 +76,7 @@ pub(crate) fn save(settings: &Settings, writes: &[Planned]) -> Vec<Result<(), St
         .collect()
 }
 
-pub(crate) fn repo_facts(
+pub(super) fn repo_facts(
     settings: Option<&Settings>,
     repos: &[(mono_core::domain::RepoId, PathBuf, bool)],
     path: &std::ffi::OsStr,
@@ -102,14 +102,14 @@ pub(crate) fn repo_facts(
     }
 }
 
-pub(crate) fn store_diff_wrap(settings: &Settings, on: bool) -> Result<(), String> {
+pub(super) fn store_diff_wrap(settings: &Settings, on: bool) -> Result<(), String> {
     let value = Setting::DiffWrap.parse(&on.to_string())?;
     settings
         .write(&Scope::Global, Setting::DiffWrap, &value)
         .map_err(mono_core::err::text)
 }
 
-pub(crate) fn set_avatar(
+pub(super) fn set_avatar(
     settings: &Settings,
     id: mono_core::domain::RepoId,
     name: Option<&str>,
@@ -118,20 +118,20 @@ pub(crate) fn set_avatar(
     RepositorySettings::set_meta(settings, id, &meta).map_err(mono_core::err::text)
 }
 
-pub(crate) fn set_token(settings: &Settings, token: &Masked) -> Result<(), String> {
+pub(super) fn set_token(settings: &Settings, token: &Masked) -> Result<(), String> {
     settings
         .set_secret(Setting::LinearToken, token.expose())
         .map_err(mono_core::err::text)
 }
 
-pub(crate) fn clear_token(settings: &Settings) -> Result<(), String> {
+pub(super) fn clear_token(settings: &Settings) -> Result<(), String> {
     settings
         .clear_secret(Setting::LinearToken)
         .map(drop)
         .map_err(mono_core::err::text)
 }
 
-pub(crate) fn teams(settings: &Settings) -> Result<Vec<TeamChoice>, String> {
+pub(super) fn teams(settings: &Settings) -> Result<Vec<TeamChoice>, String> {
     let client = client_for(settings)?;
     let teams = fetch_viewer_teams(&client).map_err(mono_core::err::text)?;
     Ok(teams
@@ -143,11 +143,11 @@ pub(crate) fn teams(settings: &Settings) -> Result<Vec<TeamChoice>, String> {
         .collect())
 }
 
-pub(crate) fn env_rows(settings: &Settings, scope: &Scope) -> Result<Vec<EnvRow>, String> {
+pub(super) fn env_rows(settings: &Settings, scope: &Scope) -> Result<Vec<EnvRow>, String> {
     EnvSettings::rows(settings, scope).map_err(mono_core::err::text)
 }
 
-pub(crate) fn env_edit(
+pub(super) fn env_edit(
     settings: &Settings,
     scope: &Scope,
     op: EnvOp,

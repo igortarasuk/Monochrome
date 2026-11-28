@@ -98,8 +98,9 @@ Checked:
   delete}` in production code outside the settings modules; rows that are not a `Setting` are
   frozen per file). A consumer takes its default from the settings definition
   (`refresher::DEFAULT_SECS` is `FORGE_REFRESH_DEFAULT`).
-- Every log line is masked: `mono_core::logging` is the one place that builds a log writer
-  (`lines`, `init_stderr`, `fatal`, `panics_to_log`), and test
+- Every log line is masked (the archive surface; the one-line error `fatal` prints for the caller
+  of a helper is masked precisely, so the ids it names survive): `mono_core::logging` is the one
+  place that builds a log writer (`lines`, `init_stderr`, `fatal`, `panics_to_log`), and test
   `log_sinks_are_built_only_where_every_line_is_masked` allows `tracing_subscriber` and
   `with_writer` only there and in `apps/monochrome/src/logfile.rs`, whose writers must take
   `lines(..)`. Test `log_calls_carry_no_field_named_like_a_secret` rejects a `tracing` call with a
@@ -138,9 +139,13 @@ Checked:
   the `Bus` and hands each view the part it uses; tests build their own with `testing::wired`.
 - Free text reaches the store only as masked text, and a text column cannot be added without
   saying so: the store binds every declared column through `mono_core::redact::Redacted`
-  (constructible only by the redaction rules), `store::remask::all` re-masks the same registry in
-  bounded batches, and test `every_text_column_is_masked_or_named_as_not_free_text` compares the
-  registry with the schema ([decisions/0009](decisions/0009-masked-text-at-the-store-boundary.md)).
+  (constructible only by the redaction rules, for a named surface: `archive` for text that is only
+  kept, `precise` for text the product executes, compares or shows as the engineer's words, which
+  masks credential formats and vault values but not the heuristics that also match hashes and
+  ids), `store::remask::all` re-masks the same registry in bounded batches with each column's own
+  surface, test `every_text_column_is_masked_or_named_as_not_free_text` compares the registry with
+  the schema, and test `every_registered_column_declares_the_surface_its_readers_need` holds the
+  precise columns to a named list ([decisions/0009](decisions/0009-masked-text-at-the-store-boundary.md)).
 - Local time has one owner: `mono_core::zone::LocalZone` answers the UTC offset per instant, is
   built once at boot, and replaces every carried `UtcOffset` and the `date` subprocess. Test
   `local_time_comes_only_from_the_zone` (no host local-offset call and no `UtcOffset` but
@@ -158,6 +163,10 @@ Checked:
   `hover_is_read_through_the_kit` and
   `controls_with_a_kit_component_are_not_rebuilt_from_raw_widgets`
   ([decisions/0010](decisions/0010-design-tokens-and-the-kit.md)).
+- `mono-ui` exports what the binary needs and nothing else: test
+  `mono_ui_exports_only_what_the_binary_needs` (the `pub` items of `crates/ui/src/lib.rs` are
+  `run` and `AgentWiring`, table `UI_EXPORTS`; every module is private, so `unreachable_pub` checks
+  each `pub` item below it). Integration tests that need the crate's insides live in the crate.
 - The declared `rust-version` is built in CI (`msrv` job, version read from `Cargo.toml`; test
   `the_msrv_job_reads_the_declared_rust_version`), and advisories are checked weekly (`advisories`
   job on a schedule).

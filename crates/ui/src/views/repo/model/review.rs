@@ -14,7 +14,7 @@ use super::{Effect, ErrorCard, RepoModel, WorkspaceTab};
 pub(crate) const MOVED: &str = "changed underneath, look again";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RangeRow {
+pub(crate) struct RangeRow {
     pub id: String,
     pub merge: bool,
     pub author: String,
@@ -25,8 +25,7 @@ pub struct RangeRow {
 }
 
 #[derive(Clone, Debug)]
-pub struct ReviewDoc {
-    pub session: SessionId,
+pub(crate) struct ReviewDoc {
     pub main_gen: u64,
     pub wt_gen: u64,
     pub wt_head: String,
@@ -41,11 +40,11 @@ pub struct ReviewDoc {
 }
 
 impl ReviewDoc {
-    pub fn pair(&self) -> (u64, u64) {
+    pub(crate) fn pair(&self) -> (u64, u64) {
         (self.main_gen, self.wt_gen)
     }
 
-    pub fn unsent(&self) -> impl Iterator<Item = &CommentCard> {
+    pub(crate) fn unsent(&self) -> impl Iterator<Item = &CommentCard> {
         let open = |c: &&CommentCard| c.comment.sent_at.is_none();
         self.comments
             .iter()
@@ -53,14 +52,14 @@ impl ReviewDoc {
             .filter(open)
     }
 
-    pub fn outdated(&self) -> usize {
+    pub(crate) fn outdated(&self) -> usize {
         let gone = |c: &&CommentCard| matches!(c.at, Place::Outdated { .. });
         self.comments.iter().filter(gone).count()
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CommentAct {
+pub(crate) enum CommentAct {
     Add(Box<New>),
     Edit(ReviewCommentId, String),
     Delete(ReviewCommentId),
@@ -68,13 +67,13 @@ pub enum CommentAct {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
+pub(crate) enum Target {
     New(Box<ReviewComment>),
     Edit(ReviewCommentId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Draft {
+pub(crate) struct Draft {
     pub seq: u64,
     pub target: Target,
     pub text: String,
@@ -82,7 +81,7 @@ pub struct Draft {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SyncPlan {
+pub(crate) enum SyncPlan {
     FastForward {
         to: String,
     },
@@ -93,20 +92,20 @@ pub enum SyncPlan {
 }
 
 impl SyncPlan {
-    pub fn request(&self) -> OpRequest {
+    pub(crate) fn request(&self) -> OpRequest {
         match self {
             SyncPlan::FastForward { to } => OpRequest::FastForward { to: to.clone() },
             SyncPlan::Pick { oids, .. } => OpRequest::CherryPick { oids: oids.clone() },
         }
     }
 
-    pub fn argv(&self) -> Vec<String> {
+    pub(crate) fn argv(&self) -> Vec<String> {
         mono_git::ops::sync_argv(&self.request()).unwrap_or_default()
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refusal {
+pub(crate) enum Refusal {
     Detached,
     Busy(&'static str),
     DefaultBranch(String),
@@ -153,7 +152,7 @@ fn busy(head: &HeadState) -> &'static str {
     }
 }
 
-pub fn plan(main: &Snapshot, policy: &Policy, doc: &ReviewDoc) -> Result<SyncPlan, Refusal> {
+pub(crate) fn plan(main: &Snapshot, policy: &Policy, doc: &ReviewDoc) -> Result<SyncPlan, Refusal> {
     if !policy.allowed(main).contains(&Op::Sync) {
         return Err(match &main.head {
             HeadState::Detached { .. } => Refusal::Detached,
@@ -186,7 +185,7 @@ pub fn plan(main: &Snapshot, policy: &Policy, doc: &ReviewDoc) -> Result<SyncPla
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SyncEnd {
+pub(crate) enum SyncEnd {
     Done,
     Stopped {
         at: String,
@@ -198,14 +197,14 @@ pub enum SyncEnd {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Stop {
+pub(crate) struct Stop {
     pub at: String,
     pub why: Option<String>,
     pub after: u64,
 }
 
 #[derive(Clone, Debug)]
-pub struct Review {
+pub(crate) struct Review {
     pub session: SessionId,
     pub path: PathBuf,
     pub worktree: Option<Arc<Snapshot>>,
@@ -240,13 +239,13 @@ impl Review {
         }
     }
 
-    pub fn wt_latest(&self) -> u64 {
+    pub(crate) fn wt_latest(&self) -> u64 {
         self.worktree.as_ref().map_or(0, |s| s.generation)
     }
 }
 
 #[derive(Clone, Debug)]
-pub enum ReviewMsg {
+pub(crate) enum ReviewMsg {
     Open {
         session: SessionId,
         path: PathBuf,
@@ -320,7 +319,7 @@ pub enum ReviewMsg {
 }
 
 #[derive(Clone, Debug)]
-pub enum ReviewFx {
+pub(crate) enum ReviewFx {
     Watch {
         session: SessionId,
         path: PathBuf,

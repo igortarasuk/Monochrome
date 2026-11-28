@@ -7,21 +7,17 @@ PROGRESS.md.
 
 | # | Task | Size | Area |
 | --- | --- | --- | --- |
-| 15 | Clean open buffers of ignored files are re-checked against disk on each snapshot | S | ui |
-| 16 | Refresher key includes the git binary | S | ui |
 | 20 | mono-sync splits into a client library and the server along the line in decision 0006. It removes no dependency from the GUI (the client needs the same TLS and PKI crates); the gain is compile time and coupling only | L | sync, ui |
-| 27 | `share::NOTE_MINE` is compared as text in `ui/views/share.rs::shut_line`: `Preview::team_denied` becomes a typed field in mono-sync. (Forge stderr matches in `agents/forge*` read external tool output and stay.) | S | sync, ui |
-| 28 | `mono_ui::repo` is public only for two integration test files (`tests/repo_jobs.rs`, `tests/repo_mr.rs`); they move into the crate and the re-export goes | M | ui |
 | 31 | Cooperative stop flag for long pool jobs (decision 0004 describes the hook) | S | ui |
-| 35 | Items left `pub(crate)` by the splits (`transcript::layout::wrap`, row constants) are narrowed | S | ui |
-| 37 | One oversized file hides the whole diff: mark only that file as too large (`FileDiff.too_large`, sizes from `cat-file --batch-check`) and show the rest | M | git, ui |
 | 39 | Four review comment columns (`hunk`, `anchor*`) are stored unmasked because they are compared with live diff text; mask both sides | M | core, ui |
 | 41 | `Git::locate` reads `PATH` below the binaries: pass `Launch` to the seven UI `git_from` callers and `PATH` in mono-sync's `Options` (three functions; ten test constructions), then `Git::locate` is test-support only and `FROZEN_ENVIRONMENT_READS` loses its first entry | M | git, ui, sync |
 | 42 | Settings rows that are not a `Setting` (`ui.*` layout, embedding host and model, two memos) get typed accessors with their own bounds and scope, so `FROZEN_SETTINGS_ROWS` empties; a test helper writes a corrupt row by `Setting::name()` | M | core, ui, agents |
 | 43 | Log lines are not filterable by session or repository: one span per session (and per repository job) instead of each call formatting its own field; the log mask also learns the engineer's rules and vault values | M | agents, ui |
 | 44 | `broker/file.rs::base`, `linear/classify.rs` and `notify/linux.rs` read `TMPDIR`/`HOME` themselves: pass the directory from the boot `Environment` | S | agents, ui |
 | 45 | The log mask uses the built-in rules only; it learns the engineer's rules and vault values (with 43) | M | core, agents |
-| 46 | `App` field count (about 50) and the per-message reconciliations in `App::update` | M | ui |
+| 46 | `App` field count (about 50) and the per-message reconciliations in `App::update`. Round 6 checked each reconciliation: all read state the views own (session tabs, rail, sync status, settings), so none can be gated by a message list; gating needs `dispatch` to return what changed, or the views to publish a revision counter | M | ui |
+| 47 | `branch_name::for_task` drops a word longer than its 60 character limit, so two tasks that differ by a 64-hex hash get the same branch name | S | core |
+| 48 | About twenty items in `views/repo` are now `#[cfg(test)]` because only tests use them (the lint fold feature, `Msg::OpenAt`, `DiffDoc.stats`): delete them with their tests, or wire the feature | S | ui |
 
 ## Needs confirmation
 

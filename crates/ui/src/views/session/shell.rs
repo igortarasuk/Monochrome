@@ -8,7 +8,7 @@ use super::term::{self, ShellSpec};
 use super::{Msg, Refused, RefusedAct, SessionView, Shared, term_view};
 use crate::pool::Pool;
 
-pub(crate) const QUEUE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const QUEUE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl SessionView {
     pub(super) fn shell_started(

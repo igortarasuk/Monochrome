@@ -12,7 +12,7 @@ use crate::widgets::virtual_list::px;
 pub(crate) const LANE_W: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChipKind {
+pub(crate) enum ChipKind {
     Branch { head: bool },
     Remote,
     Tag,
@@ -20,7 +20,7 @@ pub enum ChipKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chip {
+pub(crate) struct Chip {
     pub text: String,
     pub kind: ChipKind,
     pub default: bool,
@@ -64,7 +64,7 @@ pub(crate) fn chips(refs: &[String], default: &str, remotes: &[String]) -> Vec<C
 }
 
 #[derive(Clone, Debug)]
-pub struct LogDoc {
+pub(crate) struct LogDoc {
     pub commits: Vec<Commit>,
     pub graph: Graph,
     pub short: Vec<String>,
@@ -77,20 +77,20 @@ pub struct LogDoc {
 }
 
 impl LogDoc {
-    pub fn current_lane(&self) -> Option<usize> {
+    pub(crate) fn current_lane(&self) -> Option<usize> {
         self.graph.rows.get(self.head?).map(|r| r.lane)
     }
 
-    pub fn row_of(&self, id: &str) -> Option<usize> {
+    pub(crate) fn row_of(&self, id: &str) -> Option<usize> {
         self.commits.iter().position(|c| c.id == id)
     }
 
-    pub fn upstream_tag_of(&self, ix: usize) -> Option<&str> {
+    pub(crate) fn upstream_tag_of(&self, ix: usize) -> Option<&str> {
         let only = self.upstream_only.get(ix).copied().unwrap_or(false);
         self.upstream_tag.as_deref().filter(|_| only)
     }
 
-    pub fn mark(&mut self, upstream: Option<&str>, marked: &HashSet<String>) {
+    pub(crate) fn mark(&mut self, upstream: Option<&str>, marked: &HashSet<String>) {
         self.upstream_only = self
             .commits
             .iter()

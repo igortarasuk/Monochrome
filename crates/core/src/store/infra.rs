@@ -36,14 +36,14 @@ pub fn insert(conn: &Connection, n: &InfraNode) -> Result<()> {
             uuid_text(n.id.0),
             enum_text(&n.kind)?,
             n.name,
-            Redacted::new(&n.location),
-            Redacted::new(&n.access),
-            n.check.as_deref().map(Redacted::new),
+            Redacted::precise(&n.location),
+            Redacted::precise(&n.access),
+            n.check.as_deref().map(Redacted::precise),
             json_text(&n.links)?,
             json_text(&n.provenance)?,
             n.repo.map(|r| uuid_text(r.0)),
-            Redacted::new(&n.logs),
-            Redacted::new(&n.notes)
+            Redacted::precise(&n.logs),
+            Redacted::precise(&n.notes)
         ],
     )?;
     Ok(())
@@ -82,14 +82,14 @@ pub fn update(conn: &Connection, n: &InfraNode) -> Result<bool> {
             uuid_text(n.id.0),
             enum_text(&n.kind)?,
             n.name,
-            Redacted::new(&n.location),
-            Redacted::new(&n.access),
-            n.check.as_deref().map(Redacted::new),
+            Redacted::precise(&n.location),
+            Redacted::precise(&n.access),
+            n.check.as_deref().map(Redacted::precise),
             json_text(&n.links)?,
             json_text(&n.provenance)?,
             n.repo.map(|r| uuid_text(r.0)),
-            Redacted::new(&n.logs),
-            Redacted::new(&n.notes)
+            Redacted::precise(&n.logs),
+            Redacted::precise(&n.notes)
         ],
     )?;
     Ok(changed > 0)

@@ -30,7 +30,7 @@ pub(crate) fn page_glyph(page: Page) -> Ui {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Tab {
+pub(crate) enum Tab {
     File(String),
     Diff(DiffKey),
     Page(Page),
@@ -175,7 +175,7 @@ pub(crate) fn reveal_offset(widths: &[f32], active: usize, offset: f32, view: f3
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SplitAct {
+pub(crate) enum SplitAct {
     Split(Axis),
     SplitBefore(Axis),
     Zoom,
@@ -191,7 +191,7 @@ pub enum SplitAct {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Tabs {
+pub(crate) struct Tabs {
     splits: Splits<Tab>,
     page: Option<Tab>,
     drag: Option<(u32, Tab)>,

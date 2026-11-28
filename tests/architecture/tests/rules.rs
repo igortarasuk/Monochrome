@@ -29,6 +29,11 @@ const FROZEN_EDGES: &[(&str, &str)] = &[("mono-ui", "mono-sync")];
 
 const LINTS_MISSING: &[&str] = &[];
 
+const UI_LIB: &str = "crates/ui/src/lib.rs";
+
+/// What the binary takes from `mono-ui`: the entry point and the wiring it hands in.
+const UI_EXPORTS: &[&str] = &["run", "AgentWiring"];
+
 const GIT_HOME: &str = "crates/git/";
 
 const PROCESS_HOME: &str = "crates/core/src/process.rs";
@@ -1171,4 +1176,74 @@ fn controls_with_a_kit_component_are_not_rebuilt_from_raw_widgets() {
         let found = ui_outside(in_kit, |line| calls_widget(line, name));
         rule.ratchet(&found, frozen, true, table);
     }
+}
+
+fn exported_names(lib: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in lib.lines().filter(|l| l.starts_with("pub ")) {
+        let item = line.trim_end_matches(['{', ';']).trim();
+        if let Some(path) = item.strip_prefix("pub use ") {
+            match path.split_once('{') {
+                Some((_, list)) => names.extend(
+                    list.trim_end_matches('}')
+                        .split(',')
+                        .map(|n| n.rsplit(" as ").next().unwrap_or(n).trim().to_owned())
+                        .filter(|n| !n.is_empty()),
+                ),
+                None => names.push(
+                    path.rsplit(" as ")
+                        .next()
+                        .and_then(|n| n.rsplit("::").next())
+                        .unwrap_or(path)
+                        .to_owned(),
+                ),
+            }
+        } else if let Some(name) = item
+            .split_whitespace()
+            .skip(1)
+            .filter(|w| !matches!(*w, "async" | "unsafe" | "extern"))
+            .nth(1)
+        {
+            names.push(
+                name.split(['(', '<', ':'])
+                    .next()
+                    .unwrap_or(name)
+                    .to_owned(),
+            );
+        }
+    }
+    names
+}
+
+#[test]
+fn mono_ui_exports_only_what_the_binary_needs() {
+    let rule = Rule {
+        name: "mono-ui public surface",
+        statement: "crates/ui/src/lib.rs has `pub` items for exactly the names in UI_EXPORTS; \
+                    every module is private",
+        why: "a public module makes every `pub` item beneath it part of the crate's API, so \
+              nothing there can be narrowed or found unused; the binary needs two names and \
+              tests live inside the crate",
+    };
+    let found: BTreeSet<String> = exported_names(&read(UI_LIB)).into_iter().collect();
+    let allowed: BTreeSet<String> = UI_EXPORTS.iter().map(|n| (*n).to_owned()).collect();
+    let mut problems = Vec::new();
+    for extra in found.difference(&allowed) {
+        problems.push(format!(
+            "  {UI_LIB} exports `{extra}`, which is not in UI_EXPORTS"
+        ));
+    }
+    for missing in allowed.difference(&found) {
+        problems.push(format!(
+            "  UI_EXPORTS names `{missing}`, which {UI_LIB} does not export"
+        ));
+    }
+    rule.check(&problems);
+}
+
+#[test]
+fn the_export_check_sees_modules_items_and_lists() {
+    let lib = "mod hidden;\npub mod repo {\n    pub use x::y;\n}\npub use app::run;\n\
+               pub use a::{B, c as D};\npub(crate) mod inner;\npub fn go() {}\npub struct S;\n";
+    assert_eq!(exported_names(lib), ["repo", "run", "B", "D", "go", "S"]);
 }

@@ -1,12 +1,14 @@
 //! The one way a log line reaches a sink. Every line is masked by the built-in redaction rules
-//! before it is written, so a binary that sets up its own subscriber cannot forget to.
+//! before it is written, so a binary that sets up its own subscriber cannot forget to. Log lines
+//! are an archive and get every rule; the error a failed binary prints is read by its caller (an
+//! agent running a helper subcommand) and gets the precise rules, so the ids it names survive.
 
 use std::io::Write;
 use std::sync::Arc;
 
 use tracing_subscriber::EnvFilter;
 
-use crate::redact::redact_text;
+use crate::redact::{Redacted, redact_text};
 
 pub trait Sink: Send + Sync {
     fn put(&self, line: &[u8]);
@@ -68,10 +70,10 @@ pub fn panics_to_log() {
     }));
 }
 
-/// What a binary prints when `main` fails: the error chain, masked.
+/// What a binary prints when `main` fails: the error chain, masked where a secret is certain.
 #[must_use]
 pub fn fatal_text(error: &anyhow::Error) -> String {
-    redact_text(&format!("Error: {error:#}\n"))
+    Redacted::precise(&format!("Error: {error:#}\n")).into_string()
 }
 
 /// The end of a failed `main`: the masked error on stderr and the failure exit code. The
@@ -140,6 +142,24 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains(&secret), "{text}");
+    }
+
+    #[test]
+    fn a_fatal_error_keeps_the_ids_it_names_and_a_log_line_does_not() {
+        let id = "0b9e1c4a-7f3d-4e2b-9a61-5c8d2f7e3b10";
+        let sha = "3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39";
+        let error = anyhow::anyhow!("no such session {id} at {sha}");
+        assert_eq!(
+            fatal_text(&error),
+            format!("Error: no such session {id} at {sha}\n")
+        );
+        let keep = Arc::new(Keep(Mutex::new(Vec::new())));
+        let mut line = lines(keep.clone())();
+        line.write_all(format!("resumed at {sha}").as_bytes())
+            .unwrap();
+        drop(line);
+        let seen = String::from_utf8(keep.0.lock().unwrap().clone()).unwrap();
+        assert!(!seen.contains(sha), "a log file is an archive: {seen}");
     }
 
     #[test]

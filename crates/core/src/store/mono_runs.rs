@@ -41,7 +41,7 @@ pub fn request(conn: &Connection, r: &Run) -> Result<i64> {
             params![
                 uuid_text(r.mono.0),
                 r.repo.map(|x| uuid_text(x.0)),
-                Redacted::new(&r.prompt),
+                Redacted::precise(&r.prompt),
                 r.parent.map(|x| uuid_text(x.0)),
                 r.schedule,
                 ts_text(r.requested_at)?

@@ -10,7 +10,7 @@ use mono_core::domain::RepoId;
 use mono_core::memory::RecordId;
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, shares, tenancy};
-use mono_sync::share::{Choice, Dest, Item, Preview, Scope};
+use mono_sync::share::{Choice, Dest, Item, Preview, Scope, TeamDenied};
 
 use crate::icons::ui::{self, Ui};
 use crate::kit;
@@ -266,11 +266,9 @@ pub(crate) fn reason_line(l: &Loaded) -> String {
 }
 
 pub(crate) fn shut_line(p: &Preview) -> Option<String> {
-    let why = p.team_denied.as_deref()?;
-    Some(if why == mono_sync::share::NOTE_MINE {
-        TEAM_GLOBAL_ONLY.to_owned()
-    } else {
-        format!("Team: {why}")
+    Some(match p.team_denied? {
+        TeamDenied::NoteMine => TEAM_GLOBAL_ONLY.to_owned(),
+        why @ TeamDenied::NoTeam => format!("Team: {why}"),
     })
 }
 

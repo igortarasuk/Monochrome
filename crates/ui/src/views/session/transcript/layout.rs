@@ -16,7 +16,7 @@ use super::{compact, gate, md, note, prose};
 
 use crate::views::repo::diff;
 
-pub(crate) fn wrap(text: &str, cols: usize) -> Vec<(String, bool)> {
+pub(super) fn wrap(text: &str, cols: usize) -> Vec<(String, bool)> {
     let cols = cols.max(8);
     let mut out = Vec::new();
     for line in text.split('\n') {

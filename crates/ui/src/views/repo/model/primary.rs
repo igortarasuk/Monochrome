@@ -6,7 +6,7 @@ use super::words::head_words;
 use super::{Effect, RepoModel, WorkspaceTab};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Primary {
+pub(crate) enum Primary {
     Fetch,
     Pull,
     Push,
@@ -14,14 +14,14 @@ pub enum Primary {
 }
 
 impl Primary {
-    pub const ALL: [Primary; 4] = [
+    pub(crate) const ALL: [Primary; 4] = [
         Primary::Fetch,
         Primary::Pull,
         Primary::Push,
         Primary::CreateMr,
     ];
 
-    pub fn op(self) -> Op {
+    pub(crate) fn op(self) -> Op {
         match self {
             Primary::Fetch => Op::Fetch,
             Primary::Pull => Op::Pull,
@@ -30,7 +30,7 @@ impl Primary {
         }
     }
 
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Primary::Fetch => "Fetch",
             Primary::Pull => "Pull",
@@ -39,7 +39,8 @@ impl Primary {
         }
     }
 
-    pub fn on_bar(self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn on_bar(self) -> bool {
         self != Primary::Push
     }
 }
@@ -57,7 +58,7 @@ pub(super) fn default_question(branch: &str) -> String {
 
 pub(super) const BUSY: &str = "another operation is running";
 
-pub fn push_remote(snapshot: &Snapshot, policy: &Policy) -> String {
+pub(crate) fn push_remote(snapshot: &Snapshot, policy: &Policy) -> String {
     let own = snapshot
         .upstream
         .as_deref()
@@ -66,7 +67,7 @@ pub fn push_remote(snapshot: &Snapshot, policy: &Policy) -> String {
     mono_git::base::choose_remote(own, policy.remote.as_deref())
 }
 
-pub fn refusal(act: Primary, snapshot: &Snapshot, policy: &Policy) -> Option<String> {
+pub(crate) fn refusal(act: Primary, snapshot: &Snapshot, policy: &Policy) -> Option<String> {
     if policy.allowed(snapshot).contains(&act.op()) {
         return None;
     }
@@ -96,7 +97,8 @@ pub fn refusal(act: Primary, snapshot: &Snapshot, policy: &Policy) -> Option<Str
 }
 
 impl RepoModel {
-    pub fn primary_refusals(&self) -> Option<Vec<(Primary, Option<String>)>> {
+    #[cfg(test)]
+    pub(crate) fn primary_refusals(&self) -> Option<Vec<(Primary, Option<String>)>> {
         let snap = self.snapshot.as_ref()?;
         Some(
             Primary::ALL
@@ -115,15 +117,15 @@ impl RepoModel {
         })
     }
 
-    pub fn push_question(&self) -> Option<String> {
+    pub(crate) fn push_question(&self) -> Option<String> {
         self.confirm_push.as_ref().map(|a| a.question.clone())
     }
 
-    pub fn push_question_generation(&self) -> Option<u64> {
+    pub(crate) fn push_question_generation(&self) -> Option<u64> {
         self.confirm_push.as_ref().map(|a| a.generation)
     }
 
-    pub fn warning(&self) -> Option<String> {
+    pub(crate) fn warning(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
         let policy = self.policy();
         policy.lands_on_default(&snap.head).then(|| {

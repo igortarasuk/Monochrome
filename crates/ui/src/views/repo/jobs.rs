@@ -22,35 +22,38 @@ use mono_git::state::{HeadState, Op, Snapshot};
 use mono_git::watch::Watcher;
 
 mod files;
+#[cfg(test)]
+mod flows_tests;
 mod forge;
 mod lint;
 mod review;
 mod search;
 mod stash;
-pub use files::{TrashPlace, run as run_fs, trash_place};
+pub(crate) use files::{run as run_fs, trash_place};
 use forge::{OrphanCtx, OrphanData, orphan_data};
-pub use forge::{attach, open_url, push_mr, push_mr_in};
+pub(crate) use forge::{attach, open_url, push_mr, push_mr_in};
 #[cfg(test)]
 pub(crate) use lint::testing as lint_testing;
 pub(crate) use lint::{LintJob, run as run_lint};
 pub(crate) use review::uncommitted;
-pub use review::{
+pub(crate) use review::{
     Watched, comment, hunk as review_hunk, refused as sync_refused, review, run as run_sync, watch,
 };
-pub use search::{
-    context as search_context, list_files, list_files_in, replace as search_replace,
-    run as run_search,
+#[cfg(test)]
+pub(crate) use search::list_files;
+pub(crate) use search::{
+    context as search_context, list_files_in, replace as search_replace, run as run_search,
 };
-pub use stash::{run as run_stash, stashes, stat as stash_stat};
+pub(crate) use stash::{run as run_stash, stashes, stat as stash_stat};
 
 use super::diff::{self, DiffDoc, DiffKey, HunkOp};
 use super::file;
 use super::log::{self, LogDoc};
 use super::model::{self, Binding, BranchDoc, CardCtx, ErrorCard, OpEnd, Section, Tab};
 
-pub const LOG_LIMIT: usize = 5_000;
+pub(crate) const LOG_LIMIT: usize = 5_000;
 
-pub struct Session {
+pub(crate) struct Session {
     pub git: Git,
     pub root: PathBuf,
     pub handle: Arc<RepoHandle>,
@@ -69,13 +72,13 @@ pub struct Session {
 }
 
 #[derive(Clone)]
-pub struct Checkout {
+pub(crate) struct Checkout {
     pub root: PathBuf,
     pub handle: Arc<RepoHandle>,
 }
 
 #[derive(Clone)]
-pub struct SessionRef(pub Arc<Session>);
+pub(crate) struct SessionRef(pub Arc<Session>);
 
 impl fmt::Debug for SessionRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -113,7 +116,7 @@ pub(crate) fn open_settings_at(path: &Path) -> Option<Settings> {
     }
 }
 
-pub fn start(
+pub(crate) fn start(
     path: &Path,
     bus: Bus,
     store: Option<Store>,
@@ -180,7 +183,7 @@ pub fn start(
 }
 
 impl Session {
-    pub fn checkout(&self) -> Checkout {
+    pub(crate) fn checkout(&self) -> Checkout {
         Checkout {
             root: self.root.clone(),
             handle: self.handle.clone(),
@@ -199,7 +202,7 @@ impl Session {
         }
     }
 
-    pub fn set_who(&self, who: Option<mono_core::settings::GitIdentity>) {
+    pub(crate) fn set_who(&self, who: Option<mono_core::settings::GitIdentity>) {
         *self
             .who
             .lock()
@@ -294,13 +297,13 @@ pub(crate) fn now_unix() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-pub fn commit_detail(s: &Session, id: &str) -> Result<model::DetailDoc, ErrorCard> {
+pub(crate) fn commit_detail(s: &Session, id: &str) -> Result<model::DetailDoc, ErrorCard> {
     read::commit_detail(&s.git, &s.root, id)
         .map(model::detail_doc)
         .map_err(|e| ErrorCard::read("Cannot read the commit", &e))
 }
 
-pub fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
+pub(crate) fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the diff", &e);
     match key {
         DiffKey::Path { section, path } => {
@@ -414,7 +417,7 @@ fn new_side(s: &Session, doc: &DiffDoc, file: usize) -> Result<Vec<u8>, ErrorCar
     let spec = match &doc.key {
         _ if work_tree => {
             let f = read::untracked_file(&s.root, &rel).map_err(|e| ErrorCard::read(title, &e))?;
-            if f.binary {
+            if !f.is_text() {
                 return Err(ErrorCard::plain(
                     title,
                     format!("{rel}: binary or over 8 MiB"),
@@ -460,7 +463,7 @@ fn blob(s: &Session, spec: &str) -> Option<Vec<u8>> {
     }
 }
 
-pub fn expand(
+pub(crate) fn expand(
     s: &Session,
     doc: &DiffDoc,
     file: usize,
@@ -472,7 +475,7 @@ pub fn expand(
         .ok_or_else(|| ErrorCard::plain("Cannot read more lines", "no such excerpt"))
 }
 
-pub fn list_dir(s: &Session, rel: &str) -> Result<Option<Vec<DirEntry>>, ErrorCard> {
+pub(crate) fn list_dir(s: &Session, rel: &str) -> Result<Option<Vec<DirEntry>>, ErrorCard> {
     match read::list_dir(&s.git, &s.root, rel) {
         Ok(v) => Ok(Some(v)),
         Err(ReadError::Io { source, .. })
@@ -487,7 +490,7 @@ pub fn list_dir(s: &Session, rel: &str) -> Result<Option<Vec<DirEntry>>, ErrorCa
     }
 }
 
-pub fn ignore_rules(
+pub(crate) fn ignore_rules(
     s: &Session,
     rel: &str,
     names: &[(String, bool)],
@@ -498,7 +501,7 @@ pub fn ignore_rules(
     })
 }
 
-pub fn open_doc(s: &Session, rel: &str) -> Result<Opened, ErrorCard> {
+pub(crate) fn open_doc(s: &Session, rel: &str) -> Result<Opened, ErrorCard> {
     let title = "Cannot open the file";
     if !file::inside(rel) {
         return Err(ErrorCard::plain(
@@ -521,11 +524,11 @@ fn pdf_doc(s: &Session, rel: &str) -> Result<Arc<crate::pdf::Doc>, String> {
     cache.doc(&s.root.join(rel))
 }
 
-pub fn open_pdf(s: &Session, rel: &str) -> Result<Vec<crate::pdf::Size>, String> {
+pub(crate) fn open_pdf(s: &Session, rel: &str) -> Result<Vec<crate::pdf::Size>, String> {
     pdf_doc(s, rel).map(|d| d.sizes().to_vec())
 }
 
-pub fn draw_pdf(
+pub(crate) fn draw_pdf(
     s: &Session,
     rel: &str,
     page: usize,
@@ -535,7 +538,7 @@ pub fn draw_pdf(
     doc.render(page, scale).map(Arc::new)
 }
 
-pub fn keep_pdfs<S: std::hash::BuildHasher>(
+pub(crate) fn keep_pdfs<S: std::hash::BuildHasher>(
     s: &Session,
     keep: &std::collections::HashSet<String, S>,
 ) -> usize {
@@ -549,14 +552,14 @@ pub fn keep_pdfs<S: std::hash::BuildHasher>(
     cache.len()
 }
 
-pub fn head_text(s: &Session, rel: &str) -> Option<String> {
+pub(crate) fn head_text(s: &Session, rel: &str) -> Option<String> {
     if !file::inside(rel) {
         return None;
     }
     blob_text(&s.git, &s.root, &format!("HEAD:{rel}"))
 }
 
-pub fn committed_text(s: &Session, spec: &str) -> Option<String> {
+pub(crate) fn committed_text(s: &Session, spec: &str) -> Option<String> {
     let (_, rel) = spec.split_once(':')?;
     if !file::inside(rel) {
         return None;
@@ -564,19 +567,19 @@ pub fn committed_text(s: &Session, spec: &str) -> Option<String> {
     blob_text(&s.git, &s.root, spec)
 }
 
-pub fn worktree_head_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
+pub(crate) fn worktree_head_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
     if !file::inside(inner) {
         return None;
     }
     blob_text(&s.git, wt, &format!("HEAD:{inner}"))
 }
 
-pub fn session_base(s: &Session, wt: &Path) -> Option<String> {
+pub(crate) fn session_base(s: &Session, wt: &Path) -> Option<String> {
     let main = mono_git::sync::resolve(&s.git, &s.root, "HEAD").ok()??;
     mono_git::sync::merge_base(&s.git, wt, "HEAD", &main).ok()?
 }
 
-pub fn session_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
+pub(crate) fn session_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
     if !file::inside(inner) {
         return None;
     }
@@ -584,7 +587,7 @@ pub fn session_text(s: &Session, wt: &Path, inner: &str) -> Option<String> {
     blob_text(&s.git, wt, &format!("{base}:{inner}"))
 }
 
-pub fn session_numstat(s: &Session, wt: &Path) -> Option<(u64, u64)> {
+pub(crate) fn session_numstat(s: &Session, wt: &Path) -> Option<(u64, u64)> {
     let base = session_base(s, wt)?;
     let stats = read::numstat(&s.git, wt, &base)
         .map_err(|e| tracing::debug!("session numstat: {e}"))
@@ -626,13 +629,13 @@ fn blob_text(git: &Git, root: &Path, spec: &str) -> Option<String> {
     }
 }
 
-pub fn commit_message(s: &Session, oid: &str) -> Option<String> {
+pub(crate) fn commit_message(s: &Session, oid: &str) -> Option<String> {
     read::commit_message(&s.git, &s.root, oid)
         .map_err(|e| tracing::debug!("commit message of {oid}: {e}"))
         .ok()
 }
 
-pub fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::BlameOut {
+pub(crate) fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::BlameOut {
     use model::{BlameKey, BlameOut};
     if !file::inside(rel) {
         return BlameOut::Failed(format!("{rel}: not inside the work tree"));
@@ -657,12 +660,12 @@ pub fn blame(s: &Session, rel: &str, known: Option<&model::BlameKey>) -> model::
     }
 }
 
-pub fn read_layout(db: &Path, repo: RepoId) -> Option<Splits<Tab>> {
+pub(crate) fn read_layout(db: &Path, repo: RepoId) -> Option<Splits<Tab>> {
     let store = Store::open(db).ok()?;
     mono_core::layout::splits::load(&store, &Scope::Repo(repo).text())
 }
 
-pub fn write_layout(
+pub(crate) fn write_layout(
     db: &Path,
     repo: RepoId,
     splits: &Splits<Tab>,
@@ -683,21 +686,21 @@ pub fn write_layout(
     write().map_err(|e| format!("{e:#}"))
 }
 
-pub fn committed(s: &Session, snap: &Snapshot) -> Option<mono_git::committed::Committed> {
+pub(crate) fn committed(s: &Session, snap: &Snapshot) -> Option<mono_git::committed::Committed> {
     mono_git::committed::committed(&s.git, &s.root, snap)
         .map_err(|e| tracing::debug!("committed: {e}"))
         .ok()
         .flatten()
 }
 
-pub fn numstat(s: &Session) -> Option<(u64, u64)> {
+pub(crate) fn numstat(s: &Session) -> Option<(u64, u64)> {
     let stats = read::numstat(&s.git, &s.root, "HEAD")
         .map_err(|e| tracing::debug!("numstat: {e}"))
         .ok()?;
     Some(model::sum_numstat(&stats))
 }
 
-pub fn log(s: &Session, scope: RefScope) -> Result<LogDoc, ErrorCard> {
+pub(crate) fn log(s: &Session, scope: RefScope) -> Result<LogDoc, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the log", &e);
     let m = read::log_marked(&s.git, &s.root, LOG_LIMIT, scope).map_err(fail)?;
     let remotes = read::remotes(&s.git, &s.root).map_err(fail)?;
@@ -735,7 +738,7 @@ fn policy_in(git: &Git, root: &Path, repo_row: Option<&Repo>, guessed: Option<&s
     policy_for(repo_row, guessed, remote)
 }
 
-pub fn read_policy(s: &Session) -> Policy {
+pub(crate) fn read_policy(s: &Session) -> Policy {
     let row = s.store.as_ref().and_then(|m| {
         let guard = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         repos::get_by_path(guard.conn(), &s.root).ok().flatten()
@@ -777,7 +780,7 @@ fn checked_out(s: &Session) -> Option<HashMap<String, PathBuf>> {
     )
 }
 
-pub fn branches(s: &Session, snapshot: &Snapshot) -> Result<BranchDoc, ErrorCard> {
+pub(crate) fn branches(s: &Session, snapshot: &Snapshot) -> Result<BranchDoc, ErrorCard> {
     let policy = read_policy(s);
     let guard = s
         .store
@@ -883,7 +886,7 @@ pub fn branches(s: &Session, snapshot: &Snapshot) -> Result<BranchDoc, ErrorCard
 }
 
 #[allow(clippy::needless_pass_by_value, reason = "a job owns its request")]
-pub fn op(
+pub(crate) fn op(
     s: &Session,
     snapshot: &Snapshot,
     policy: &Policy,
@@ -895,12 +898,12 @@ pub fn op(
         .map_err(|e| ErrorCard::op(&title, &e))
 }
 
-pub fn panel_op(s: &Session, snapshot: &Snapshot, policy: &Policy, req: OpRequest) -> OpEnd {
+pub(crate) fn panel_op(s: &Session, snapshot: &Snapshot, policy: &Policy, req: OpRequest) -> OpEnd {
     panel_op_in(s, &s.checkout(), snapshot, policy, req)
 }
 
 #[allow(clippy::needless_pass_by_value, reason = "a job owns its request")]
-pub fn panel_op_in(
+pub(crate) fn panel_op_in(
     s: &Session,
     at: &Checkout,
     snapshot: &Snapshot,
@@ -944,7 +947,7 @@ fn refreshed_in(s: &Session, handle: &RepoHandle, title: &str, end: OpEnd) -> (O
     }
 }
 
-pub fn hunk(
+pub(crate) fn hunk(
     s: &Session,
     snapshot: &Snapshot,
     policy: &Policy,
@@ -1380,7 +1383,7 @@ mod tests {
             old_path: old.map(str::to_owned),
             new_path: new.map(str::to_owned),
             status: mono_git::parse::diff::FileStatus::Modified,
-            binary: false,
+            content: mono_git::parse::diff::Content::Text,
             header: Vec::new(),
             hunks: Vec::new(),
         };

@@ -99,9 +99,9 @@ fn each_shareable_row_names_its_profile() {
         repo.id,
         T0,
         &notes::NewNote {
-            title: Redacted::new("t"),
-            body: Redacted::new("b"),
-            kind: Redacted::new("note"),
+            title: Redacted::archive("t"),
+            body: Redacted::archive("b"),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,

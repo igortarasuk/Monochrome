@@ -26,8 +26,21 @@ pub const SESSION: &str = "session";
 pub const TEAM_LINK: &str = "team-link";
 pub const VECTOR_MODEL: &str = "vector-model";
 pub const VECTOR: &str = "vector";
-pub const NO_TEAM: &str = "this project has no team";
-pub const NOTE_MINE: &str = "a note goes to your own devices only";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TeamDenied {
+    NoTeam,
+    NoteMine,
+}
+
+impl std::fmt::Display for TeamDenied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            TeamDenied::NoTeam => "this project has no team",
+            TeamDenied::NoteMine => "a note goes to your own devices only",
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
@@ -83,7 +96,7 @@ pub struct Preview {
     pub denied: Option<String>,
     pub team_allowed: bool,
     pub team: Option<String>,
-    pub team_denied: Option<String>,
+    pub team_denied: Option<TeamDenied>,
     pub preselected: Choice,
     pub reason: String,
 }
@@ -271,29 +284,29 @@ fn committed(s: &Scope<'_>, repo: &Repo, session: SessionId) -> Vec<(String, Vec
     mono_git::committed::between(s.git, &repo.path, &since, &until).unwrap_or_default()
 }
 
-fn team_of(s: &Scope<'_>, p: &Parts) -> Result<Result<String, &'static str>, ShareError> {
+fn team_of(s: &Scope<'_>, p: &Parts) -> Result<Result<String, TeamDenied>, ShareError> {
     if p.mine_only {
-        return Ok(Err(NOTE_MINE));
+        return Ok(Err(TeamDenied::NoteMine));
     }
     let Some(repo) = &p.repo else {
-        return Ok(Err(NO_TEAM));
+        return Ok(Err(TeamDenied::NoTeam));
     };
     let project = project_of(s.git, &repo.path);
     if project.is_empty() {
-        return Ok(Err(NO_TEAM));
+        return Ok(Err(TeamDenied::NoTeam));
     }
-    Ok(teams::team(s.store.conn(), &project, p.profile.as_deref())?.ok_or(NO_TEAM))
+    Ok(teams::team(s.store.conn(), &project, p.profile.as_deref())?.ok_or(TeamDenied::NoTeam))
 }
 
 fn preselect(
     s: &Scope<'_>,
     item: &Item,
     p: &Parts,
-    team: &Result<String, &str>,
+    team: &Result<String, TeamDenied>,
 ) -> (Choice, String) {
     let mine = |why: &str| (Choice::MyDevices, why.to_owned());
     if let Err(why) = team {
-        return mine(why);
+        return mine(&why.to_string());
     }
     if let Item::Skill(_) = item {
         return match &p.repo {
@@ -381,7 +394,7 @@ pub fn preview(s: &Scope<'_>, item: &Item) -> Result<Preview, ShareError> {
     let (preselected, reason) = preselect(s, item, &p, &team);
     Ok(Preview {
         team_allowed: team.is_ok(),
-        team_denied: team.as_ref().err().map(|w| (*w).to_owned()),
+        team_denied: team.as_ref().err().copied(),
         team: team.ok(),
         item: item.clone(),
         bytes,
@@ -450,7 +463,7 @@ pub fn share(
     let p = preview(s, item)?;
     if let Dest::Team(t) = dest {
         match (&p.team, &p.team_denied) {
-            (_, Some(why)) => return Err(refused(why.clone())),
+            (_, Some(why)) => return Err(refused(why.to_string())),
             (Some(bound), _) if bound != t => {
                 return Err(refused(format!("this project's team is {bound}")));
             }
@@ -596,7 +609,7 @@ pub fn set_skill_shared(
     let p = preview(s, &Item::Skill(id))?;
     let team = match (p.team, p.team_denied) {
         (Some(t), None) => t,
-        (_, why) => return Err(refused(why.unwrap_or_else(|| NO_TEAM.to_owned()))),
+        (_, why) => return Err(refused(why.unwrap_or(TeamDenied::NoTeam).to_string())),
     };
     if let Some(cur) = skill_shared(s, id)?
         && cur.current
@@ -828,7 +841,7 @@ pub fn import(
                     let r = InRecord {
                         id,
                         kind,
-                        text: Redacted::new(p.content),
+                        text: Redacted::archive(p.content),
                         paths,
                     };
                     let new = shares::import_record(conn, &inc, repo, &r)?;
@@ -867,9 +880,9 @@ pub fn import(
                         field("title")
                     };
                     let n = (
-                        &Redacted::new(note_kind),
-                        &Redacted::new(title),
-                        &Redacted::new(p.content),
+                        &Redacted::archive(note_kind),
+                        &Redacted::archive(title),
+                        &Redacted::archive(p.content),
                     );
                     let new = shares::import_note(conn, &inc, repo, n)?;
                     if new

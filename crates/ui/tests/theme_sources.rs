@@ -71,12 +71,15 @@ mod tests {
         "IDLE",
     ];
 
+    const TABLES: [&str; 2] = ["CHROME", "SYNTAX"];
+
     fn colour_consts(source: &str) -> Vec<String> {
         source
             .lines()
-            .filter_map(|l| l.trim().strip_prefix("pub const "))
+            .filter_map(|l| l.trim().strip_prefix("pub(crate) const "))
             .filter(|l| l.contains(": u32 =") || l.contains(": [u32;"))
             .filter_map(|l| l.split(':').next())
+            .filter(|name| !TABLES.contains(name))
             .map(str::to_owned)
             .collect()
     }

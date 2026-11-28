@@ -8,13 +8,13 @@ use super::{Effect, ErrorCard, RepoModel};
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachChoice {
+pub(crate) enum AttachChoice {
     Task(TaskId),
     Note,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct AttachMenu {
+pub(crate) struct AttachMenu {
     pub generation: u64,
     pub branch: String,
     pub at: Option<(f32, f32)>,
@@ -22,7 +22,7 @@ pub struct AttachMenu {
     pub from: Option<String>,
 }
 
-pub fn attach_refusal(doc: &BranchDoc) -> Option<&'static str> {
+pub(crate) fn attach_refusal(doc: &BranchDoc) -> Option<&'static str> {
     if doc.no_store {
         Some("no task store: tasks cannot be read")
     } else if !doc.registered {
@@ -33,11 +33,11 @@ pub fn attach_refusal(doc: &BranchDoc) -> Option<&'static str> {
 }
 
 impl RepoModel {
-    pub fn attach_menu(&self) -> Option<&AttachMenu> {
+    pub(crate) fn attach_menu(&self) -> Option<&AttachMenu> {
         self.attach_menu.as_ref()
     }
 
-    pub fn orphans_open(&self) -> bool {
+    pub(crate) fn orphans_open(&self) -> bool {
         !self.orphans_folded
     }
 
@@ -116,6 +116,7 @@ impl RepoModel {
             return Vec::new();
         }
         vec![Effect::Attach {
+            #[cfg(test)]
             generation: menu.generation,
             branch: menu.branch,
             task,
@@ -172,7 +173,7 @@ impl RepoModel {
         })
     }
 
-    pub fn takes_keys(&self) -> bool {
+    pub(crate) fn takes_keys(&self) -> bool {
         self.menu.is_some()
             || self.attach_menu.is_some()
             || self.explorer.menu.is_some()

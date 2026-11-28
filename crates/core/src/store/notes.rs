@@ -148,7 +148,7 @@ pub fn append(
     let n = NewNote {
         title: Redacted::default(),
         body: text.clone(),
-        kind: Redacted::new(kind),
+        kind: Redacted::archive(kind),
         source: Source::Agent,
         session,
         event: None,

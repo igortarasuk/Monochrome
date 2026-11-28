@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::ops;
+use crate::parse::diff::Content;
 use crate::read::{self, ReadError};
 use crate::sync;
 
@@ -71,13 +72,29 @@ fn output_at_the_cap_is_still_read() {
 }
 
 #[test]
-fn a_patch_for_a_prompt_is_replaced_by_a_note_not_by_nothing() {
+fn a_patch_for_a_prompt_is_read_to_the_diff_cap_then_replaced_by_a_note() {
     let d = tempfile::tempdir().unwrap();
-    let git = printing(d.path(), over(PROMPT));
+    let git = fake(d.path(), "yes 0123456789abcdef | head -c 2097152");
     let staged = read::staged_text(&git, d.path());
-    assert_eq!(staged.patch, "[patch left out: over 1 MiB]");
+    assert_eq!(staged.patch.len(), 2 << 20);
+    let want = "0123456789abcdef\n".repeat(2500);
+    assert_eq!(staged.patch.as_bytes()[..40_000], want.as_bytes()[..40_000]);
+    let git = printing(d.path(), over(DIFF));
+    assert_eq!(
+        read::staged_text(&git, d.path()).patch,
+        "[patch left out: over 32 MiB]"
+    );
     let range = read::range_text(&git, d.path(), "base");
-    assert_eq!(range.patch, "[patch left out: over 1 MiB]");
+    assert_eq!(range.patch, "[patch left out: over 32 MiB]");
+}
+
+#[test]
+fn a_patch_that_could_not_be_read_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let body = r#"case "$*" in *--stat*) echo " a | 1 +";; *) echo fatal >&2; exit 3;; esac"#;
+    let git = fake(d.path(), body);
+    let patch = read::staged_text(&git, d.path()).patch;
+    assert!(patch.starts_with("[patch unavailable: "), "{patch}");
 }
 
 #[test]
@@ -103,9 +120,20 @@ fn the_outcome_names_what_was_left_out_and_the_cap() {
 }
 
 #[test]
-fn a_file_from_disk_over_its_cap_is_shown_as_binary() {
+fn a_file_from_disk_over_its_cap_is_marked_too_large_not_binary() {
     let d = tempfile::tempdir().unwrap();
     let big = vec![b'x'; usize::try_from(FILE).unwrap() + 1];
     std::fs::write(d.path().join("big"), big).unwrap();
-    assert!(read::untracked_file(d.path(), "big").unwrap().binary);
+    let got = read::untracked_file(d.path(), "big").unwrap();
+    let want = Content::TooLarge(TooLarge {
+        what: "the file",
+        limit: usize::try_from(FILE).unwrap(),
+    });
+    assert_eq!(got.content, want);
+    assert!(got.hunks.is_empty());
+    std::fs::write(d.path().join("nul"), b"a\0b").unwrap();
+    assert_eq!(
+        read::untracked_file(d.path(), "nul").unwrap().content,
+        Content::Binary
+    );
 }

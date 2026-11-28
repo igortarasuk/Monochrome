@@ -1,8 +1,8 @@
 use mono_git::state::{HeadState, SequenceKind, Snapshot};
 
-pub const NO_REPO: &str = "no git repository";
+pub(crate) const NO_REPO: &str = "no git repository";
 
-pub fn short_id(s: &str) -> String {
+pub(crate) fn short_id(s: &str) -> String {
     if s.len() >= 12 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         s[..7].to_owned()
     } else {
@@ -10,7 +10,7 @@ pub fn short_id(s: &str) -> String {
     }
 }
 
-pub fn head_words(head: &HeadState, name_of: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn head_words(head: &HeadState, name_of: impl Fn(&str) -> Option<String>) -> String {
     match head {
         HeadState::OnBranch { name } => format!("on {name}"),
         HeadState::Detached { commit } => format!("detached at {}", short_id(commit)),
@@ -88,7 +88,7 @@ pub(crate) fn chip_words(head: &HeadState) -> String {
     }
 }
 
-pub fn age(now_unix: i64, then_unix: i64) -> String {
+pub(crate) fn age(now_unix: i64, then_unix: i64) -> String {
     let s = (now_unix - then_unix).max(0);
     match s {
         0..60 => "just now".into(),

@@ -146,7 +146,7 @@ impl App {
             handoff: None,
             mono_handoff: None,
             runners: path_runners(search_path),
-            refresh_secs: None,
+            refresh: None,
             refresher: Refresher::default(),
             pipeline_cache: Arc::new(PipelineCache::new()),
             pipelines: Pipelines::new(),

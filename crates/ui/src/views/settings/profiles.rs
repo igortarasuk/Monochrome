@@ -19,7 +19,7 @@ fn sessions_word(n: usize) -> String {
     }
 }
 
-pub(crate) fn remove_question(name: &str, n: usize) -> String {
+pub(super) fn remove_question(name: &str, n: usize) -> String {
     format!(
         "Delete {name}? Its {} stay in history, read-only.",
         sessions_word(n)
@@ -195,9 +195,9 @@ pub(super) fn profiles_rows<'a>(
     col.into()
 }
 
-pub(crate) const PROFILE_GIT_HINT: &str = "Name <email>";
+pub(super) const PROFILE_GIT_HINT: &str = "Name <email>";
 
-pub(crate) const PROFILE_UNSAVED: &str = "not saved: press Enter in the field to store it";
+pub(super) const PROFILE_UNSAVED: &str = "not saved: press Enter in the field to store it";
 
 const PROFILE_NAME_EM: f32 = 12.0;
 

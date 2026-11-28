@@ -5,7 +5,7 @@ use super::*;
 
 const AT: OffsetDateTime = datetime!(2026-11-14 12:00 UTC);
 
-pub(crate) fn state(ttl: Option<Ttl>, last: OffsetDateTime) -> CacheState {
+fn state(ttl: Option<Ttl>, last: OffsetDateTime) -> CacheState {
     CacheState {
         ttl,
         last_response_at: last,

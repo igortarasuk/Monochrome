@@ -52,19 +52,18 @@ pub(super) fn diagnostics_events(watch: &DiagnosticsWatch) -> impl Stream<Item =
 
 pub(super) fn refresh_period(pool: &Pool, db: PathBuf) -> Task<Message> {
     pool.task(
-        move || refresher::read_secs(&db),
-        |secs| Message::RefreshSecs(secs.unwrap_or(refresher::DEFAULT_SECS)),
+        move || refresher::read_period(&db),
+        |period| Message::RefreshPeriod(period.unwrap_or_default()),
     )
 }
 
 impl App {
     pub(super) fn sync_refresher(&mut self) -> Task<Message> {
         let repos = self.rail.model.projects().into_iter().map(|(id, _)| id);
-        let key = refresher::wanted(
-            self.refresh_secs.unwrap_or(0),
-            self.db.is_some(),
-            repos.collect(),
-        );
+        let key = self
+            .refresh
+            .as_ref()
+            .and_then(|period| refresher::wanted(period, self.db.is_some(), repos.collect()));
         let Some(db) = self.db.clone() else {
             return Task::none();
         };

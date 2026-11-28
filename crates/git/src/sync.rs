@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use crate::limit;
+use crate::limit::Caps;
 use crate::parse::diff::{FileDiff, parse_diff};
 use crate::parse::log::{Commit, parse_log};
 use crate::parse::work::{WorkCommit, parse_merge_parents, parse_work_log};
 use crate::parse::{ParseError, text};
-use crate::read::{DIFF_OPTS, ReadError, Result, is_rev};
+use crate::partial::{self, Fetched, Plan};
+use crate::read::{ReadError, Result, is_rev};
 use crate::run::{Git, LOCAL};
 
 const RANGE_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D%x00";
@@ -129,24 +130,40 @@ pub fn parse_cherry(input: &[u8]) -> std::result::Result<Vec<Cherry>, ParseError
 }
 
 pub fn diff_range(git: &Git, repo: &Path, base: &str, tip: &str) -> Result<Vec<FileDiff>> {
+    diff_range_within(git, repo, base, tip, Caps::STANDARD)
+}
+
+pub(crate) fn diff_range_within(
+    git: &Git,
+    repo: &Path,
+    base: &str,
+    tip: &str,
+    caps: Caps,
+) -> Result<Vec<FileDiff>> {
     check(base)?;
     check(tip)?;
-    let mut argv = vec!["-c", "core.quotePath=false", "--no-optional-locks", "diff"];
-    argv.extend(DIFF_OPTS);
-    argv.extend([base, tip, "--"]);
-    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", limit::DIFF))?;
-    Ok(parse_diff(&out.stdout)?)
+    let plan = Plan::new((&["diff"], &["diff"]), &[base, tip], false);
+    printed(git, repo, &plan, caps)
 }
 
 pub fn uncommitted(git: &Git, root: &Path, staged: bool) -> Result<Vec<FileDiff>> {
-    let mut argv = vec!["-c", "core.quotePath=false", "--no-optional-locks", "diff"];
-    argv.extend(DIFF_OPTS);
-    if staged {
-        argv.push("--cached");
-    }
-    argv.push("--");
-    let out = limit::run::<ReadError>(git, root, &argv, LOCAL, ("the diff", limit::DIFF))?;
-    Ok(parse_diff(&out.stdout)?)
+    uncommitted_within(git, root, staged, Caps::STANDARD)
+}
+
+pub(crate) fn uncommitted_within(
+    git: &Git,
+    root: &Path,
+    staged: bool,
+    caps: Caps,
+) -> Result<Vec<FileDiff>> {
+    let cached: &[&str] = if staged { &["--cached"] } else { &[] };
+    let plan = Plan::new((&["diff"], &["diff"]), cached, !staged);
+    printed(git, root, &plan, caps)
+}
+
+fn printed(git: &Git, cwd: &Path, plan: &Plan<'_>, caps: Caps) -> Result<Vec<FileDiff>> {
+    let Fetched { stdout, order } = partial::fetch((git, cwd), plan, "the diff", caps)?;
+    order.apply(parse_diff(&stdout)?)
 }
 
 pub fn patch_ids(

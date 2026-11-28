@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use mono_core::domain::{Session, SessionId, WorkstreamId};
-use mono_core::redact::{Named, Redacted, Rules, builtin_rules};
+use mono_core::redact::{Named, Redacted, Rules, Surface, builtin_rules};
 use mono_core::store::Store;
 use mono_core::store::sessions::{self, TRANSCRIPTS, transcript_path};
 use time::OffsetDateTime;
@@ -135,7 +135,9 @@ fn clean_line(line: &str) -> Redacted {
 }
 
 fn clean_with(rules: &Rules, line: &str) -> Redacted {
-    rules.mask(line.trim_end_matches(['\n', '\r'])).flatten()
+    rules
+        .mask(line.trim_end_matches(['\n', '\r']), Surface::Archive)
+        .flatten()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

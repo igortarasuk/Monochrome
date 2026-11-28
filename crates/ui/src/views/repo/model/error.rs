@@ -4,14 +4,14 @@ use mono_git::run::GitError;
 use mono_git::snapshot::SnapshotError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ErrorCard {
+pub(crate) struct ErrorCard {
     pub title: String,
     pub argv: Option<String>,
     pub detail: String,
 }
 
 impl ErrorCard {
-    pub fn plain(title: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub(crate) fn plain(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             title: title.into(),
             argv: None,
@@ -19,7 +19,7 @@ impl ErrorCard {
         }
     }
 
-    pub fn git(title: impl Into<String>, e: &GitError) -> Self {
+    pub(crate) fn git(title: impl Into<String>, e: &GitError) -> Self {
         let argv = |a: &[String]| Some(format!("git {}", a.join(" ")));
         let (argv, detail) = match e {
             GitError::Failed {
@@ -45,21 +45,21 @@ impl ErrorCard {
         }
     }
 
-    pub fn read(title: &str, e: &ReadError) -> Self {
+    pub(crate) fn read(title: &str, e: &ReadError) -> Self {
         match e {
             ReadError::Git(g) => Self::git(title, g),
             other => Self::plain(title, other.to_string()),
         }
     }
 
-    pub fn snapshot(title: &str, e: &SnapshotError) -> Self {
+    pub(crate) fn snapshot(title: &str, e: &SnapshotError) -> Self {
         match e {
             SnapshotError::Git(g) => Self::git(title, g),
             other => Self::plain(title, other.to_string()),
         }
     }
 
-    pub fn op(title: &str, e: &ops::Error) -> Self {
+    pub(crate) fn op(title: &str, e: &ops::Error) -> Self {
         match e {
             ops::Error::Git(g) => Self::git(title, g),
             ops::Error::State(s) => Self::snapshot(title, s),
@@ -67,7 +67,7 @@ impl ErrorCard {
         }
     }
 
-    pub fn died() -> Self {
+    pub(crate) fn died() -> Self {
         Self::plain(
             "Background job failed",
             "the job panicked or the runtime stopped",

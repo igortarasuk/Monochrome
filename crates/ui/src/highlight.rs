@@ -3,11 +3,11 @@ use std::ops::Range;
 use crate::theme;
 
 use mono_core::syntax::CLASSES;
-pub use mono_core::syntax::Span;
+pub(crate) use mono_core::syntax::Span;
 
-pub const TEXT: u32 = theme::TEXT;
+pub(crate) const TEXT: u32 = theme::TEXT;
 
-pub fn name_color(name: &str) -> u32 {
+pub(crate) fn name_color(name: &str) -> u32 {
     match name {
         "text.title" => return theme::SYN_TYPE,
         "text.literal" => return theme::SYN_STRING,
@@ -29,11 +29,11 @@ pub fn name_color(name: &str) -> u32 {
     }
 }
 
-pub fn class_color(class: usize) -> u32 {
+pub(crate) fn class_color(class: usize) -> u32 {
     CLASSES.get(class).copied().map_or(TEXT, name_color)
 }
 
-pub fn segments(len: usize, spans: &[Span]) -> Vec<(Range<usize>, u32)> {
+pub(crate) fn segments(len: usize, spans: &[Span]) -> Vec<(Range<usize>, u32)> {
     let mut out = Vec::with_capacity(spans.len() * 2 + 1);
     let mut pos = 0;
     for span in spans {
