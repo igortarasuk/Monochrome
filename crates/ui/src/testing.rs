@@ -17,30 +17,15 @@ pub(crate) fn drain<T: Send + 'static>(t: Task<T>) -> Vec<T> {
         .collect()
 }
 
-thread_local! {
-    static BUSY: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-pub(crate) struct Busy(std::sync::Arc<std::sync::atomic::AtomicUsize>);
-
-impl Drop for Busy {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-pub(crate) fn busy() -> Option<Busy> {
-    BUSY.with_borrow(|b| {
-        b.as_ref().map(|n| {
-            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Busy(n.clone())
-        })
-    })
-}
-
-pub(crate) fn count_busy(n: std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-    BUSY.with_borrow_mut(|b| *b = Some(n));
+/// A pool whose jobs in flight are counted, so a flow can wait until nothing is running.
+pub(crate) fn counting_pool(
+    handle: tokio::runtime::Handle,
+) -> (
+    crate::pool::Pool,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let busy = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    (crate::pool::Pool::new(handle).counting(busy.clone()), busy)
 }
 
 pub(crate) fn load_fonts() {

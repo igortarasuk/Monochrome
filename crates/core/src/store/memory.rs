@@ -485,7 +485,7 @@ pub fn undo_pass(
 
 pub fn remask(conn: &Connection, rules: &crate::redact::Rules) -> Result<usize> {
     use super::notes::{masked, rebuild_index};
-    let (changed, evidence) = atomic(conn, || {
+    let (changed, evidence) = atomic(conn, || -> Result<_> {
         let mut read = conn.prepare("SELECT seq, text FROM memory")?;
         let rows = read
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?

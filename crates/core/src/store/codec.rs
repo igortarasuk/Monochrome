@@ -143,7 +143,12 @@ pub(crate) fn path_text(p: &std::path::Path) -> Result<String> {
         .ok_or_else(|| corrupt("path", "not valid UTF-8"))
 }
 
-pub(crate) fn atomic<T>(conn: &rusqlite::Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+/// The one transaction helper: `BEGIN IMMEDIATE` at the outermost level, a savepoint inside an
+/// open transaction; rolls back when `f` fails.
+pub fn atomic<T, E: From<Error>>(
+    conn: &rusqlite::Connection,
+    f: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
     let (begin, commit, rollback) = if conn.is_autocommit() {
         ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
     } else {
@@ -153,8 +158,9 @@ pub(crate) fn atomic<T>(conn: &rusqlite::Connection, f: impl FnOnce() -> Result<
             "ROLLBACK TO mono_atomic; RELEASE mono_atomic",
         )
     };
-    conn.execute_batch(begin)?;
-    match f().and_then(|v| conn.execute_batch(commit).map(|()| v).map_err(Into::into)) {
+    let fail = |e: rusqlite::Error| E::from(Error::from(e));
+    conn.execute_batch(begin).map_err(fail)?;
+    match f().and_then(|v| conn.execute_batch(commit).map(|()| v).map_err(fail)) {
         Ok(v) => Ok(v),
         Err(e) => {
             let _ = conn.execute_batch(rollback);
@@ -204,7 +210,7 @@ mod tests {
     #[test]
     fn the_outermost_atomic_holds_the_write_lock_from_its_first_read() {
         let (_dir, a, b) = two_connections();
-        let r = atomic(&a, || {
+        let r = atomic(&a, || -> Result<_> {
             let n: i64 = a.query_row("SELECT count(*) FROM t", [], |r| r.get(0))?;
             let other = b.execute("INSERT INTO t VALUES (1)", []);
             assert!(other.is_err(), "another writer must not slip in");
@@ -222,7 +228,7 @@ mod tests {
             a.query_row("SELECT count(*) FROM t", [], |r| r.get(0))
                 .unwrap()
         };
-        let nested = atomic(&a, || {
+        let nested: Result<()> = atomic(&a, || {
             a.execute("INSERT INTO t VALUES (1)", [])?;
             let inner: Result<()> = atomic(&a, || {
                 a.execute("INSERT INTO t VALUES (2)", [])?;

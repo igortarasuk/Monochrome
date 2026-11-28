@@ -22,9 +22,9 @@ use crate::keymap::{self, Action};
 use crate::kit;
 use crate::kit::avatar::{self, Animal};
 use crate::pages::Page;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::menu as widget;
 use crate::widgets::menu::Trigger;
 use crate::widgets::pixmap::Pixmap;
@@ -999,7 +999,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let mut v = ProjectsView::new(Pool(rt.handle().clone()), None)
+        let mut v = ProjectsView::new(Pool::new(rt.handle().clone()), None)
             .with_search_path(std::ffi::OsString::new());
         let _ = v.boot(Vec::new());
         let _ = v.update(
@@ -1222,7 +1222,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let v = ProjectsView::new(Pool(rt.handle().clone()), None)
+        let v = ProjectsView::new(Pool::new(rt.handle().clone()), None)
             .with_search_path(std::ffi::OsString::new());
         assert!(
             simulator(v.view(Look::DEFAULT, crate::layout::PROJECTS_W, |_| None))
@@ -1268,7 +1268,7 @@ mod tests {
             .worker_threads(1)
             .build()
             .unwrap();
-        let pool = Pool(rt.handle().clone());
+        let pool = Pool::new(rt.handle().clone());
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("m.db");
         let work = tmp.path().join("acme");
@@ -1845,7 +1845,7 @@ mod tests {
             .enable_time()
             .build()
             .unwrap();
-        let pool = Pool(rt.handle().clone());
+        let pool = Pool::new(rt.handle().clone());
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("m.db");
         let settings = mono_core::settings::Settings::open_at(&db).unwrap();

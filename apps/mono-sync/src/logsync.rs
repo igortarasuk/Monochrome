@@ -43,7 +43,7 @@ pub enum LogError {
     #[error("store: {0}")]
     Store(#[from] mono_core::store::Error),
     #[error("queue: {0}")]
-    Queue(#[from] rusqlite::Error),
+    Queue(#[from] crate::queue::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]

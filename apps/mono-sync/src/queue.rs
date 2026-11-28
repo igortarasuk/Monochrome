@@ -64,14 +64,21 @@ const LADDER: Ladder = Ladder {
     steps: &[Step::Sql(SCHEMA)],
 };
 
-fn refused(e: migration::Error) -> rusqlite::Error {
-    match e {
+/// A failure of the profile's sync queue database; the driver's error type stays in this module.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct Error(#[from] rusqlite::Error);
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn refused(e: migration::Error) -> Error {
+    Error(match e {
         migration::Error::Step { sql, .. } | migration::Error::Sql { sql, .. } => sql,
         refusal => rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
             Some(refusal.to_string()),
         ),
-    }
+    })
 }
 
 pub(crate) fn stamp(at: OffsetDateTime) -> String {
@@ -169,7 +176,7 @@ pub fn alive(pid: i64) -> bool {
 }
 
 impl Queue {
-    pub fn open(dir: &Path) -> rusqlite::Result<Self> {
+    pub fn open(dir: &Path) -> Result<Self> {
         let _ = private_dir(dir);
         let _ = private_db(&dir.join(FILE));
         let mut conn = Connection::open(dir.join(FILE))?;
@@ -186,12 +193,7 @@ impl Queue {
         &self.dir
     }
 
-    pub fn enqueue(
-        &self,
-        tenant: &str,
-        session: Option<&str>,
-        rows: &[Row],
-    ) -> rusqlite::Result<usize> {
+    pub fn enqueue(&self, tenant: &str, session: Option<&str>, rows: &[Row]) -> Result<usize> {
         let mut put = self.conn.prepare(
             "INSERT OR IGNORE INTO outbox (tenant, session, actor, clock, kind, body) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -210,7 +212,7 @@ impl Queue {
         Ok(n)
     }
 
-    pub fn live(&self, tenant: &str, session: &str, owner_pid: i64) -> rusqlite::Result<()> {
+    pub fn live(&self, tenant: &str, session: &str, owner_pid: i64) -> Result<()> {
         self.conn.execute(
             "DELETE FROM lost WHERE tenant = ?1 AND session = ?2",
             params![tenant, session],
@@ -223,7 +225,7 @@ impl Queue {
         Ok(())
     }
 
-    pub fn end(&self, tenant: &str, session: &str) -> rusqlite::Result<bool> {
+    pub fn end(&self, tenant: &str, session: &str) -> Result<bool> {
         let n = self.conn.execute(
             "UPDATE live SET ended = 1 WHERE tenant = ?1 AND session = ?2",
             params![tenant, session],
@@ -231,13 +233,14 @@ impl Queue {
         Ok(n > 0)
     }
 
-    pub fn status(&self) -> rusqlite::Result<Status> {
-        let get = |k: &str| -> rusqlite::Result<Option<String>> {
+    pub fn status(&self) -> Result<Status> {
+        let get = |k: &str| -> Result<Option<String>> {
             self.conn
                 .query_row("SELECT value FROM status WHERE key = ?1", params![k], |r| {
                     r.get(0)
                 })
                 .optional()
+                .map_err(Error::from)
         };
         let pid = get("pid")?.and_then(|p| p.parse::<i32>().ok());
         let stopped = get("stopped")?.is_some();
@@ -256,7 +259,7 @@ impl Queue {
         })
     }
 
-    pub fn inbox(&self, after: i64, limit: usize) -> rusqlite::Result<Vec<(i64, String, Row)>> {
+    pub fn inbox(&self, after: i64, limit: usize) -> Result<Vec<(i64, String, Row)>> {
         let mut stmt = self.conn.prepare(
             "SELECT seq, tenant, actor, clock, kind, body, origin FROM inbox WHERE seq > ?1 \
              ORDER BY seq LIMIT ?2",
@@ -277,10 +280,10 @@ impl Queue {
                 ))
             },
         )?;
-        rows.collect()
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub(crate) fn lives(&self) -> rusqlite::Result<Vec<Live>> {
+    pub(crate) fn lives(&self) -> Result<Vec<Live>> {
         let mut stmt = self.conn.prepare(
             "SELECT tenant, session, owner_pid, fencing, expires_at, ended, problem FROM live \
              ORDER BY tenant, session",
@@ -296,10 +299,10 @@ impl Queue {
                 problem: r.get(6)?,
             })
         })?;
-        rows.collect()
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub(crate) fn set_status(&self, key: &str, value: Option<&str>) -> rusqlite::Result<()> {
+    pub(crate) fn set_status(&self, key: &str, value: Option<&str>) -> Result<()> {
         match value {
             Some(v) => self.conn.execute(
                 "INSERT INTO status (key, value) VALUES (?1, ?2) \
@@ -313,7 +316,7 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn pending(&self, limit: usize) -> rusqlite::Result<Vec<Queued>> {
+    pub(crate) fn pending(&self, limit: usize) -> Result<Vec<Queued>> {
         let mut stmt = self.conn.prepare(
             "SELECT seq, tenant, session, actor, clock, kind, body FROM outbox \
              ORDER BY actor, clock, seq LIMIT ?1",
@@ -332,10 +335,10 @@ impl Queue {
                 },
             })
         })?;
-        rows.collect()
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub(crate) fn done(&self, seqs: &[i64]) -> rusqlite::Result<()> {
+    pub(crate) fn done(&self, seqs: &[i64]) -> Result<()> {
         let mut del = self.conn.prepare("DELETE FROM outbox WHERE seq = ?1")?;
         for s in seqs {
             del.execute(params![s])?;
@@ -343,7 +346,7 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn waiting(&self, tenant: &str, session: &str) -> rusqlite::Result<bool> {
+    pub(crate) fn waiting(&self, tenant: &str, session: &str) -> Result<bool> {
         Ok(self
             .conn
             .query_row(
@@ -355,7 +358,7 @@ impl Queue {
             .is_some())
     }
 
-    pub(crate) fn orphan_sessions(&self) -> rusqlite::Result<()> {
+    pub(crate) fn orphan_sessions(&self) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO live (tenant, session, owner_pid, ended) \
              SELECT DISTINCT tenant, session, 0, 1 FROM outbox WHERE session IS NOT NULL",
@@ -364,7 +367,7 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn set_lease(&self, l: &Live) -> rusqlite::Result<()> {
+    pub(crate) fn set_lease(&self, l: &Live) -> Result<()> {
         self.conn.execute(
             "UPDATE live SET fencing = ?3, expires_at = ?4, problem = ?5, ended = ?6 \
              WHERE tenant = ?1 AND session = ?2",
@@ -380,7 +383,7 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn lose(&self, tenant: &str, session: &str) -> rusqlite::Result<()> {
+    pub(crate) fn lose(&self, tenant: &str, session: &str) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO lost (tenant, session) VALUES (?1, ?2)",
             params![tenant, session],
@@ -388,7 +391,7 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn lost(&self, tenant: &str, session: &str) -> rusqlite::Result<bool> {
+    pub(crate) fn lost(&self, tenant: &str, session: &str) -> Result<bool> {
         Ok(self
             .conn
             .query_row(
@@ -400,18 +403,20 @@ impl Queue {
             .is_some())
     }
 
-    pub(crate) fn drop_session(&self, tenant: &str, session: &str) -> rusqlite::Result<usize> {
+    pub(crate) fn drop_session(&self, tenant: &str, session: &str) -> Result<usize> {
         self.conn.execute(
             "DELETE FROM lost WHERE tenant = ?1 AND session = ?2",
             params![tenant, session],
         )?;
-        self.conn.execute(
-            "DELETE FROM outbox WHERE tenant = ?1 AND session = ?2",
-            params![tenant, session],
-        )
+        self.conn
+            .execute(
+                "DELETE FROM outbox WHERE tenant = ?1 AND session = ?2",
+                params![tenant, session],
+            )
+            .map_err(Error::from)
     }
 
-    pub(crate) fn forget(&self, tenant: &str, session: &str) -> rusqlite::Result<()> {
+    pub(crate) fn forget(&self, tenant: &str, session: &str) -> Result<()> {
         self.conn.execute(
             "DELETE FROM live WHERE tenant = ?1 AND session = ?2",
             params![tenant, session],
@@ -419,18 +424,15 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn mark(
-        &self,
-        tenant: &str,
-    ) -> rusqlite::Result<std::collections::BTreeMap<String, u64>> {
+    pub(crate) fn mark(&self, tenant: &str) -> Result<std::collections::BTreeMap<String, u64>> {
         let mut stmt = self
             .conn
             .prepare("SELECT actor, clock FROM mark WHERE tenant = ?1")?;
         let rows = stmt.query_map(params![tenant], |r| Ok((r.get(0)?, uint(r.get(1)?))))?;
-        rows.collect()
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub(crate) fn take_in(&self, tenant: &str, rows: &[Row]) -> rusqlite::Result<usize> {
+    pub(crate) fn take_in(&self, tenant: &str, rows: &[Row]) -> Result<usize> {
         let mut n = 0;
         for r in rows {
             n += self.conn.execute(

@@ -640,7 +640,7 @@ fn view() -> (SearchView, tokio::runtime::Runtime) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    (SearchView::new(Pool(rt.handle().clone()), None), rt)
+    (SearchView::new(Pool::new(rt.handle().clone()), None), rt)
 }
 
 fn msgs(v: &SearchView, act: impl FnOnce(&mut iced_test::Simulator<'_, Msg>)) -> Vec<Msg> {
@@ -1133,7 +1133,7 @@ fn the_pause_after_typing_ends_with_its_ticket() {
         .enable_all()
         .build()
         .unwrap();
-    let mut v = SearchView::new(Pool(rt.handle().clone()), None);
+    let mut v = SearchView::new(Pool::new(rt.handle().clone()), None);
     let _guard = rt.enter();
     let seen = crate::testing::drain(v.effect(Effect::Settle(7)));
     assert!(

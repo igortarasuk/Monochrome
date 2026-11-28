@@ -8,6 +8,7 @@ use anyhow::Context;
 use mono_agents::approver::{Approver, Inbox};
 use mono_agents::audit::AuditStore;
 use mono_agents::broker::{self, ApprovalSink, Broker, VaultSlot};
+use mono_agents::linear::connect;
 use mono_agents::ops::wrap::{self, Wrap};
 use mono_agents::policy::Gatekeeper;
 use mono_agents::proxy::{Hub, Resolve};
@@ -17,7 +18,7 @@ use mono_agents::vault::{EntryKeyring, Keyring, LazyVault, Vault};
 use mono_core::events::Bus;
 use mono_core::settings::{AuditSettings, GeneralSettings, LogLevel, SessionAudit, Settings};
 use mono_core::store::instance::{self, Swept};
-use mono_core::store::secrets;
+use mono_core::store::{self, Store, secrets};
 use mono_git::run::Git;
 use serde_json::{Value, json};
 
@@ -72,33 +73,41 @@ enum Show {
     Json,
 }
 
-fn call(method: &'static str, params: Value, show: Show) -> Result<Command, String> {
-    Ok(Command::Call(Call {
+fn call(method: &'static str, params: Value, show: Show) -> Command {
+    Command::Call(Call {
         method,
         params,
         show,
-    }))
+    })
 }
 
 fn parse(args: Vec<String>) -> Result<Command, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["task", "list"] => return call("task.list", json!({}), Show::Tasks),
-        ["task", "get", id] => return call("task.get", json!({"id": id}), Show::Task),
+        ["task", "list"] => return Ok(call("task.list", json!({}), Show::Tasks)),
+        ["task", "get", id] => return Ok(call("task.get", json!({"id": id}), Show::Task)),
         ["infra", "find", query @ ..] if !query.is_empty() => {
-            return call("infra.find", json!({"query": query.join(" ")}), Show::Nodes);
+            return Ok(call(
+                "infra.find",
+                json!({"query": query.join(" ")}),
+                Show::Nodes,
+            ));
         }
-        ["git", "state", repo] => return call("git.state", json!({"repo": repo}), Show::Json),
+        ["git", "state", repo] => return Ok(call("git.state", json!({"repo": repo}), Show::Json)),
         ["quick", text @ ..] => {
-            return call("app.quick", json!({"text": text.join(" ")}), Show::Json);
+            return Ok(call(
+                "app.quick",
+                json!({"text": text.join(" ")}),
+                Show::Json,
+            ));
         }
         ["mcp"] => return Ok(Command::Mcp(None)),
         ["mcp", "--session", id] if is_uuid(id) => {
             return Ok(Command::Mcp(Some((*id).to_owned())));
         }
         ["exec-clean", "--", program, rest @ ..] if Path::new(program).is_absolute() => {
-            let argv = std::iter::once(program).chain(rest);
-            return Ok(Command::ExecClean(argv.map(|w| (*w).to_owned()).collect()));
+            let line = std::iter::once(program).chain(rest);
+            return Ok(Command::ExecClean(line.map(|w| (*w).to_owned()).collect()));
         }
         ["exec-clean", ..] => return Err(HELPER_USAGE.into()),
         ["tool-exec", rest @ ..] => {
@@ -570,6 +579,26 @@ fn read_boot(db: Option<&Path>) -> Boot {
     }
 }
 
+fn store_drift(store: &Store) -> Vec<String> {
+    store
+        .drift()
+        .unwrap_or_else(|e| vec![format!("not compared: {e:#}")])
+}
+
+fn warn_on_drift(db: Option<&Path>) {
+    let Some(db) = db else {
+        return;
+    };
+    match Store::open(db) {
+        Ok(store) => {
+            for line in store_drift(&store) {
+                tracing::warn!(path = %db.display(), "store schema drift: {line}");
+            }
+        }
+        Err(e) => tracing::info!(path = %db.display(), "no store to compare: {e:#}"),
+    }
+}
+
 fn claim_store(db: Option<&Path>, now: time::OffsetDateTime) -> Option<instance::Claim> {
     let claim = match instance::claim(db?, now) {
         Ok(c) => c,
@@ -620,7 +649,11 @@ fn main() -> anyhow::Result<()> {
     let (offset, warning) = or_utc(time::UtcOffset::current_local_offset());
     let command = parse(std::env::args().skip(1).collect()).map_err(anyhow::Error::msg)?;
     let login = matches!(command, Command::App(_)).then(login_path::import);
-    let db = mono_ui::repo::jobs::store_path();
+    let db = store::location::default_path(
+        std::env::var_os("MONOCHROME_DB"),
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("HOME"),
+    );
     let boot = if matches!(command, Command::App(_)) {
         let boot = read_boot(db.as_deref());
         let dir = logfile::dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"));
@@ -675,6 +708,7 @@ fn main() -> anyhow::Result<()> {
         }
         Command::App(paths) => {
             prepare_redaction();
+            warn_on_drift(db.as_deref());
             let claim = claim_store(db.as_deref(), time::OffsetDateTime::now_utc());
             let bus = Bus::new();
             let keyring = Box::new(EntryKeyring::os());
@@ -688,7 +722,7 @@ fn main() -> anyhow::Result<()> {
             let proxies = proxy_runtime();
             let approvals = approvals();
             let (path, home) = (std::env::var_os("PATH"), std::env::var_os("HOME"));
-            let config = broker_config(path.clone(), home.clone(), runtime_dir.as_deref());
+            let config = broker_config(path, home.clone(), runtime_dir.as_deref());
             match broker::sweep_secret_files(&config.secret_dir) {
                 0 => {}
                 n => tracing::info!(n, "stale secret files of a crashed run removed"),
@@ -745,7 +779,7 @@ fn main() -> anyhow::Result<()> {
                     .with_diagnostics(diagnostics.clone());
             let path_env = std::env::var_os("PATH").unwrap_or_default();
             let linear = db.clone().map(|store| LinearAccess {
-                client: Arc::new(move || mono_ui::linear_client(&store)),
+                client: Arc::new(move || connect::client_with(&store)),
                 path_env: path_env.clone(),
                 offset,
             });

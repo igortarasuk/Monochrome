@@ -128,10 +128,14 @@ impl Pair {
         }
     }
 
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "callers build the request inline"
+    )]
     fn sync(&self, req: OpRequest) -> crate::ops::Result<OpOutcome> {
         let root = self.s.root();
         let snap = snapshot(&self.s.git, &root, 1).unwrap();
-        apply(&self.s.git, &root, &snap, &Self::policy(), req)
+        apply(&self.s.git, &root, &snap, &Self::policy(), &req)
     }
 }
 
@@ -154,7 +158,7 @@ fn the_reads_agree_with_git_on_a_real_worktree() {
         .into_iter()
         .map(|c| c.id)
         .collect();
-    assert_eq!(ids, [one.clone(), two.clone()]);
+    assert_eq!(ids, [one, two]);
     let marks = cherry(git, &root, "HEAD", &tip).unwrap();
     assert!(marks.iter().all(|c| !c.applied));
     let files = diff_range(git, &root, &main, &tip).unwrap();
@@ -323,7 +327,7 @@ fn a_sync_on_a_stale_head_or_with_bad_ids_is_refused_before_git() {
     let snap = snapshot(&p.s.git, &root, 1).unwrap();
     p.s.sh(&["checkout", "-q", "--detach"]);
     let req = OpRequest::FastForward { to: tip.clone() };
-    let err = apply(&p.s.git, &root, &snap, &Pair::policy(), req).unwrap_err();
+    let err = apply(&p.s.git, &root, &snap, &Pair::policy(), &req).unwrap_err();
     assert!(
         matches!(
             err,

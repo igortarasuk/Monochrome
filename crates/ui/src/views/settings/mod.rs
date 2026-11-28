@@ -27,8 +27,8 @@ use crate::icons::ui::Ui;
 use crate::kit;
 use crate::kit::avatar;
 use crate::kit::row::RowState;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::{Pool, store_path};
 use crate::widgets::pixmap::Pixmap;
 use crate::widgets::virtual_list::{VirtualList, px};
 use mono_core::domain::RepoId;
@@ -108,6 +108,7 @@ pub(crate) enum Msg {
 pub(crate) struct SettingsView {
     pool: Pool,
     settings: Option<SettingsRef>,
+    db: Option<PathBuf>,
     pub(crate) model: SettingsModel,
     repo_list: VirtualList,
     env: env::EnvModel,
@@ -135,6 +136,7 @@ impl SettingsView {
         Self {
             pool,
             settings: None,
+            db: None,
             model: SettingsModel::default(),
             repo_list: VirtualList::rows(REPO_LIST),
             env: env::EnvModel::default(),
@@ -200,6 +202,7 @@ impl SettingsView {
         self.look_asked += 1;
         let seq = self.look_asked;
         let pool = self.pool.clone();
+        self.db.clone_from(&db);
         Task::future(async move {
             let r = pool.run(move || jobs::boot(db)).await;
             Msg::Booted(seq, r.unwrap_or(Err("the settings job stopped".into())))
@@ -469,10 +472,11 @@ impl SettingsView {
     }
 
     fn run(&self, effect: Effect) -> Task<Msg> {
+        let db = self.db.clone();
         Task::future(run_effect(
             self.pool.clone(),
             self.settings.clone(),
-            store_path,
+            move || db,
             effect,
         ))
     }
@@ -1679,7 +1683,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        (Pool(rt.handle().clone()), rt)
+        (Pool::new(rt.handle().clone()), rt)
     }
 
     fn repo(path: &str) -> Repo {

@@ -15,10 +15,10 @@ use mono_core::store::{repos, tasks, workstreams};
 use time::macros::datetime;
 
 use super::*;
+use crate::pool::Pool;
 use crate::tabs::Tab;
 use crate::testing::geometry::{inside, row_order};
 use crate::testing::{drain, put};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::WorkspaceTab;
 use crate::views::repo::{Msg as RepoMsg, RepoView};
 use crate::views::session::choice::Knob;
@@ -568,7 +568,7 @@ fn opening(
         path: Some(format!("{}:/usr/bin:/bin", bin.display()).into()),
         ..SessionEnv::default()
     };
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let v = RepoView::new(
         id,
         "acme".into(),
@@ -1870,7 +1870,7 @@ fn pressing_a_chip_reports_which_chip_was_pressed() {
 
 fn lost_pool() -> Pool {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
     pool
 }

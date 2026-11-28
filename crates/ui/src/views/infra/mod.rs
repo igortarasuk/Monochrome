@@ -11,8 +11,8 @@ use iced::{Element, Task};
 use mono_core::domain::RepoId;
 
 use self::model::{Effect, InfraModel, Pane, Project};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 const LIST_ID: &str = "infra-list";

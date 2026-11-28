@@ -339,7 +339,7 @@ pub fn unquote(s: &str) -> String {
                         i += 1;
                     }
                 }
-                v as u8
+                v.to_le_bytes()[0]
             }
             other => other,
         });
@@ -377,6 +377,7 @@ mod tests {
 
     #[test]
     fn cached_fixture_has_every_case() {
+        use LineKind::*;
         let files = parse_diff(&fixture("diff/diff-cached.txt")).unwrap();
         let paths: Vec<&str> = files.iter().map(FileDiff::path).collect();
         assert_eq!(
@@ -420,7 +421,6 @@ mod tests {
         );
         assert_eq!(h.section, "i");
         let kinds: Vec<LineKind> = h.lines.iter().map(|l| l.kind).collect();
-        use LineKind::*;
         assert_eq!(kinds, [Context, Context, Context, Removed, Added, Context]);
 
         let main = by_path(&files, "main.rs");

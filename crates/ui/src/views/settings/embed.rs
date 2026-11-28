@@ -7,8 +7,8 @@ use mono_core::store::vectors::{self, Embedding};
 
 use super::sync::{FIELD_EM, head, note, row_of};
 use crate::kit;
+use crate::pool::Pool;
 use crate::theme::{self, Look};
-use crate::views::repo::jobs::Pool;
 
 pub(crate) const EMBEDDINGS: &str = "Embeddings";
 pub(crate) const HOST: &str = "Host";

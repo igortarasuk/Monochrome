@@ -1,18 +1,15 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
 
 use mono_core::domain::{Repo, Skill, SkillId};
 use mono_core::store::skill_review::{self, Answer};
 use mono_core::store::{Store, skills};
+use mono_git::parse::cat_file::Entry;
+use mono_git::read;
 use mono_git::run::Git;
 
 use super::Result;
 use super::materialise::{DIR, render, valid_name};
-use super::stale::{Entry, batch_check};
-
-const TIMEOUT: Duration = Duration::from_secs(30);
-const LIMIT: usize = 8 << 20;
 
 pub fn head_blobs(
     git: &Git,
@@ -30,7 +27,7 @@ pub fn head_blobs(
     if paths.is_empty() {
         return Ok(HashMap::new());
     }
-    let entries = batch_check(git, &repo.path, &paths, TIMEOUT, LIMIT)?;
+    let entries = read::blobs_at_head(git, &repo.path, &paths)?;
     Ok(paths
         .into_iter()
         .zip(entries)

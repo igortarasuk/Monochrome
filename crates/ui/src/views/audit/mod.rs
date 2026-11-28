@@ -27,8 +27,8 @@ pub(crate) use self::view::{
     BLOCK_IDS, CLEAR_ID, DETAIL_ID, EXPAND_IDS, FILTERS_ID, FULL_ID, NAV_ID, QUERY_ID, RULE_ID,
     RULE_TEXT_ID, nav_width, pair_side, pane_title, widths,
 };
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 const SETTLE: Duration = Duration::from_millis(150);

@@ -206,7 +206,7 @@ fn audit_with(
     let store = Arc::new(AuditStore::open(&dir.path().join("audit.db"), None).unwrap());
     fill(&store);
     app.audit = crate::views::audit::AuditView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some(store.clone()),
         Some(dir.path().join("settings.db")),
         time::UtcOffset::UTC,
@@ -887,7 +887,7 @@ fn the_session_link_opens_the_project_and_its_row_survives_the_load() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
-        pool: Pool(rt.handle().clone()),
+        pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });
     let repo = RepoId::new();

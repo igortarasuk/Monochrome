@@ -6,8 +6,8 @@ use iced_test::selector::Candidate;
 use mono_core::events::Bus;
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{drain, settings, simulator};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::RepoModel;
 use crate::views::repo::model::fixtures::loaded;
 use crate::views::session::agent::OwnWorktree;
@@ -25,7 +25,7 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = model;
@@ -807,7 +807,7 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
         "r".into(),
         s.root.clone(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = loaded();
@@ -1119,7 +1119,7 @@ fn a_session_opened_from_the_list_shows_its_own_folder_after_it_committed() {
         "r".into(),
         root,
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = loaded();

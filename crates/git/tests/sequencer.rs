@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration test")]
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -30,13 +31,17 @@ impl Env {
         snapshot(&self.git, d, 1).unwrap()
     }
 
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "callers build the request inline"
+    )]
     fn apply(&self, d: &Path, req: OpRequest) -> Result<OpOutcome, Error> {
         let policy = Policy {
             default_branch: "trunk".into(),
             direct_commits_allowed: false,
             remote: None,
         };
-        apply(&self.git, d, &self.snap(d), &policy, req)
+        apply(&self.git, d, &self.snap(d), &policy, &req)
     }
 
     fn try_git(&self, d: &Path, argv: &[&str]) -> bool {

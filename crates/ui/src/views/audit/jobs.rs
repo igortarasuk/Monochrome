@@ -1,14 +1,14 @@
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use mono_agents::audit::{AuditStore, Detail, Filters, Hit, Traffic};
-use mono_agents::policy::Gatekeeper;
+use mono_agents::policy::{AddRuleError, Gatekeeper};
 use mono_core::domain::RepoId;
-use mono_core::redact::{Ctx, Rule, RuleError, Rules, check_one, validate};
+use mono_core::redact::{Ctx, Rule, RuleError, Rules, check_one};
 use mono_core::settings::{
-    Scope, SessionAudit, Setting, Settings, pin_to_project, project_key, rules_for, stored_rules,
-    stored_rules_marked, write_shrinking,
+    Scope, SessionAudit, Settings, edit_rules, edit_rules_marked, pin_to_project, project_key,
+    rules_for, stored_rules_marked,
 };
 use mono_git::parse::log::Commit;
 use mono_git::read;
@@ -434,8 +434,8 @@ pub(super) fn save_rule(
                 rule.id = format!("{base}-session-{n}");
                 match gate.add_session_rule(session, rule.clone()) {
                     Ok(()) => return Ok(format!("Saved as {} for this session", rule.id)),
-                    Err(e) if e.contains("used already") => last = e,
-                    Err(e) => return Err(e),
+                    Err(e @ AddRuleError::IdUsed(_)) => last = e.to_string(),
+                    Err(e) => return Err(e.to_string()),
                 }
             }
             return Err(last);
@@ -450,34 +450,23 @@ pub(super) fn save_rule(
         }
     };
     let settings = settings_at(db)?;
-    let _one = RULES_WRITE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut rules = stored_rules(&settings).map_err(mono_core::err::text)?;
-    let taken: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
-    rule.id = free_id(&taken, base);
-    let id = rule.id.clone();
-    rules.insert(0, rule);
-    write_rules(&settings, &rules)?;
+    let id = edit_rules(&settings, |mut rules| {
+        let taken: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
+        rule.id = free_id(&taken, base);
+        let id = rule.id.clone();
+        rules.insert(0, rule);
+        Ok((rules, id))
+    })
+    .map_err(mono_core::err::text)?;
     Ok(format!(
         "Saved as {id} for {place}; sessions started now use it"
     ))
 }
 
-static RULES_WRITE: Mutex<()> = Mutex::new(());
-
 const SESSION_IDS: usize = 64;
 
 pub(super) const STALE: &str =
     "The rules changed since this page read them; read again, then change them";
-
-fn write_rules(settings: &Settings, rules: &[Rule]) -> Result<(), String> {
-    let text = serde_json::to_string(rules).map_err(mono_core::err::text)?;
-    let parsed = Setting::AuditRules.parse(&text)?;
-    settings
-        .write(&Scope::Global, Setting::AuditRules, &parsed)
-        .map_err(mono_core::err::text)
-}
 
 fn scope_of(scope: Option<RepoId>) -> Scope {
     scope.map_or(Scope::Global, Scope::Repo)
@@ -552,20 +541,13 @@ pub(super) fn save_rules(
     rules: &[Rule],
 ) -> Result<Listed, String> {
     let settings = settings_at(db)?;
-    let _one = RULES_WRITE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (all, refused) = stored_rules_marked(&settings).map_err(mono_core::err::text)?;
-    if rules_for(&all, &scope_of(scope)) != base {
-        return Err(STALE.into());
-    }
-    let out = merged(&all, scope, rules)?;
-    if refused.is_empty() {
-        validate(&out).map_err(mono_core::err::text)?;
-        write_rules(&settings, &out)?;
-    } else {
-        write_shrinking(&settings, &out).map_err(mono_core::err::text)?;
-    }
+    edit_rules_marked(&settings, |all, _| {
+        if rules_for(all, &scope_of(scope)) != base {
+            return Err(STALE.into());
+        }
+        Ok((merged(all, scope, rules)?, ()))
+    })
+    .map_err(mono_core::err::text)?;
     load_rules(db, scope)
 }
 

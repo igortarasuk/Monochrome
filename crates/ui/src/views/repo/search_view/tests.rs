@@ -6,10 +6,10 @@ use iced::{Element, Task};
 use mono_core::events::Bus;
 use mono_git::search::Hit;
 
-use super::super::jobs::Pool;
 use super::super::model::fixtures::{at, loaded};
 use super::super::tests::{pump, real_view};
 use super::*;
+use crate::pool::Pool;
 use crate::tabs::Tab;
 use crate::testing::ph;
 
@@ -22,7 +22,7 @@ fn view_with(m: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = m;

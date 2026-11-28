@@ -1,6 +1,5 @@
 use super::*;
 use mono_agents::vault::KeyringError;
-use mono_core::store::{Store, secrets};
 use zeroize::Zeroizing;
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -17,6 +16,19 @@ fn a_known_offset_is_kept_and_an_unknown_one_becomes_utc_with_a_warning() {
         warning.as_deref(),
         Some("local time offset unknown, using UTC: no tz database")
     );
+}
+
+#[test]
+fn a_store_that_matches_the_migrations_has_no_drift_and_a_stray_table_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mono.db");
+    let store = Store::open(&path).unwrap();
+    assert!(store_drift(&store).is_empty());
+    store
+        .conn()
+        .execute_batch("CREATE TABLE stray (x)")
+        .unwrap();
+    assert_eq!(store_drift(&store), ["stray: not in the migrations"]);
 }
 
 #[test]
@@ -577,7 +589,7 @@ fn a_migration_that_cannot_write_the_vault_file_names_its_step() {
     std::fs::write(blocker.join("x"), b"x").unwrap();
     let slot = VaultSlot::default();
     let keyring = Box::new(MemKeyring::default());
-    let err = install_vault(Some(db.clone()), keyring, WAIT, &slot).unwrap_err();
+    let err = install_vault(Some(db), keyring, WAIT, &slot).unwrap_err();
     assert!(err.starts_with("vault migrate:"), "{err}");
     assert!(!err.contains("tok-plain-value"), "{err}");
     assert!(slot.get().is_none());

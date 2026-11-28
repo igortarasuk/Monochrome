@@ -1,41 +1,30 @@
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use mono_core::domain::{RepoId, Skill, SkillId};
 use mono_core::store::{Store, notes, profiles, skills};
+use mono_git::read;
 use mono_git::run::Git;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 pub const SHADOWS: &str = "shadows";
 pub const NAME: &str = ".monochrome";
-const QUERY: Duration = Duration::from_secs(10);
 const HASH_HEX: usize = 12;
 const STEM_MAX: usize = 40;
 const OWNED: &str = "Written by Monochrome from this project's memory; edits here are overwritten.";
 
 pub fn identity(git: &Git, project: &Path) -> String {
-    let url = git
-        .run(project, &["remote", "get-url", "origin"], QUERY)
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    let url = read::remote_url(git, project, "origin").ok();
     if let Some(url) = url.filter(|u| !u.is_empty()) {
         return normal_url(&url);
     }
-    let roots = git.run(project, &["rev-list", "--max-parents=0", "HEAD"], QUERY);
-    if let Some(first) = roots
+    if let Some(first) = read::root_commits(git, project)
         .ok()
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .last()
-                .map(str::to_owned)
-        })
-        .filter(|l| !l.trim().is_empty())
+        .and_then(|roots| roots.last().cloned())
     {
-        return format!("commit:{}", first.trim());
+        return format!("commit:{first}");
     }
     let path = project
         .canonicalize()

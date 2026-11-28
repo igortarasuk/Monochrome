@@ -3,10 +3,10 @@ use time::macros::datetime;
 
 use super::*;
 use crate::testing::put;
-use crate::views::board::jobs::NO_KEY;
 use crate::views::board::jobs::tests::{db, fixture, serve, set};
 use crate::views::calendar::model::draft::{Draft, Edit};
 use crate::views::calendar::model::tests::{NOW, sample_doc};
+use mono_agents::linear::connect::NO_KEY;
 use time::macros::date;
 
 fn linked(endpoint: &str) -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf) {

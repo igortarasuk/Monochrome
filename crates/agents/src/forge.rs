@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mono_core::domain::{MergeRequest, MergeRequestState};
+use mono_git::read;
 use mono_git::run::{Git, GitError, redact};
 
 pub mod create_mr;
@@ -189,18 +190,7 @@ pub(crate) fn json_error(stderr: &str) -> Option<String> {
 }
 
 pub fn forge_remote(git: &Git, repo: &Path, default: &str) -> String {
-    let configured = |branch: &str| {
-        let key = format!("branch.{branch}.remote");
-        let out = git.run(repo, &["config", "--get", &key], QUERY).ok()?;
-        let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        (!name.is_empty() && name != ".").then_some(name)
-    };
-    let branch = git
-        .run(repo, &["symbolic-ref", "--short", "-q", "HEAD"], QUERY)
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .filter(|b| !b.is_empty());
-    let own = branch.and_then(|b| configured(&b));
+    let own = read::current_branch(git, repo).and_then(|b| read::branch_remote(git, repo, &b));
     let followed = mono_git::base::remote_for(git, repo, default);
     mono_git::base::choose_remote(own.as_deref(), followed.as_deref())
 }
@@ -209,8 +199,7 @@ pub fn origin_url(git: &Git, repo: &Path, default: Option<&str>) -> Result<Strin
     let guessed = default.map_or_else(|| mono_git::base::guess_default(git, repo), str::to_owned);
     let default = guessed.as_str();
     let remote = forge_remote(git, repo, default);
-    let out = git.run(repo, &["remote", "get-url", &remote], QUERY)?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    Ok(read::remote_url(git, repo, &remote)?)
 }
 
 pub(crate) fn pick(mut found: Vec<MergeRequest>) -> Option<MergeRequest> {

@@ -10,9 +10,10 @@ use mono_core::domain::MonoId;
 use time::UtcOffset;
 
 use self::page::{Effect, Msg, PageModel};
+use crate::pool::Pool;
 use crate::theme::Look;
 use crate::views::projects::monos::MonoRow;
-use crate::views::repo::jobs::{Pool, open_settings_at};
+use crate::views::repo::jobs::open_settings_at;
 use crate::widgets::virtual_list::VirtualList;
 
 const LIST: &str = "monos-sessions";

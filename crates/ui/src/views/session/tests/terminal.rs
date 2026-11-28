@@ -35,7 +35,7 @@ fn a_paste_goes_to_the_shell_bracketed_as_it_asked_and_focuses_it() {
     let mut empty = page(Some("/bin/sh"));
     assert!(!empty.paste_into_shell("ls"));
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id, rx) = shell_page();
     assert_eq!(id, 1);
@@ -51,7 +51,7 @@ fn a_paste_goes_to_the_shell_bracketed_as_it_asked_and_focuses_it() {
 #[test]
 fn a_queued_paste_waits_for_a_bracketed_prompt_and_goes_once() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, _, rx) = shell_page();
     let _ = v.paste_when_ready("cd acme\nls".into(), &pool);
@@ -65,7 +65,7 @@ fn a_queued_paste_waits_for_a_bracketed_prompt_and_goes_once() {
 #[test]
 fn a_queued_line_goes_with_the_first_frame() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, _, rx) = shell_page();
     let _ = v.paste_when_ready("ls".into(), &pool);
@@ -76,7 +76,7 @@ fn a_queued_line_goes_with_the_first_frame() {
 #[test]
 fn a_queued_line_with_a_bare_cr_waits_too() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, _, rx) = shell_page();
     let _ = v.paste_when_ready("ls\rrm -rf x".into(), &pool);
@@ -90,7 +90,7 @@ fn a_queued_line_with_a_bare_cr_waits_too() {
 #[test]
 fn a_refused_paste_offers_first_line_run_and_copy() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id, rx) = shell_page();
     let _ = drain(v.update(frame(false), &c));
@@ -132,7 +132,7 @@ fn a_refused_paste_offers_first_line_run_and_copy() {
 #[test]
 fn a_clipboard_paste_goes_through_the_same_check() {
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id, rx) = shell_page();
     let _ = drain(v.update(frame(false), &c));
@@ -199,7 +199,7 @@ fn a_code_blocks_send_button_stays_left_of_the_scrollbar() {
 fn the_wheel_and_the_bar_reach_the_shell() {
     use crate::views::session::model::Scrolled;
     let rt = runtime();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
     let (mut v, id, rx) = shell_page();
     settle(

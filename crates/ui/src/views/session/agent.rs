@@ -21,7 +21,8 @@ use mono_git::state::{HeadState, Snapshot};
 use tokio::sync::mpsc;
 
 use super::resolve;
-use crate::views::repo::jobs::{self, Pool};
+use crate::pool::Pool;
+use crate::views::repo::jobs;
 
 #[derive(Clone)]
 pub(crate) struct AgentSpec {
@@ -62,7 +63,14 @@ pub(crate) struct Continue {
 pub(crate) struct Failed {
     pub(crate) text: String,
     pub(crate) current_helps: bool,
-    pub(crate) refused: bool,
+    pub(crate) cause: Cause,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Plain,
+    Refused,
+    WorktreeDeleted,
 }
 
 impl From<String> for Failed {
@@ -70,7 +78,7 @@ impl From<String> for Failed {
         Self {
             text,
             current_helps: false,
-            refused: false,
+            cause: Cause::Plain,
         }
     }
 }
@@ -183,7 +191,7 @@ fn place(
     r.map(Some).map_err(|why| Failed {
         text: why.to_string(),
         current_helps: why.offers_current(),
-        refused: false,
+        cause: Cause::Plain,
     })
 }
 
@@ -708,7 +716,7 @@ pub(crate) fn open(mut spec: AgentSpec) -> Result<Started, Failed> {
 }
 
 fn reopen(mut spec: AgentSpec, c: Continue) -> Result<Started, Failed> {
-    let cwd = continue_place(&c.cwd, &spec.repo.root).map_err(Failed::from)?;
+    let cwd = continue_place(&c.cwd, &spec.repo.root)?;
     spec.send_opening = true;
     let recorder = match (&spec.store_dir, c.session) {
         (Some(dir), _) if c.fork => {
@@ -760,11 +768,14 @@ fn reopen(mut spec: AgentSpec, c: Continue) -> Result<Started, Failed> {
 
 pub(crate) const WORKTREE_DELETED: &str = "Worktree deleted. Session is read-only.";
 
-pub(crate) fn continue_place(cwd: &Path, root: &Path) -> Result<PathBuf, String> {
+pub(crate) fn continue_place(cwd: &Path, root: &Path) -> Result<PathBuf, Failed> {
     match vanished(cwd, root) {
         None => Ok(cwd.to_owned()),
-        Some(why) if cwd == root => Err(why),
-        Some(_) => Err(WORKTREE_DELETED.to_owned()),
+        Some(why) if cwd == root => Err(why.into()),
+        Some(_) => Err(Failed {
+            cause: Cause::WorktreeDeleted,
+            ..WORKTREE_DELETED.into()
+        }),
     }
 }
 
@@ -901,7 +912,7 @@ fn proceed(mut p: Paused, branch: Option<String>) -> Result<Started, Failed> {
             notes,
             cwd: p.cwd,
         }))),
-        Err(f) if f.refused => {
+        Err(f) if f.cause == Cause::Refused => {
             end_start(
                 &p.spec,
                 p.recorder.as_ref(),
@@ -1020,7 +1031,7 @@ fn run(
             SpawnError::Refused(why) => Failed {
                 text: why,
                 current_helps: false,
-                refused: true,
+                cause: Cause::Refused,
             },
             e => Failed::from(mono_core::err::text(e)),
         })?;

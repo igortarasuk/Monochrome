@@ -16,7 +16,7 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 const MAX_DELAY: Duration = Duration::from_secs(1);
 
 pub struct Watcher {
-    watcher: Option<RecommendedWatcher>,
+    notifier: Option<RecommendedWatcher>,
     worker: Option<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
 }
@@ -54,10 +54,10 @@ impl Watcher {
         let flag = stop.clone();
         let worker = std::thread::Builder::new()
             .name("mono-git-watch".into())
-            .spawn(move || worker(rx, handle, git, bus, flag))
+            .spawn(move || worker(&rx, &handle, &git, &bus, &flag))
             .map_err(|e| WatchError::Snapshot(snapshot_io(&root, e)))?;
         Ok(Self {
-            watcher: Some(watcher),
+            notifier: Some(watcher),
             worker: Some(worker),
             stop,
         })
@@ -67,7 +67,7 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        drop(self.watcher.take());
+        drop(self.notifier.take());
         if let Some(w) = self.worker.take() {
             let end = Instant::now() + Duration::from_millis(100);
             while !w.is_finished() && Instant::now() < end {
@@ -95,25 +95,19 @@ fn snapshot_io(path: &Path, source: std::io::Error) -> SnapshotError {
     }
 }
 
-fn worker(
-    rx: mpsc::Receiver<()>,
-    handle: Arc<RepoHandle>,
-    git: Git,
-    bus: Bus,
-    stop: Arc<AtomicBool>,
-) {
+fn worker(rx: &mpsc::Receiver<()>, handle: &RepoHandle, git: &Git, bus: &Bus, stop: &AtomicBool) {
     while rx.recv().is_ok() {
         let first = Instant::now();
         loop {
             let left = MAX_DELAY.saturating_sub(first.elapsed()).min(DEBOUNCE);
             match rx.recv_timeout(left) {
-                Ok(()) if first.elapsed() < MAX_DELAY => continue,
+                Ok(()) if first.elapsed() < MAX_DELAY => {}
                 Ok(()) | Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
         let generation = handle.next_generation();
-        match snapshot(&git, handle.path(), generation) {
+        match snapshot(git, handle.path(), generation) {
             Ok(_) if stop.load(Ordering::SeqCst) => return,
             Ok(s) => {
                 if !handle.publish(s) {
@@ -237,6 +231,10 @@ mod tests {
         }
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the shape notify hands to a watcher callback"
+    )]
     fn ev(kind: EventKind, paths: &[&str]) -> notify::Result<notify::Event> {
         let mut e = notify::Event::new(kind);
         for p in paths {

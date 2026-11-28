@@ -27,7 +27,7 @@ fn page(look: Look) -> (CalendarView, tokio::runtime::Runtime) {
         .build()
         .unwrap();
     let mut v = CalendarView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
         time::UtcOffset::UTC,
     )
@@ -613,7 +613,7 @@ fn the_page_says_what_it_waits_for() {
         .build()
         .unwrap();
     let mut v = CalendarView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some("/nonexistent/store.db".into()),
         time::UtcOffset::UTC,
     );
@@ -1382,7 +1382,7 @@ fn a_pool_that_is_gone_ends_every_effect_with_its_own_words() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
     let mut v = CalendarView::new(pool, None, time::UtcOffset::UTC).with_search_path(no_browser());
     let doc = Arc::new(sample_doc());
@@ -1404,7 +1404,7 @@ fn a_view_without_a_store_starts_no_read_and_blames_no_token() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let mut v = CalendarView::new(Pool(rt.handle().clone()), None, time::UtcOffset::UTC)
+    let mut v = CalendarView::new(Pool::new(rt.handle().clone()), None, time::UtcOffset::UTC)
         .with_search_path(no_browser());
     let _ = v.open();
     assert!(!v.model.loading, "no read was scheduled");
@@ -1784,7 +1784,11 @@ fn the_hours_effect_reads_the_time_store_and_adds_the_figures() {
         .worker_threads(1)
         .build()
         .unwrap();
-    let mut v = CalendarView::new(Pool(rt.handle().clone()), Some(db), time::UtcOffset::UTC);
+    let mut v = CalendarView::new(
+        Pool::new(rt.handle().clone()),
+        Some(db),
+        time::UtcOffset::UTC,
+    );
     let doc = Arc::new(sample_doc());
     let fx = Effect::LoadHours { ask: 7, doc };
     let said = format!("{:?}", drain(v.effect(fx)));

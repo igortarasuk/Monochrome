@@ -7,7 +7,7 @@ use super::super::branch_view::local_row;
 use super::super::model::fixtures::{linear, on_feature, open_mr, orphan};
 use super::super::model::{Gen, MrEnd, MrLink, OpEnd};
 use super::*;
-use crate::views::repo::jobs::Pool;
+use crate::pool::Pool;
 use mono_core::events::{Bus, Event};
 
 const L: Look = Look::DEFAULT;
@@ -21,7 +21,7 @@ fn view_with(model: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = model;
@@ -534,7 +534,7 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
         "repo".into(),
         dir.join("repo"),
         Some(db),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     pump(&mut v, |v| v.boot());

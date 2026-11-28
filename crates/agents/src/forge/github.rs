@@ -111,11 +111,8 @@ impl GithubSource {
 impl ModeSource for GithubSource {
     fn can_push_default(&self, repo: &Path, default: &str) -> Option<bool> {
         let remote = super::forge_remote(&self.git, repo, default);
-        let url = self
-            .git
-            .run(repo, &["remote", "get-url", &remote], QUERY)
-            .ok()?;
-        let slug = slug_of(&String::from_utf8_lossy(&url.stdout))?;
+        let url = mono_git::read::remote_url(&self.git, repo, &remote).ok()?;
+        let slug = slug_of(&url)?;
         let body = self.runner.run(repo, &repo_argv(&slug), QUERY).ok()?;
         if !can_push(&body).ok()? {
             return Some(false);

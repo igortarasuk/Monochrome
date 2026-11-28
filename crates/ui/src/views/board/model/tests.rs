@@ -685,8 +685,10 @@ fn a_pull_reports_and_reloads_or_says_why_not() {
     assert_eq!(notice(&m), "Linear: 1 new");
     m.update(Msg::Action(BoardAction::Pull));
     assert!(
-        m.update(Msg::Pulled(Err(super::super::jobs::NO_KEY.into())))
-            .is_empty()
+        m.update(Msg::Pulled(
+            Err(mono_agents::linear::connect::NO_KEY.into())
+        ))
+        .is_empty()
     );
     assert_eq!(notice(&m), "set the Linear API token in Settings");
     assert!(m.notice.as_ref().unwrap().error);

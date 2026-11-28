@@ -3,7 +3,7 @@ use mono_agents::forge::{Job, Pipeline, StageStatus, Status};
 use mono_core::events::Bus;
 
 use super::*;
-use crate::views::repo::jobs::Pool;
+use crate::pool::Pool;
 use crate::views::repo::model::fixtures::at;
 
 const L: Look = Look::DEFAULT;
@@ -46,7 +46,7 @@ fn view_with(p: Option<Pipeline>, open: bool) -> (RepoView, tokio::runtime::Runt
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model.snapshot = Some(at(1));

@@ -25,6 +25,8 @@ pub(crate) fn git() -> Git {
         .with_env("GIT_COMMITTER_EMAIL", "dev@example.com")
 }
 
+const GIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn run(dir: &Path, argv: &[&str]) {
     git().run(dir, argv, GIT_WAIT).unwrap();
 }

@@ -7,8 +7,9 @@ use iced::advanced::renderer::Headless;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 
 use super::*;
+use crate::pool::Pool;
 use crate::views::repo::diff::{DiffDoc, DiffKey};
-use crate::views::repo::jobs::{self, Pool};
+use crate::views::repo::jobs;
 use crate::views::repo::model::fixtures::loaded;
 use crate::widgets::virtual_list::Port;
 
@@ -70,7 +71,7 @@ fn diff_job(git: mono_git::run::Git, root: &Path, oid: &str) -> (DiffDoc, Durati
         .worker_threads(1)
         .build()
         .unwrap();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (root, oid) = (root.to_owned(), oid.to_owned());
     let at = Instant::now();
     let doc = iced::futures::executor::block_on(pool.run(move || {
@@ -185,7 +186,7 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
     );
     v.model = m;

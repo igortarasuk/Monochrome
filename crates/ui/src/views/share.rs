@@ -656,58 +656,22 @@ pub(crate) fn send(
     Ok(format!("shared to {to}"))
 }
 
-static PUBLISHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 pub(crate) fn publish_team(db: Option<&Path>) -> Result<usize, String> {
-    let _one = PUBLISHING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let data = db
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let store = open(db)?;
     let git = git_for(db)?;
     let audit = crate::wiring::current().audit;
-    let now = time::OffsetDateTime::now_utc();
-    let said = |e: mono_sync::share::ShareError| e.to_string();
-    let mut sent = 0;
-    for profile in mono_sync::share::team_profiles(&store).map_err(said)? {
-        let dir = mono_sync::local::dir(data, profile.as_deref());
-        if !mono_sync::local::enrolled(&dir) {
-            continue;
-        }
-        let mut by_repo: Vec<(RepoId, Vec<Item>)> = Vec::new();
-        for (repo, item) in
-            mono_sync::share::awaiting_team(&store, profile.as_deref()).map_err(said)?
-        {
-            match by_repo.iter_mut().find(|(r, _)| *r == repo) {
-                Some((_, items)) => items.push(item),
-                None => by_repo.push((repo, vec![item])),
-            }
-        }
-        for (repo, items) in by_repo {
-            let rules = match crate::views::memory::jobs::share_rules(db, repo) {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::debug!("team publish waits: {e}");
-                    continue;
-                }
-            };
-            let scope = Scope {
-                store: &store,
-                git: &git,
-                rules: &rules,
-            };
-            for item in items {
-                match mono_sync::share::publish(&scope, &dir, &item, audit.as_deref(), now) {
-                    Ok(Some(_)) => sent += 1,
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!("team publish skipped one: {e}"),
-                }
-            }
-        }
-    }
-    Ok(sent)
+    let team = mono_sync::share::Team {
+        store: &store,
+        git: &git,
+        data,
+        audit: audit.as_deref(),
+    };
+    let rules_for = |repo| crate::views::memory::jobs::share_rules(db, repo);
+    mono_sync::share::publish_team(&team, rules_for, time::OffsetDateTime::now_utc())
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn retract(

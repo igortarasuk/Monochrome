@@ -79,8 +79,8 @@ by a machine is listed under "By review".
 Checked:
 
 - No `unsafe`, `unwrap`, `todo`, `dbg`, `println` outside tests: workspace lints (clippy). The
-  architecture tests add that every member inherits them (`[lints] workspace = true`; `mono-git` and
-  `monochrome` are frozen debt) and that production code does not `allow` them (one frozen
+  architecture tests add that every member inherits them (`[lints] workspace = true`; `monochrome` is
+  frozen debt) and that production code does not `allow` them (one frozen
   `allow(unsafe_code)`, the boot-time `set_var` in `login_path.rs`).
 - The environment is read once at boot and injected (`std::env::var` is disallowed): clippy
   `disallowed_methods`.
@@ -91,11 +91,16 @@ Checked:
 - git runs only through `mono_git`: `deny.toml` bans `git2`; test `git_runs_only_through_mono_git`
   (no `Command::new` of a git binary outside `crates/git`); test `raw_git_argv_stays_inside_mono_git`
   (no `Git::run`, `run_any` or `run_stdin` with the caller's own argv outside `crates/git`, a textual
-  match with the existing callers frozen per file).
+  match; what remains is the git runner used for non-git programs, see
+  [decisions/0003](decisions/0003-one-process-runner-below-mono-git.md), plus one test helper, frozen
+  per file).
 - SQL lives only in the store modules that own a database: tests
   `sql_calls_stay_in_the_stores_that_own_a_database` and
   `the_sql_driver_stays_in_the_stores_that_own_a_database` (homes: `core/store`, `agents/audit`,
-  `mono-sync` store and queue; everything else frozen per file and count).
+  `mono-sync` store and queue; nothing is frozen). `core/settings` may name the driver type because
+  its functions take the core store's connection, but it may not run SQL (`DRIVER_HOMES`). One
+  transaction helper, `mono_core::store::atomic`, for every database access that needs one. The
+  sync queue's driver error is `queue::Error`.
 - No production source file over 1500 lines (inline test modules not counted); larger files are
   frozen at their size and may only shrink: test `source_files_stay_under_the_line_budget`.
 - The declared `rust-version` is built in CI (`msrv` job, version read from `Cargo.toml`; test
@@ -108,4 +113,7 @@ By review:
 - A module hides its complexity; pass-through layers are removed, not added.
 - When a standard replaces an older way, every caller moves and the old way is deleted in the same
   batch.
-- Errors keep their type inside a crate and become text only where they are shown.
+- Errors keep their type inside a crate and become text only where they are shown. Code never
+  branches on error text: a refusal a client acts on travels as a typed reason
+  (`mono_sync::proto::Reason`, sent beside the text and ignored by old clients); the one place that
+  still reads the old text is `Reason::from_legacy_text`, for servers that predate the field.

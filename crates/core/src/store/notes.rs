@@ -272,7 +272,7 @@ pub(crate) fn masked(rules: &Rules, text: &str) -> String {
 }
 
 pub fn remask(conn: &Connection, rules: &Rules) -> Result<usize> {
-    let changed = atomic(conn, || {
+    let changed = atomic(conn, || -> Result<_> {
         let mut read = conn.prepare("SELECT id, title, body FROM note")?;
         let rows = read
             .query_map([], |r| {

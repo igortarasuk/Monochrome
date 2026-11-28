@@ -185,7 +185,7 @@ pub fn store_note(
             excerpt: String::new(),
         });
     }
-    let id = savepoint(conn, || {
+    let id = mono_core::store::atomic(conn, || -> Result<_, ToolError> {
         let ids = memory::insert(conn, c.repo, now, std::slice::from_ref(&draft))?;
         let id = ids
             .first()
@@ -232,24 +232,6 @@ pub(crate) fn draft(
             event: format!("{}#{event}", c.session.0),
             excerpt: String::new(),
         }],
-    }
-}
-
-fn savepoint<T>(
-    conn: &rusqlite::Connection,
-    f: impl FnOnce() -> Result<T, ToolError>,
-) -> Result<T, ToolError> {
-    let fail = |e: rusqlite::Error| ToolError::from(mono_core::store::Error::from(e));
-    conn.execute_batch("SAVEPOINT note_write").map_err(fail)?;
-    match f() {
-        Ok(v) => {
-            conn.execute_batch("RELEASE note_write").map_err(fail)?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO note_write; RELEASE note_write");
-            Err(e)
-        }
     }
 }
 

@@ -88,14 +88,6 @@ fn a_name_in_argv_is_not_an_option_and_has_no_whitespace() {
 }
 
 #[test]
-fn the_commit_count_is_a_number_or_nothing() {
-    assert_eq!(parse_count(b"3\n"), Some(3));
-    assert_eq!(parse_count(b" 0 "), Some(0));
-    assert_eq!(parse_count(b""), None);
-    assert_eq!(parse_count(b"x"), None);
-}
-
-#[test]
 fn a_feature_branch_is_offered_create_mr() {
     let s = snap(on("eng-1-x"));
     assert!(refusal(&s, &policy(false)).is_none());
@@ -133,10 +125,12 @@ fn a_commit_count_git_does_not_print_as_a_number_is_invalid() {
     assert!(
         matches!(
             err,
-            Error::Invalid {
-                what: "commit count",
-                ..
-            }
+            Error::Read(mono_git::read::ReadError::Parse(
+                mono_git::parse::ParseError::Invalid {
+                    what: "commit count",
+                    ..
+                }
+            ))
         ),
         "{err}"
     );

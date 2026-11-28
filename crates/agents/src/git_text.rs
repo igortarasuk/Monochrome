@@ -1,7 +1,8 @@
 use std::path::Path;
-use std::time::Duration;
 
 use mono_core::redact::{Ctx, Rules};
+use mono_git::base;
+use mono_git::read::{self, RangeText, StagedText};
 use mono_git::run::Git;
 use serde_json::{Map, Value};
 
@@ -10,7 +11,6 @@ use crate::memory::gc::{PassSpec, ask_fork};
 type Record = Map<String, Value>;
 
 const KEYS: [&str; 5] = ["subject", "title", "message", "body", "branch"];
-const LOCAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Staged {
@@ -28,61 +28,30 @@ pub struct Range {
     pub patch: String,
 }
 
-fn out(git: &Git, cwd: &Path, argv: &[&str]) -> String {
-    git.run(cwd, argv, LOCAL)
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
-}
-
-fn branch(git: &Git, cwd: &Path) -> Option<String> {
-    let name = out(git, cwd, &["symbolic-ref", "--short", "-q", "HEAD"]);
-    let name = name.trim();
-    (!name.is_empty()).then(|| name.to_owned())
-}
-
 pub fn staged(git: &Git, cwd: &Path) -> Result<Staged, String> {
-    let summary = out(git, cwd, &["diff", "--cached", "--stat", "--", "."]);
-    let patch = out(git, cwd, &["diff", "--cached", "--no-ext-diff", "--", "."]);
+    let StagedText {
+        stat: summary,
+        patch,
+    } = read::staged_text(git, cwd);
     if summary.trim().is_empty() && patch.trim().is_empty() {
         return Err("Nothing is staged to describe".into());
     }
     Ok(Staged {
-        branch: branch(git, cwd),
+        branch: read::current_branch(git, cwd),
         summary,
         patch,
     })
 }
 
 pub fn range(git: &Git, cwd: &Path, default: &str) -> Result<Range, String> {
-    let head = branch(git, cwd).ok_or("Not on a branch")?;
-    let remote = mono_git::base::remote_for(git, cwd, default);
-    let base_ref = match remote {
-        Some(r)
-            if git
-                .run(
-                    cwd,
-                    &[
-                        "rev-parse",
-                        "--verify",
-                        "--quiet",
-                        &format!("refs/remotes/{r}/{default}"),
-                    ],
-                    LOCAL,
-                )
-                .is_ok() =>
-        {
-            format!("{r}/{default}")
-        }
-        _ => default.to_owned(),
-    };
-    let spec = format!("{base_ref}...HEAD");
-    let commits = out(
-        git,
-        cwd,
-        &["log", "--format=%s", &format!("{base_ref}..HEAD")],
-    );
-    let stat = out(git, cwd, &["diff", "--stat", &spec]);
-    let patch = out(git, cwd, &["diff", "--no-ext-diff", &spec]);
+    let head = read::current_branch(git, cwd).ok_or("Not on a branch")?;
+    let remote = base::remote_for(git, cwd, default);
+    let base_ref = base::compare_ref(git, cwd, remote.as_deref(), default);
+    let RangeText {
+        subjects: commits,
+        stat,
+        patch,
+    } = read::range_text(git, cwd, &base_ref);
     if commits.trim().is_empty() && patch.trim().is_empty() {
         return Err("No commits to describe in a merge request".into());
     }

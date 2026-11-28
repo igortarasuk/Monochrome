@@ -133,8 +133,7 @@ impl Flow {
             .enable_all()
             .build()
             .unwrap();
-        let busy = Arc::new(AtomicUsize::new(0));
-        crate::testing::count_busy(busy.clone());
+        let (pool, busy) = crate::testing::counting_pool(rt.handle().clone());
         let bus = Bus::new();
         let (wake_tx, wake_rx) = mpsc::channel();
         let rx = bus.subscribe();
@@ -143,7 +142,7 @@ impl Flow {
             paths: vec![fx.repo()],
             db: Some(fx.db()),
             bus,
-            pool: Pool(rt.handle().clone()),
+            pool,
             offset: time::UtcOffset::UTC,
         });
         app.runners = Arc::new(|forge: mono_agents::forge::Forge| {

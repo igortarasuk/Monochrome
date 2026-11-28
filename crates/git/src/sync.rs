@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::parse::diff::{FileDiff, parse_diff};
 use crate::parse::log::{Commit, parse_log};
+use crate::parse::work::{WorkCommit, parse_merge_parents, parse_work_log};
 use crate::parse::{ParseError, text};
 use crate::read::{DIFF_OPTS, ReadError, Result, is_rev};
 use crate::run::{Git, LOCAL};
@@ -32,6 +33,16 @@ pub fn resolve(git: &Git, repo: &Path, rev: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     Ok(Some(text(out.stdout.trim_ascii())))
+}
+
+pub fn exists(git: &Git, repo: &Path, rev: &str) -> bool {
+    resolve(git, repo, rev).is_ok_and(|found| found.is_some())
+}
+
+pub fn branch_tip(git: &Git, repo: &Path, branch: &str) -> Option<String> {
+    resolve(git, repo, &format!("refs/heads/{branch}"))
+        .ok()
+        .flatten()
 }
 
 pub fn merge_base(git: &Git, repo: &Path, a: &str, b: &str) -> Result<Option<String>> {
@@ -227,6 +238,77 @@ pub fn is_ancestor(git: &Git, repo: &Path, rev: &str, onto: &str) -> Result<bool
         Some(1) => Ok(false),
         _ => Err(out.failure(&argv).into()),
     }
+}
+
+const MERGES: &str = "--max-count=500";
+
+fn commit_of(git: &Git, repo: &Path, spec: &str) -> Result<Option<String>> {
+    resolve(git, repo, &format!("{spec}^{{commit}}"))
+}
+
+fn local_or_origin(git: &Git, repo: &Path, branch: &str) -> Result<Option<String>> {
+    for spec in [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+    ] {
+        if let Some(id) = commit_of(git, repo, &spec)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+fn work_span(git: &Git, repo: &Path, default: &str, tip: &str) -> Result<Vec<String>> {
+    let lone = || vec!["-n".into(), "1".into(), tip.to_owned()];
+    let Some(base) = local_or_origin(git, repo, default)? else {
+        return Ok(lone());
+    };
+    let argv = [
+        "rev-list",
+        "--first-parent",
+        "--merges",
+        "--parents",
+        MERGES,
+        &base,
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    let merges = parse_merge_parents(&String::from_utf8_lossy(&out.stdout));
+    if let Some(m) = merges.iter().find(|m| m.iter().skip(2).any(|p| p == tip)) {
+        return Ok(vec![format!("{}..{tip}", m[1])]);
+    }
+    match merge_base(git, repo, &base, tip)? {
+        Some(fork) if fork != tip => Ok(vec![format!("{fork}..{tip}")]),
+        _ => Ok(lone()),
+    }
+}
+
+/// The commits a branch brought in, oldest first, with the files each touched: the merge that
+/// landed it on `default` when there is one, else everything since the fork point, else its tip
+/// alone. `None` when the branch exists neither locally nor on origin.
+pub fn branch_work(
+    git: &Git,
+    repo: &Path,
+    default: &str,
+    branch: &str,
+) -> Result<Option<Vec<WorkCommit>>> {
+    let Some(tip) = local_or_origin(git, repo, branch)? else {
+        return Ok(None);
+    };
+    let mut argv: Vec<String> = [
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "--no-merges",
+        "--reverse",
+        "--format=%x1e%s",
+        "--name-only",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    argv.extend(work_span(git, repo, default, &tip)?);
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(Some(parse_work_log(&String::from_utf8_lossy(&out.stdout))))
 }
 
 #[cfg(test)]

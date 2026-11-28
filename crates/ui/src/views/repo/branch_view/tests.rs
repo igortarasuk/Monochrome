@@ -6,9 +6,9 @@ use mono_core::domain::TaskId;
 use mono_core::events::{Bus, Event};
 use mono_git::state::HeadState;
 
-use super::super::jobs::Pool;
 use super::super::model::fixtures::{at, linear, on_feature, open_mr, remote, stash_doc};
 use super::*;
+use crate::pool::Pool;
 use model::RowAct;
 
 const L: Look = Look::DEFAULT;
@@ -23,7 +23,7 @@ fn view_with(model: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     v.model = model;
@@ -705,7 +705,7 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
         "repo".into(),
         dir.join("repo"),
         Some(db),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
     );
     pump(&mut v, |v| v.boot());

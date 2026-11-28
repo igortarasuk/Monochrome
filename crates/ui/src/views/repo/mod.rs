@@ -15,13 +15,13 @@ pub(crate) mod diff_view;
 pub(crate) mod editor;
 pub(crate) mod empty;
 mod explorer_view;
-pub mod file;
+pub(crate) mod file;
 mod follow;
 mod follow_act;
 mod history_view;
 pub mod jobs;
 mod lint_view;
-pub mod log;
+pub(crate) mod log;
 pub(crate) mod merge_panel;
 pub mod model;
 pub(crate) mod mr_view;
@@ -54,10 +54,11 @@ use mono_core::events::{Bus, Event};
 use mono_core::settings::Checkout;
 
 use self::diff::DiffKey;
-use self::jobs::{Pool, Session, SessionRef};
+use self::jobs::{Session, SessionRef};
 use self::model::{Effect, ErrorCard, RepoAction, RepoModel, WorkspaceTab};
 use crate::icons::ui::Ui;
 use crate::kit;
+use crate::pool::{Lane, Pool};
 use crate::tabs::{Tab, TabIcon};
 use crate::theme::{self, Look, color};
 use crate::views::session::{self, SessionEnv, SessionView};
@@ -198,6 +199,7 @@ pub(crate) struct RepoView {
     path: PathBuf,
     db: Option<PathBuf>,
     pool: Pool,
+    lanes: Lanes,
     bus: Bus,
     session: Option<Arc<Session>>,
     pub(crate) model: RepoModel,
@@ -319,6 +321,17 @@ fn died<T>() -> Result<T, ErrorCard> {
     Err(ErrorCard::died())
 }
 
+/// The jobs every snapshot reruns, each keyed by the snapshot generation. A newer snapshot
+/// supersedes the older job of the same lane that has not started.
+#[derive(Default)]
+struct Lanes {
+    tree: Lane,
+    log: Lane,
+    diff: Lane,
+    numstat: Lane,
+    committed: Lane,
+}
+
 fn job<T: Send + 'static>(
     pool: &Pool,
     f: impl FnOnce() -> T + Send + 'static,
@@ -356,6 +369,7 @@ impl RepoView {
             path,
             db,
             pool,
+            lanes: Lanes::default(),
             bus,
             session: None,
             model: RepoModel::default(),
@@ -858,6 +872,19 @@ impl RepoView {
         }
     }
 
+    fn with_session_in<T: Send + 'static>(
+        &self,
+        lane: &Lane,
+        key: u64,
+        f: impl FnOnce(&Session) -> T + Send + 'static,
+        done: impl FnOnce(Option<T>) -> Msg + Send + 'static,
+    ) -> Task<Msg> {
+        match self.session.clone() {
+            Some(s) => self.pool.task_in(lane, key, move || f(&s), done),
+            None => Task::none(),
+        }
+    }
+
     fn lint_scan(&self, ask: model::LintAsk) -> Task<Msg> {
         let ended = |end: Option<Box<model::LintEnd>>| -> Msg { model::Msg::LintDone(end).into() };
         let (Some(wiring), Some(session)) = (self.lint.clone(), self.session.clone()) else {
@@ -892,8 +919,9 @@ impl RepoView {
         match e {
             Effect::LoadTree(snap, collapsed, layout) => {
                 let g = snap.generation;
-                job(
-                    &self.pool,
+                self.pool.task_in(
+                    &self.lanes.tree,
+                    g,
                     move || model::tree_doc(&snap, &collapsed, layout),
                     move |t| match t {
                         Some(t) => M::Tree(g, Arc::new(t)).into(),
@@ -909,14 +937,18 @@ impl RepoView {
                     None => M::OpDone(Err(ErrorCard::died())).into(),
                 },
             ),
-            Effect::LoadLog(g, scope) => self.with_session(
+            Effect::LoadLog(g, scope) => self.with_session_in(
+                &self.lanes.log,
+                g,
                 move |s| jobs::log(s, scope).map(Arc::new),
                 move |r| M::Log(g, r.unwrap_or_else(died)).into(),
             ),
             Effect::LoadBranches(snap, read) => {
                 let g = snap.generation;
                 let layer = snap.clone();
-                let committed = self.with_session(
+                let committed = self.with_session_in(
+                    &self.lanes.committed,
+                    g,
                     move |s| jobs::committed(s, &layer),
                     move |r| M::Committed(g, r.flatten()).into(),
                 );
@@ -937,7 +969,9 @@ impl RepoView {
             }),
             Effect::LoadDiff(g, key) => {
                 let k = key.clone();
-                self.with_session(
+                self.with_session_in(
+                    &self.lanes.diff,
+                    g,
                     move |s| jobs::diff(s, &k).map(Arc::new),
                     move |r| M::Diff(g, key, r.unwrap_or_else(died)).into(),
                 )
@@ -1217,7 +1251,9 @@ impl RepoView {
                 )
             }
             Effect::Numstat(g) => {
-                self.with_session(jobs::numstat, move |r| M::Dirty(g, r.flatten()).into())
+                self.with_session_in(&self.lanes.numstat, g, jobs::numstat, move |r| {
+                    M::Dirty(g, r.flatten()).into()
+                })
             }
             Effect::ReadCommitted(g, rel, spec) => match (self.worktree_file(&rel), spec) {
                 (Some((wt, inner)), _) => self.with_session(
@@ -2667,7 +2703,7 @@ mod tests {
             "r".into(),
             "/r".into(),
             None,
-            Pool(rt.handle().clone()),
+            Pool::new(rt.handle().clone()),
             Bus::new(),
         );
         v.model = model;
@@ -2965,7 +3001,7 @@ mod tests {
             "repo".into(),
             dir.join("repo"),
             Some(db),
-            Pool(rt.handle().clone()),
+            Pool::new(rt.handle().clone()),
             bus,
         );
         pump(&mut v, |v| v.boot());
@@ -3094,7 +3130,7 @@ mod tests {
             "r".into(),
             dir.path().join("repo"),
             None,
-            Pool(dead),
+            Pool::new(dead),
             Bus::new(),
         );
         let seen = pump(&mut fresh, |v| v.boot());

@@ -161,7 +161,7 @@ pub enum LogKeyError {
     #[error("{0}")]
     Key(#[from] KeyError),
     #[error("queue: {0}")]
-    Queue(#[from] rusqlite::Error),
+    Queue(#[from] crate::queue::Error),
     #[error("{0}")]
     Refused(String),
 }

@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mono_core::domain::{Repo, RepoMeta};
 use mono_core::store::profiles::Profiled;
@@ -6,6 +7,8 @@ use mono_core::store::repos;
 use time::macros::datetime;
 
 use super::*;
+
+const QUERY: Duration = Duration::from_secs(10);
 
 fn git() -> Git {
     Git::locate()

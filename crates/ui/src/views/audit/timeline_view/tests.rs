@@ -6,10 +6,10 @@ use mono_agents::audit::sources::{Context, SessionAudit};
 use mono_agents::harness::claude::Turns;
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{drain, simulator};
 use crate::views::audit::model::Msg as M;
 use crate::views::audit::shape::Section;
-use crate::views::repo::jobs::Pool;
 
 const CAPTURED: &str = include_str!("../../../../../../tests/fixtures/claude/subagents.jsonl");
 
@@ -54,7 +54,7 @@ fn captured_page() -> (AuditView, tokio::runtime::Runtime, tempfile::TempDir) {
         .build()
         .unwrap();
     let v = AuditView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some(store),
         None,
         time::UtcOffset::UTC,
@@ -162,7 +162,7 @@ fn an_empty_archive_says_there_is_no_session_yet() {
         .build()
         .unwrap();
     let mut v = AuditView::new(
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Some(store),
         None,
         time::UtcOffset::UTC,

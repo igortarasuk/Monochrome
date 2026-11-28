@@ -192,11 +192,8 @@ impl GitlabSource {
 impl ModeSource for GitlabSource {
     fn can_push_default(&self, repo: &Path, default: &str) -> Option<bool> {
         let remote = super::forge_remote(&self.git, repo, default);
-        let url = self
-            .git
-            .run(repo, &["remote", "get-url", &remote], QUERY)
-            .ok()?;
-        let path = project_path(&String::from_utf8_lossy(&url.stdout))?;
+        let url = mono_git::read::remote_url(&self.git, repo, &remote).ok()?;
+        let path = project_path(&url)?;
         let body = self.runner.run(repo, &project_argv(&path), QUERY).ok()?;
         let access = access_of(&body).ok()??;
         may_push(

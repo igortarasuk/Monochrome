@@ -11,8 +11,8 @@ use mono_core::settings::Settings;
 use super::jobs::{self, Catalog};
 use crate::kit;
 use crate::kit::row::RowState;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList, px};
 
 const LIST: &str = "settings-monos";

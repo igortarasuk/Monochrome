@@ -1,4 +1,4 @@
-pub fn inside(rel: &str) -> bool {
+pub(crate) fn inside(rel: &str) -> bool {
     !rel.is_empty()
         && std::path::Path::new(rel)
             .components()

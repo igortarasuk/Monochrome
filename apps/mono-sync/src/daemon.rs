@@ -156,7 +156,7 @@ pub enum DaemonError {
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("queue: {0}")]
-    Queue(#[from] rusqlite::Error),
+    Queue(#[from] crate::queue::Error),
     #[error("{0}")]
     Client(#[from] ClientError),
 }
@@ -191,7 +191,7 @@ pub fn backfill(opts: &Options) {
     }
 }
 
-pub fn reap(q: &Queue) -> rusqlite::Result<usize> {
+pub fn reap(q: &Queue) -> crate::queue::Result<usize> {
     let mut ended = 0;
     for mut l in q.lives()? {
         if !l.ended && !queue::alive(l.owner_pid) {
@@ -230,7 +230,9 @@ async fn leases(c: &Client, q: &Queue, ttl: u64) -> Result<(), DaemonError> {
                 l.expires_at = Some(got.expires_at);
                 l.problem = None;
             }
-            Err(ClientError::Refused { status: 409, why }) => {
+            Err(ClientError::Refused {
+                status: 409, why, ..
+            }) => {
                 if held {
                     q.lose(&l.tenant, &l.session)?;
                 }
@@ -294,7 +296,7 @@ fn gate(
     lives: &BTreeMap<(String, String), Live>,
     tenant: &str,
     session: Option<&str>,
-) -> rusqlite::Result<Gate> {
+) -> crate::queue::Result<Gate> {
     let Some(s) = session else {
         return Ok(Gate::Open(None));
     };
@@ -340,7 +342,9 @@ async fn push(c: &Client, q: &Queue) -> Result<usize, DaemonError> {
                         pushed += part_seqs.len();
                         q.set_status("last_push_at", Some(&queue::now_text()))?;
                     }
-                    Err(ClientError::Refused { status: 409, why }) => {
+                    Err(ClientError::Refused {
+                        status: 409, why, ..
+                    }) => {
                         let live = session
                             .clone()
                             .and_then(|s| lives.get(&(tenant.clone(), s)).cloned());

@@ -135,7 +135,7 @@ fn start(git: &Git, repo: &Repo, name: String, from: &str) -> Result<Started, Er
         name: name.clone(),
         from: Some(from.to_owned()),
     };
-    ops::apply(git, &repo.path, &before, &policy, req)?;
+    ops::apply(git, &repo.path, &before, &policy, &req)?;
     let full = format!("refs/heads/{name}");
     let out = git.run(&repo.path, &["rev-parse", "--verify", &full], LOCAL)?;
     let oid = String::from_utf8_lossy(&out.stdout).trim().to_owned();

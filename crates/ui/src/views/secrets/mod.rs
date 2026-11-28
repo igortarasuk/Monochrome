@@ -12,8 +12,8 @@ use time::UtcOffset;
 
 use self::model::{Effect, SecretsModel};
 use crate::clipboard::Cleared;
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 const LIST: &str = "secrets-list";

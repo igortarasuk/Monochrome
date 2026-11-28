@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use mono_agents::linear::connect::client_for;
 use mono_agents::linear::sprint::fetch_viewer_teams;
 use mono_core::settings::{
     EnvOp, EnvRow, EnvSettings, GeneralSettings, Overview, RepositorySettings, Scope, Setting,
@@ -9,7 +10,6 @@ use mono_core::settings::{
 
 use super::SettingsRef;
 use super::model::{Facts, Masked, Planned, RepoFacts, TeamChoice, Write};
-use crate::views::board::jobs::client_for;
 
 pub(crate) type Scan = (
     Vec<mono_agents::harness::scan::Checked>,

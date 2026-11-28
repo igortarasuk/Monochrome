@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
-use std::time::Duration;
 
 use mono_core::domain::{
     MergeRequestState, Repo, Skill, SkillId, SkillSource, Stage, Workstream, WorkstreamId,
@@ -9,7 +8,9 @@ use mono_core::domain::{
 use mono_core::redact::redact_text;
 use mono_core::store::skill_review::{self, Proposal};
 use mono_core::store::{Store, repos, sessions, skills, tasks, workstreams};
+use mono_git::parse::work::WorkCommit;
 use mono_git::run::Git;
+use mono_git::sync;
 
 use super::materialise::valid_name;
 use super::review::head_blobs;
@@ -17,43 +18,11 @@ use super::{Error, Result};
 use crate::harness::SessionEvent;
 use crate::harness::transcript::{Replayed, replay};
 
-const TIMEOUT: Duration = Duration::from_secs(30);
-const MERGES: &str = "--max-count=500";
 const MAX_SOURCES: usize = 50;
 const MESSAGES: usize = 3;
 const MESSAGE_CHARS: usize = 600;
 const TRANSCRIPT_CAP: u64 = 32 << 20;
 const NAME_CHARS: usize = 60;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Commit {
-    pub(crate) subject: String,
-    pub(crate) files: Vec<String>,
-}
-
-pub(crate) fn parse_log(out: &str) -> Vec<Commit> {
-    out.split('\u{1e}')
-        .filter(|r| !r.is_empty())
-        .map(|r| {
-            let mut lines = r.lines();
-            let subject = lines.next().unwrap_or_default().trim().to_owned();
-            let files = lines.filter(|l| !l.is_empty()).map(str::to_owned).collect();
-            Commit { subject, files }
-        })
-        .collect()
-}
-
-pub(crate) fn parse_parents(out: &str) -> Vec<Vec<String>> {
-    out.lines()
-        .map(|l| {
-            l.split(' ')
-                .filter(|w| !w.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
-        .filter(|v: &Vec<String>| !v.is_empty())
-        .collect()
-}
 
 pub(crate) fn slug(branch: &str) -> String {
     let mut out = String::new();
@@ -83,70 +52,9 @@ fn free_name(store: &Store, repo: &Repo, base: &str) -> Result<String> {
     Ok(name)
 }
 
-fn commit_of(git: &Git, cwd: &Path, spec: &str) -> Result<Option<String>> {
-    let spec = format!("{spec}^{{commit}}");
-    let out = git.run_any(cwd, &["rev-parse", "--verify", "-q", &spec], TIMEOUT, None)?;
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    Ok((out.status.success() && !id.is_empty()).then_some(id))
-}
-
-fn resolve(git: &Git, cwd: &Path, branch: &str) -> Result<Option<String>> {
-    for spec in [
-        format!("refs/heads/{branch}"),
-        format!("refs/remotes/origin/{branch}"),
-    ] {
-        if let Some(id) = commit_of(git, cwd, &spec)? {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
-}
-
-fn range(git: &Git, repo: &Repo, tip: &str) -> Result<Vec<String>> {
-    let cwd = repo.path.as_path();
-    let Some(base) = resolve(git, cwd, &repo.default_branch)? else {
-        return Ok(vec!["-n".into(), "1".into(), tip.to_owned()]);
-    };
-    let argv = [
-        "rev-list",
-        "--first-parent",
-        "--merges",
-        "--parents",
-        MERGES,
-        &base,
-    ];
-    let out = git.run(cwd, &argv, TIMEOUT)?;
-    let merges = parse_parents(&String::from_utf8_lossy(&out.stdout));
-    if let Some(m) = merges.iter().find(|m| m.iter().skip(2).any(|p| p == tip)) {
-        return Ok(vec![format!("{}..{tip}", m[1])]);
-    }
-    let out = git.run_any(cwd, &["merge-base", &base, tip], TIMEOUT, None)?;
-    let fork = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if out.status.success() && !fork.is_empty() && fork != tip {
-        return Ok(vec![format!("{fork}..{tip}")]);
-    }
-    Ok(vec!["-n".into(), "1".into(), tip.to_owned()])
-}
-
-pub(crate) fn commits(git: &Git, repo: &Repo, branch: &str) -> Result<Vec<Commit>> {
-    let Some(tip) = resolve(git, &repo.path, branch)? else {
-        return Err(Error::Refused("the branch is gone; nothing to read"));
-    };
-    let mut argv: Vec<String> = [
-        "-c",
-        "core.quotePath=false",
-        "log",
-        "--no-merges",
-        "--reverse",
-        "--format=%x1e%s",
-        "--name-only",
-    ]
-    .map(str::to_owned)
-    .to_vec();
-    argv.extend(range(git, repo, &tip)?);
-    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let out = git.run(&repo.path, &argv, TIMEOUT)?;
-    Ok(parse_log(&String::from_utf8_lossy(&out.stdout)))
+pub(crate) fn commits(git: &Git, repo: &Repo, branch: &str) -> Result<Vec<WorkCommit>> {
+    sync::branch_work(git, &repo.path, &repo.default_branch, branch)?
+        .ok_or(Error::Refused("the branch is gone; nothing to read"))
 }
 
 pub(crate) fn last_messages(
@@ -185,7 +93,7 @@ pub(crate) struct Sources {
     pub(crate) title: String,
     pub(crate) repo: String,
     pub(crate) branch: String,
-    pub(crate) commits: Vec<Commit>,
+    pub(crate) commits: Vec<WorkCommit>,
     pub(crate) files: Vec<String>,
     pub(crate) messages: Vec<String>,
 }

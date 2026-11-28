@@ -12,8 +12,8 @@ use mono_core::events::Event;
 use time::UtcOffset;
 
 use self::model::{Effect, Project, SkillsModel};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 const LIST_ID: &str = "skills-list";

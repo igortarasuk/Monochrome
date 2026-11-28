@@ -11,8 +11,8 @@ pub(crate) use self::model::{Act, Known};
 use self::model::{Effect, Kind, SearchModel};
 #[cfg(test)]
 pub(crate) use self::view::{MODES_ID, QUERY_ID};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::VirtualList;
 
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);

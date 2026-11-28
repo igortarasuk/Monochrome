@@ -112,7 +112,7 @@ fn a_code_for_one_profile_is_refused_by_another_and_stays_unspent() {
     d.invite("c1", "dana/work", None, later).unwrap();
     assert!(matches!(
         d.enroll("c1", ("actor-d", "personal"), now),
-        Err(StoreError::Refused(OTHER_PROFILE))
+        Err(StoreError::Declined(Reason::OtherProfile))
     ));
     let dev = d.enroll("c1", ("actor-d", "work"), now).unwrap();
     assert_eq!(dev.user, "dana/work");
@@ -178,7 +178,7 @@ fn an_actor_stays_with_the_person_who_enrolled_it_first() {
     d.invite("b1", "bob/work", None, later).unwrap();
     assert!(matches!(
         d.enroll("b1", ("actor-a", "work"), now),
-        Err(StoreError::Refused(OTHER_ACTOR))
+        Err(StoreError::Declined(Reason::OtherActor))
     ));
     d.invite_by(
         "m1",
@@ -190,14 +190,14 @@ fn an_actor_stays_with_the_person_who_enrolled_it_first() {
     assert!(
         matches!(
             d.enroll("m1", ("actor-a", "team"), now),
-            Err(StoreError::Refused(OTHER_ACTOR))
+            Err(StoreError::Declined(Reason::OtherActor))
         ),
         "a team admin's code cannot take over a person's actor"
     );
     for bad in ["", "a:1", "a/b", "a b"] {
         assert!(matches!(
             d.enroll("b1", (bad, "work"), now),
-            Err(StoreError::Refused(BAD_ACTOR))
+            Err(StoreError::Declined(Reason::BadActor))
         ));
     }
     let bob = d.enroll("b1", ("actor-b", "work"), now).unwrap();
