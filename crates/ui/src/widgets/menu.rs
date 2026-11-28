@@ -161,7 +161,7 @@ impl<A, C> Item<A, C> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
+pub(crate) enum Key {
     Up,
     Down,
     Left,

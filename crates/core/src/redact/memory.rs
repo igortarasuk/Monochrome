@@ -115,7 +115,11 @@ pub(crate) fn key(text: &str, ctx: &Ctx<'_>) -> [u8; 32] {
         }
         None => h.update([0]),
     };
-    h.update([u8::from(ctx.surface == super::Surface::Wire)]);
+    h.update([match ctx.surface {
+        super::Surface::Archive => 0,
+        super::Surface::Wire => 1,
+        super::Surface::Precise => 2,
+    }]);
     part(&mut h, ctx.tool);
     part(&mut h, ctx.path);
     part(&mut h, ctx.project);

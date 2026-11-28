@@ -120,14 +120,27 @@ fn compiled() -> &'static Vec<(&'static str, Regex)> {
     })
 }
 
+/// Rules whose pattern also fits ordinary words: `gitlab` reads any `gl…-` name
+/// (`global-config-…`), `password-like` any long word of three character classes (a checksummed
+/// address). The gitleaks entries cover the GitLab token prefixes on the precise surface.
+const HEURISTIC: [&str; 2] = ["gitlab", "password-like"];
+
 pub(crate) fn find(id: &str, text: &str, surface: Surface) -> Vec<(usize, usize)> {
+    let precise = surface == Surface::Precise;
+    if precise && HEURISTIC.contains(&id) {
+        return Vec::new();
+    }
     match id {
         "assign" => assign::assigned(text, surface),
         "pass-arg" => pass_arg::find(text),
-        "url-userinfo" => userinfo(text),
+        "url-userinfo" => userinfo(text, precise),
         "auth-header" => auth_header(text, surface),
         "netrc" => netrc(text),
-        "long-word" if surface == Surface::Archive => long_words(text),
+        "long-word" => match surface {
+            Surface::Archive => long_words(text, secret_word),
+            Surface::Precise => long_words(text, prefixed),
+            Surface::Wire => Vec::new(),
+        },
         "password-like" => password::find(text),
         _ => compiled()
             .iter()
@@ -160,7 +173,7 @@ fn auth_header(text: &str, surface: Surface) -> Vec<(usize, usize)> {
         .ok()
     });
     let bearer = BEARER.get_or_init(|| Regex::new(r"(?i)\bbearer[ \t]+([A-Za-z0-9._~+/=-]+)").ok());
-    let wire = surface == Surface::Wire;
+    let wire = surface != Surface::Archive;
     let mut out = Vec::new();
     for (re, strict) in [(header, false), (bearer, true)] {
         let Some(re) = re else { continue };
@@ -230,7 +243,8 @@ const PREFIXES: [&str; 12] = [
     "eyJ",
 ];
 
-fn userinfo(text: &str) -> Vec<(usize, usize)> {
+/// The password of `user:pass@host`; on the archive surface a bare `user@` too.
+fn userinfo(text: &str, password_only: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(i) = text[from..].find("://") {
@@ -242,8 +256,9 @@ fn userinfo(text: &str) -> Vec<(usize, usize)> {
         if let Some(at) = tail[..end].rfind('@')
             && at > 0
         {
-            let from = tail[..at].find(':').map_or(0, |c| c + 1);
-            if from < at {
+            let colon = tail[..at].find(':');
+            let from = colon.map_or(0, |c| c + 1);
+            if from < at && (colon.is_some() || !password_only) {
                 out.push((start + from, start + at));
             }
         }
@@ -256,8 +271,12 @@ fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '/' | '=')
 }
 
+fn prefixed(w: &str) -> bool {
+    w.len() >= 16 && PREFIXES.iter().any(|p| w.starts_with(p))
+}
+
 fn shaped(w: &str) -> bool {
-    if w.len() >= 16 && PREFIXES.iter().any(|p| w.starts_with(p)) {
+    if prefixed(w) {
         return true;
     }
     w.len() >= 24 && w.split(['-', '_', '.', '/']).any(mixed)
@@ -305,7 +324,7 @@ fn secret_word(w: &str) -> bool {
     }
 }
 
-fn long_words(text: &str) -> Vec<(usize, usize)> {
+fn long_words(text: &str, secret: fn(&str) -> bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in text
@@ -315,7 +334,7 @@ fn long_words(text: &str) -> Vec<(usize, usize)> {
         match (is_word_char(c), start) {
             (true, None) => start = Some(i),
             (false, Some(s)) => {
-                if secret_word(&text[s..i]) {
+                if secret(&text[s..i]) {
                     out.push((s, i));
                 }
                 start = None;

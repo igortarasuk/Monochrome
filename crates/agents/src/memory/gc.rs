@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use mono_core::domain::SessionId;
 use mono_core::memory::{Audience, Draft, Evidence, Link, Record, RecordId, Source};
-use mono_core::redact::{Redacted, Rules};
+use mono_core::redact::{Redacted, Rules, Surface};
 use mono_core::store::events::{self as log, Event};
 use mono_core::store::{Store, memory, sessions};
 use mono_git::run::Git;
@@ -204,7 +204,7 @@ pub fn apply(
         session,
         now,
         (&drafts, &gone),
-        &Redacted::json(&removed_json, &["text"]),
+        &Redacted::json(&removed_json, &["text"], Surface::Archive),
     )?;
     for (id, said) in pass.added.iter().zip(&said) {
         let kept = memory::audience(store.conn(), id)?;

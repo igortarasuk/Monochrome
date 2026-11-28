@@ -45,7 +45,7 @@ fn imported_rows_carry_their_tenant_and_origin_and_local_rows_none() {
             clock: 3,
         },
         kind: Kind::Gotcha,
-        text: Redacted::new("worktrees stay inside"),
+        text: Redacted::archive("worktrees stay inside"),
         paths: Vec::new(),
     };
     assert!(import_record(c, &incoming(1, "team:acme"), r, &rec).unwrap());
@@ -55,9 +55,9 @@ fn imported_rows_carry_their_tenant_and_origin_and_local_rows_none() {
             &incoming(2, "personal:a"),
             r,
             (
-                &Redacted::new("note"),
-                &Redacted::new("t"),
-                &Redacted::new("b")
+                &Redacted::archive("note"),
+                &Redacted::archive("t"),
+                &Redacted::archive("b")
             )
         )
         .unwrap()

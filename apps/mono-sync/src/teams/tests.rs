@@ -6,7 +6,7 @@ use mono_core::store::skills;
 use super::*;
 use crate::server::State;
 use crate::share::tests::{USER, WORK, device, git, rules, tick, up};
-use crate::share::{Dest, Item, NO_TEAM, preview, share};
+use crate::share::{Dest, Item, TeamDenied, preview, share};
 
 fn links(d: &crate::share::tests::Device) -> Vec<String> {
     teams::of_profile(d.store.conn(), Some(WORK))
@@ -110,8 +110,8 @@ async fn a_project_is_bound_to_one_team_of_its_profile_and_my_devices_agree() {
     assert!(links(&a).is_empty(), "the unbind reached my first device");
     let p = preview(&s, &item).unwrap();
     assert_eq!(
-        (p.team_allowed, p.team_denied.as_deref()),
-        (false, Some(NO_TEAM))
+        (p.team_allowed, p.team_denied),
+        (false, Some(TeamDenied::NoTeam))
     );
     r.stop().await;
 }

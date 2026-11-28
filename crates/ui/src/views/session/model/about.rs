@@ -1,4 +1,4 @@
-pub(crate) const ABOUT_MAX: usize = 60;
+pub(super) const ABOUT_MAX: usize = 60;
 
 pub(crate) const WORDS_MAX: usize = 48;
 

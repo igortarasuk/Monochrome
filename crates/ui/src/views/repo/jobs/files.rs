@@ -13,12 +13,12 @@ use super::super::model::explorer_ops::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrashPlace {
+pub(crate) struct TrashPlace {
     pub dir: Option<PathBuf>,
     pub date: String,
 }
 
-pub fn trash_place(
+pub(crate) fn trash_place(
     xdg_data_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
     now: time::OffsetDateTime,
@@ -91,7 +91,12 @@ fn free_copy(root: &Path, dir: &str, rel: &str, is_dir: bool) -> Result<String, 
     Err(FsError::Exists(join(dir, &copy_name(name, 1, is_dir))))
 }
 
-pub fn run(root: &Path, git: &Git, op: &FsOp, trash: &TrashPlace) -> Result<FsDone, FsError> {
+pub(crate) fn run(
+    root: &Path,
+    git: &Git,
+    op: &FsOp,
+    trash: &TrashPlace,
+) -> Result<FsDone, FsError> {
     match op {
         FsOp::NewFile { dir, name } | FsOp::NewFolder { dir, name } => {
             let file = matches!(op, FsOp::NewFile { .. });

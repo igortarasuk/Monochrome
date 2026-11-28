@@ -16,7 +16,7 @@ pub(crate) fn branch_of(head: &HeadState) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-pub(crate) fn op_line(head: &HeadState) -> Option<String> {
+fn op_line(head: &HeadState) -> Option<String> {
     Some(match head {
         HeadState::Rebasing {
             onto, step, total, ..
@@ -34,7 +34,7 @@ pub(crate) fn op_line(head: &HeadState) -> Option<String> {
     })
 }
 
-pub(crate) fn block(s: &Snapshot) -> Option<String> {
+pub(super) fn block(s: &Snapshot) -> Option<String> {
     let op = op_line(&s.head)?;
     let mut out = String::from("## Resolve\n");
     let _ = writeln!(out, "- in progress: {}", redact_text(&op));

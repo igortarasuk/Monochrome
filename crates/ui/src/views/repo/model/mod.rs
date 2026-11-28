@@ -60,91 +60,91 @@ use super::diff::{DiffDoc, DiffKey, HunkOp};
 use super::log::LogDoc;
 use crate::widgets::menu::{Key as MenuKey, Nav};
 
-pub use crate::pages::Page;
-pub use crate::tabs::{SplitAct, Tab, Tabs};
-pub use actions::RepoAction;
-pub use ask::{Answer, Ask, Closing};
-pub use bars::{Bar, BarAct, BarKind, Focus, parse_goto};
-pub use blame::{
-    BlameCard, BlameJob, BlameKey, BlameOut, Blames, InlineBlame, blame_age, blame_line, card_date,
-    card_of, inline_blame,
+pub(crate) use crate::tabs::{SplitAct, Tab, Tabs};
+pub(crate) use actions::RepoAction;
+pub(crate) use ask::{Answer, Ask, Closing};
+pub(crate) use bars::{Bar, BarAct, BarKind, Focus};
+pub(crate) use blame::{BlameCard, BlameJob, BlameKey, BlameOut, InlineBlame};
+pub(crate) use branches::{
+    Binding, BranchDoc, Card, CardCtx, OrphanRow, RemoteBranch, RootTask, attach_block, card,
+    orphan_row, remote_branch, remotes_or_error, root_tasks,
 };
-pub use branches::{
-    Binding, BranchDoc, Card, CardCtx, MAX_ROOTS, OrphanRow, RemoteBranch, RootTask, attach_block,
-    card, orphan_row, remote_branch, remotes_or_error, root_tasks, task_label,
-};
-pub use changes_acts::{AllAct, ChangesKey, DiscardAsk, FileAct};
-pub use changes_menu::{Act as ChangesAct, Open as ChangesOpen, Target as ChangesTarget};
-pub use comments::{CommentCard, Place, Placed, hunk_text, line_rows, place};
-pub use diffs::{DiffFind, DiffMsg, DiffTabs, FindAct};
-pub use editors::{
+pub(crate) use changes_acts::{AllAct, ChangesKey, DiscardAsk, FileAct};
+pub(crate) use changes_menu::{Act as ChangesAct, Open as ChangesOpen, Target as ChangesTarget};
+pub(crate) use comments::{CommentCard, Place, line_rows, place};
+pub(crate) use diffs::{DiffFind, DiffMsg, DiffTabs, FindAct};
+pub(crate) use editors::{
     Doc, EditorInput, EditorView, Editors, ExternalAct, FoldAct, Handoff, Input, MAX_ZOOM,
-    MIN_ZOOM, PAGE_GAP, PdfDoc, PdfOpen, ZOOM_STEP, binary_notice, loading_text, opened_msg,
-    step_msg,
+    MIN_ZOOM, PAGE_GAP, PdfDoc, PdfOpen, binary_notice, loading_text, opened_msg, step_msg,
 };
-pub use error::ErrorCard;
-pub use explorer::{
-    Counts, Explorer, ExplorerDoc, ExplorerId, ExplorerKey, LayoutInput, Line, Listing, Mark,
-    Prompt, PromptKind, change_marks, layout, lines, marks, removed_paths, rollup,
+pub(crate) use error::ErrorCard;
+pub(crate) use explorer::{
+    Explorer, ExplorerDoc, ExplorerId, ExplorerKey, LayoutInput, Line, Listing, Mark, Prompt,
+    PromptKind, change_marks, layout, lines,
 };
-pub use explorer::{menu as explorer_menu, ops as explorer_ops};
-pub use finder::{Finder, FinderMsg, RankJob, Ranked, match_positions, rank};
-pub use generate::{GENERATING, Generate, Generated};
-pub use generation::Gen;
-pub use history::{
-    DetailDoc, DetailRow, FilterJob, History, HistoryAct, HistoryKey, HistoryMenu, HistoryMsg,
-    detail_doc, filter as history_filter, marker_of,
+pub(crate) use explorer::{menu as explorer_menu, ops as explorer_ops};
+pub(crate) use finder::{Finder, FinderMsg, RankJob, match_positions, rank};
+pub(crate) use generate::{GENERATING, Generate, Generated};
+pub(crate) use generation::Gen;
+pub(crate) use history::{
+    DetailDoc, DetailRow, FilterJob, History, HistoryKey, HistoryMsg, detail_doc,
+    filter as history_filter, marker_of,
 };
 pub(crate) use lint::severity_icon;
-pub use lint::{
-    LINTING, LineMark, LintAsk, LintCounts, LintEnd, LintScope, MarkRange, NO_LINTER, ProblemRow,
-    ToolStatus, Trigger, line_marks, merge_statuses, problem_rows, severity_tone, worst_in,
+pub(crate) use lint::{
+    LineMark, LintAsk, LintCounts, LintEnd, LintScope, ProblemRow, ToolStatus, Trigger,
+    severity_tone, worst_in,
 };
-pub use markdown::{
-    Align, Block, CodeLine, Inline, Item, LinkTo, MAX_BLOCKS, MdDoc, Run, fence_lang,
-    parse as parse_markdown, parse_chat, route,
+pub(crate) use markdown::{
+    Align, Block, CodeLine, Inline, Item, MAX_BLOCKS, MdDoc, parse as parse_markdown, parse_chat,
 };
-pub use mr::{MrAsk, MrEnd, MrJob, MrLink, failure as mr_failure};
-pub use orphans::{AttachChoice, AttachMenu, attach_refusal};
-pub use panels::{
-    ConflictRow, Explain, Link, OpEnd, PanelAct, PanelButton, PanelKind, PanelState, op_end,
-    panel_state, request_for, staged_summary,
+pub(crate) use mr::{MrAsk, MrEnd, MrJob, MrLink, failure as mr_failure};
+pub(crate) use orphans::{AttachChoice, AttachMenu, attach_refusal};
+pub(crate) use panels::{
+    ConflictRow, Explain, OpEnd, PanelAct, PanelButton, PanelKind, PanelState, op_end,
 };
-pub use popover::{
-    Pick, PopMsg, PopRow, PopTab, Popover, RowAct, RowMenu, new_name, pop_rows, valid_new_name,
-};
-pub use preview::{Preview, PreviewJob, PreviewMsg, Previews, is_markdown};
-pub use primary::{Primary, push_remote, refusal};
-pub use review::{
-    CommentAct, Draft, RangeRow, Refusal, Review, ReviewDoc, ReviewFx, ReviewMsg, Stop, SyncEnd,
-    SyncPlan, Target, plan,
+pub(crate) use popover::{Pick, PopMsg, PopRow, PopTab, Popover};
+pub(crate) use preview::{PreviewJob, PreviewMsg, Previews, is_markdown};
+pub(crate) use primary::Primary;
+pub(crate) use review::{
+    CommentAct, RangeRow, Review, ReviewDoc, ReviewFx, ReviewMsg, SyncEnd, SyncPlan, Target,
 };
 pub(crate) use review_comments::{ENDED, NOTHING_TO_SEND, cell_of};
 pub(crate) use search::MAX_HITS;
-pub use search::{
-    ContextJob, Done, Fields, FileHits, ReplaceJob, Results, Row, Search, SearchField, SearchJob,
-    SearchMsg, SearchOut, Span, Toggle, context_lines, group, line_range, md_crumb, replace_line,
-    rows as search_rows,
+pub(crate) use search::{
+    ContextJob, Done, FileHits, ReplaceJob, Results, Row, Search, SearchField, SearchJob,
+    SearchMsg, SearchOut, Span, Toggle, group, line_range, rows as search_rows,
 };
 pub(crate) use segments::menu_items;
-pub use segments::{Choice, Menu, Segment, choices, lang_name, segments, symbol_label};
-pub use stashes::{
-    StashDoc, StashEnd, StashJob, StashLine, StashRow, StashVerb, Stat, push_refusal, stash_row,
+pub(crate) use segments::{Choice, Menu, Segment, segments, symbol_label};
+pub(crate) use stashes::{
+    StashDoc, StashEnd, StashJob, StashLine, StashRow, StashVerb, Stat, stash_row,
 };
-pub use tree::{
-    Group, Layout, Section, TreeDoc, TreeId, build_tree, first_file, in_snapshot, refold, tree_doc,
-    tree_rows,
-};
+pub(crate) use tree::{Group, Layout, Section, TreeDoc, TreeId, in_snapshot, refold, tree_doc};
 pub(crate) use words::chip_words;
-pub use words::{NO_REPO, age, head_words, short_id};
+pub(crate) use words::{NO_REPO, age, head_words, short_id};
 
-pub use ci::{
-    CiRow, chip_text, rows as ci_rows, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
+#[cfg(test)]
+pub(crate) use crate::pages::Page;
+pub(crate) use ci::{
+    CiRow, chip_text, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
 };
 use panels::Pending;
+#[cfg(test)]
+pub(crate) use {
+    comments::hunk_text,
+    explorer::Counts,
+    history::HistoryAct,
+    lint::{LINTING, MarkRange, NO_LINTER, line_marks},
+    markdown::Run,
+    panels::{Link, panel_state},
+    popover::RowAct,
+    review::{Stop, plan},
+    search::Fields,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WorkspaceTab {
+pub(crate) enum WorkspaceTab {
     Sessions,
     Explorer,
     #[default]
@@ -152,13 +152,13 @@ pub enum WorkspaceTab {
 }
 
 impl WorkspaceTab {
-    pub const ALL: [WorkspaceTab; 3] = [
+    pub(crate) const ALL: [WorkspaceTab; 3] = [
         WorkspaceTab::Sessions,
         WorkspaceTab::Explorer,
         WorkspaceTab::Changes,
     ];
 
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             WorkspaceTab::Sessions => "Sessions",
             WorkspaceTab::Explorer => "Explorer",
@@ -168,7 +168,7 @@ impl WorkspaceTab {
 }
 
 #[derive(Clone, Debug)]
-pub enum Msg {
+pub(crate) enum Msg {
     Opened {
         snapshot: Arc<Snapshot>,
         policy: Option<Policy>,
@@ -251,6 +251,7 @@ pub enum Msg {
     ),
     NewFile,
     ExplorerBlur,
+    #[cfg(test)]
     OpenAt(String, u32),
     OpenFromDiff {
         generation: u64,
@@ -396,6 +397,7 @@ pub enum Msg {
     Lint(Trigger),
     LintDone(Option<Box<LintEnd>>),
     Diagnostics(Option<Box<(u64, Arc<Vec<Diagnostic>>)>>),
+    #[cfg(test)]
     ToggleProblems,
     OpenProblem {
         generation: u64,
@@ -411,7 +413,7 @@ pub enum Msg {
 }
 
 #[derive(Clone, Debug)]
-pub enum Effect {
+pub(crate) enum Effect {
     LoadTree(Arc<Snapshot>, HashSet<TreeId>, Layout),
     Refold(u64, Arc<TreeDoc>, HashSet<TreeId>),
     LoadLog(u64, RefScope),
@@ -476,6 +478,7 @@ pub enum Effect {
     StashStat(String),
     Stash(StashJob),
     Attach {
+        #[cfg(test)]
         generation: u64,
         branch: String,
         task: mono_core::domain::TaskId,
@@ -507,7 +510,7 @@ pub enum Effect {
     Review(ReviewFx),
 }
 
-pub fn in_changes(snapshot: &Snapshot, path: &str) -> bool {
+pub(crate) fn in_changes(snapshot: &Snapshot, path: &str) -> bool {
     snapshot
         .staged
         .iter()
@@ -524,7 +527,7 @@ fn is_clean(snapshot: &Snapshot) -> bool {
         && snapshot.conflicted.is_empty()
 }
 
-pub fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
+pub(crate) fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
     stats.iter().fold((0, 0), |(a, d), s| {
         (
             a + u64::from(s.added.unwrap_or(0)),
@@ -536,7 +539,7 @@ pub fn sum_numstat(stats: &[mono_git::parse::numstat::FileStat]) -> (u64, u64) {
 const MAX_ERRORS: usize = 4;
 
 #[derive(Debug, Default)]
-pub struct RepoModel {
+pub(crate) struct RepoModel {
     pub snapshot: Option<Arc<Snapshot>>,
     pub start_failed: bool,
     store_policy: Option<Policy>,
@@ -609,26 +612,26 @@ struct Reload {
 }
 
 impl RepoModel {
-    pub fn diff_error(&self) -> Option<&ErrorCard> {
+    pub(crate) fn diff_error(&self) -> Option<&ErrorCard> {
         self.diff_error
             .as_ref()
             .filter(|(k, _)| Some(k) == self.selection.as_ref())
             .map(|(_, e)| e)
     }
 
-    pub fn tree_live(&self) -> bool {
+    pub(crate) fn tree_live(&self) -> bool {
         self.tree.live(self.latest()).is_some()
     }
 
-    pub fn diff_live(&self) -> bool {
+    pub(crate) fn diff_live(&self) -> bool {
         self.diff.live(self.latest()).is_some()
     }
 
-    pub fn no_repo(&self) -> bool {
+    pub(crate) fn no_repo(&self) -> bool {
         self.snapshot.as_ref().is_some_and(|s| !s.tracked())
     }
 
-    pub fn latest(&self) -> u64 {
+    pub(crate) fn latest(&self) -> u64 {
         self.snapshot.as_ref().map_or(0, |s| s.generation)
     }
 
@@ -671,18 +674,14 @@ impl RepoModel {
         }
     }
 
-    pub fn forge_ready(&self) -> bool {
-        self.forge != Some(false)
-    }
-
-    pub fn for_worktree() -> Self {
+    pub(crate) fn for_worktree() -> Self {
         Self {
             worktree: true,
             ..Self::default()
         }
     }
 
-    pub fn policy(&self) -> Policy {
+    pub(crate) fn policy(&self) -> Policy {
         if let Some(b) = self.branches.get() {
             return b.policy.clone();
         }
@@ -693,7 +692,7 @@ impl RepoModel {
         })
     }
 
-    pub fn allowed(&self) -> Vec<Op> {
+    pub(crate) fn allowed(&self) -> Vec<Op> {
         let Some(s) = &self.snapshot else {
             return Vec::new();
         };
@@ -776,7 +775,7 @@ impl RepoModel {
         fx
     }
 
-    pub fn diff_shown(&self) -> bool {
+    pub(crate) fn diff_shown(&self) -> bool {
         matches!(
             (self.tabs.active(), &self.selection),
             (Some(Tab::Diff(k)), Some(s)) if k == s
@@ -796,7 +795,7 @@ impl RepoModel {
         }
     }
 
-    pub fn dirty_lines(&self) -> Option<(u64, u64)> {
+    pub(crate) fn dirty_lines(&self) -> Option<(u64, u64)> {
         let snap = self.snapshot.as_ref()?;
         if is_clean(snap) {
             return None;
@@ -814,7 +813,7 @@ impl RepoModel {
         }
     }
 
-    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+    pub(crate) fn update(&mut self, msg: Msg) -> Vec<Effect> {
         let before = self.tabs.layout().clone();
         let mut fx = self.apply(msg);
         fx.extend(self.previews_pass());
@@ -1135,6 +1134,7 @@ impl RepoModel {
                 self.explorer.focused = false;
                 Vec::new()
             }
+            #[cfg(test)]
             Msg::OpenAt(rel, line) => self.open_at(&rel, line),
             Msg::OpenFromDiff {
                 generation,
@@ -1189,6 +1189,7 @@ impl RepoModel {
                 self.set_diagnostics(entry.map(|b| *b));
                 Vec::new()
             }
+            #[cfg(test)]
             Msg::ToggleProblems => {
                 self.toggle_problems();
                 Vec::new()
@@ -1419,7 +1420,7 @@ impl RepoModel {
         }
     }
 
-    pub fn head_text(&self) -> Option<String> {
+    pub(crate) fn head_text(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
         let names = self.branches.get().map(|b| &b.names);
         Some(head_words(&snap.head, |oid| {
@@ -1427,7 +1428,7 @@ impl RepoModel {
         }))
     }
 
-    pub fn status_branch(&self) -> String {
+    pub(crate) fn status_branch(&self) -> String {
         let Some(snap) = &self.snapshot else {
             let text = if self.start_failed {
                 "not a repository"
@@ -1440,11 +1441,11 @@ impl RepoModel {
         words::branch_words(&snap.head, |oid| names.and_then(|n| n.get(oid).cloned()))
     }
 
-    pub fn status_sync(&self) -> Option<String> {
+    pub(crate) fn status_sync(&self) -> Option<String> {
         self.snapshot.as_deref().and_then(words::sync_words)
     }
 
-    pub fn status_sync_act(&self) -> Option<(Primary, String)> {
+    pub(crate) fn status_sync_act(&self) -> Option<(Primary, String)> {
         let s = self.snapshot.as_deref()?;
         if s.upstream_gone || self.pending.is_some() {
             return None;
@@ -1456,7 +1457,7 @@ impl RepoModel {
         })
     }
 
-    pub fn branch_chip(&self) -> Option<String> {
+    pub(crate) fn branch_chip(&self) -> Option<String> {
         self.snapshot.as_ref().map(|s| words::chip_words(&s.head))
     }
 }

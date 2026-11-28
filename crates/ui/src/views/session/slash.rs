@@ -21,15 +21,15 @@ pub(crate) enum Act {
     Scrolled(Port),
 }
 
-pub(crate) fn typed(text: &str) -> Option<&str> {
+pub(super) fn typed(text: &str) -> Option<&str> {
     let one = text.trim_end_matches('\n');
     let rest = one.strip_prefix('/')?;
     (!rest.contains(char::is_whitespace)).then_some(rest)
 }
 
 #[derive(Debug)]
-pub(crate) struct Suggest {
-    pub(crate) tab: TabId,
+pub(super) struct Suggest {
+    pub(super) tab: TabId,
     names: Vec<String>,
     matches: Vec<usize>,
     selected: usize,
@@ -37,7 +37,7 @@ pub(crate) struct Suggest {
 }
 
 impl Suggest {
-    pub(crate) fn open(tab: TabId, names: Vec<String>, query: &str) -> Option<Self> {
+    pub(super) fn open(tab: TabId, names: Vec<String>, query: &str) -> Option<Self> {
         let matches = filter(query, &names);
         (!matches.is_empty()).then(|| Self {
             tab,
@@ -48,38 +48,38 @@ impl Suggest {
         })
     }
 
-    pub(crate) fn retype(&mut self, query: &str) -> bool {
+    pub(super) fn retype(&mut self, query: &str) -> bool {
         self.matches = filter(query, &self.names);
         self.selected = 0;
         !self.matches.is_empty()
     }
 
-    pub(crate) fn follow(&mut self, look: Look) {
+    pub(super) fn follow(&mut self, look: Look) {
         self.list.follow(look);
     }
 
-    pub(crate) fn move_selection<M: Send + 'static>(&mut self, delta: isize) -> iced::Task<M> {
+    pub(super) fn move_selection<M: Send + 'static>(&mut self, delta: isize) -> iced::Task<M> {
         let last = self.matches.len() - 1;
         self.selected = self.selected.saturating_add_signed(delta).min(last);
         self.list.reveal(self.selected, self.matches.len())
     }
 
-    pub(crate) fn select(&mut self, ix: usize) {
+    pub(super) fn select(&mut self, ix: usize) {
         if ix < self.matches.len() {
             self.selected = ix;
         }
     }
 
-    pub(crate) fn scrolled(&mut self, viewport: Port) {
+    pub(super) fn scrolled(&mut self, viewport: Port) {
         self.list.scrolled(viewport);
     }
 
-    pub(crate) fn selected(&self) -> &str {
+    pub(super) fn selected(&self) -> &str {
         &self.names[self.matches[self.selected]]
     }
 
     #[cfg(test)]
-    pub(crate) fn matching(&self) -> Vec<&str> {
+    fn matching(&self) -> Vec<&str> {
         self.matches
             .iter()
             .map(|ix| self.names[*ix].as_str())

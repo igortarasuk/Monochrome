@@ -183,8 +183,8 @@ impl App {
                 );
                 focus.chain(self.perform(Action::Group(GroupAction::Zoom)))
             }
-            Message::RefreshSecs(secs) => {
-                self.refresh_secs = Some(secs);
+            Message::RefreshPeriod(period) => {
+                self.refresh = Some(period);
                 self.sync_refresher()
             }
             Message::RefresherStarted(seq, result) => {

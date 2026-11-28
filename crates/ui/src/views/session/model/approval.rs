@@ -9,15 +9,15 @@ use super::{Effect, Kind, SessionModel, TabId, visible};
 use crate::views::session::gate::{self, GateAsk};
 use crate::views::session::transcript;
 
-pub(crate) const CARD_LINES: usize = 12;
+pub(super) const CARD_LINES: usize = 12;
 
-pub(crate) const CARD_CHARS: usize = 2000;
+pub(super) const CARD_CHARS: usize = 2000;
 
-pub(crate) const SUGGEST_CHARS: usize = 200;
+pub(super) const SUGGEST_CHARS: usize = 200;
 
 pub(crate) const ARM: std::time::Duration = std::time::Duration::from_millis(600);
 
-pub(crate) const DENY_MESSAGE: &str = mono_agents::harness::claude::DENIED;
+pub(super) const DENY_MESSAGE: &str = mono_agents::harness::claude::DENIED;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tone {
@@ -250,7 +250,7 @@ impl SessionModel {
         Vec::new()
     }
 
-    pub(crate) fn answer_question(
+    pub(super) fn answer_question(
         &mut self,
         id: TabId,
         run: u64,

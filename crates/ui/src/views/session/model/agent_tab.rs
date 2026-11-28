@@ -22,7 +22,7 @@ pub(super) struct ModeBefore(pub(super) Option<String>);
 
 #[derive(Debug)]
 pub(crate) struct AgentTab {
-    pub(crate) unseen: bool,
+    pub(super) unseen: bool,
     pub(crate) header: Header,
     pub(crate) transcript: Transcript,
     pub(crate) laid: Arc<Laid>,
@@ -43,7 +43,7 @@ pub(crate) struct AgentTab {
     pub(crate) resume_id: Option<String>,
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) gone: Option<PathBuf>,
-    pub(crate) pid: Option<u32>,
+    pub(super) pid: Option<u32>,
     pub(crate) commands: Vec<String>,
     pub(super) run: u64,
     /// Counts the times this tab began starting; a start result carries the
@@ -56,11 +56,11 @@ pub(crate) struct AgentTab {
     pub(super) first: Choice,
     pub(crate) reported: Choice,
     pub(super) messaged: bool,
-    pub(crate) learn_due: bool,
+    pub(super) learn_due: bool,
     pub(crate) session: Option<SessionId>,
     pub(super) recorder: Option<Recorder>,
     pub(crate) worktree: Option<OwnWorktree>,
-    pub(crate) adopted: bool,
+    pub(super) adopted: bool,
     pub(super) sent_about: Option<String>,
     pub(crate) waiting: Option<(u64, Box<Paused>)>,
     pub(super) answering: std::collections::VecDeque<(ApprovalCard, bool)>,

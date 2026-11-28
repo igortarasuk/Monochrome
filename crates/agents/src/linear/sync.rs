@@ -227,7 +227,8 @@ pub fn pull(store: &Store, client: &Client) -> Result<PullReport> {
             .filter(|p| local_ids.contains(p));
         let parent = linked.or(kept).filter(|p| !canceled.contains(p));
         let previous = previous_labels(store, &issue.identifier)?;
-        finals.push((merge(existing, issue, id, parent, &previous), existing));
+        let task = tasks::as_stored(&merge(existing, issue, id, parent, &previous));
+        finals.push((task, existing));
         label_rows.push((&issue.identifier, previous, labels_of(issue)));
     }
 

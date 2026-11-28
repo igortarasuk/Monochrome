@@ -438,7 +438,7 @@ fn a_note_names_the_last_event_of_its_session_as_its_cause() {
         parent: None,
         kind: "assistant".into(),
         at: T0,
-        body: Redacted::new("{\"type\":\"assistant\"}"),
+        body: Redacted::archive("{\"type\":\"assistant\"}"),
         request_id: Some("req_0001".into()),
     };
     let cause = mono_core::store::events::append(f.store.conn(), &call)

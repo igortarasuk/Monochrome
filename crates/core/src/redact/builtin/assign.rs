@@ -191,6 +191,13 @@ fn named_code(value: &str, key: &str) -> bool {
         || key.eq_ignore_ascii_case(value)
 }
 
+/// An account or contract address: public by construction, so `token: 0x…` names a token.
+fn address(value: &str) -> bool {
+    value
+        .strip_prefix("0x")
+        .is_some_and(|hex| hex.len() == 40 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+
 fn plain(value: &str) -> bool {
     value.starts_with('$')
         || value.starts_with("{{")
@@ -366,7 +373,8 @@ fn after_scheme(text: &str, from: usize) -> Option<(usize, usize)> {
 
 pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
-    let wire = surface == Surface::Wire;
+    let wire = surface != Surface::Archive;
+    let precise = surface == Surface::Precise;
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -420,6 +428,7 @@ pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
                 named_code(value, &key.name)
             };
         let secret = !plain(value)
+            && (!precise || !address(value))
             && match rank {
                 Tier::Name => !codeish,
                 Tier::Ending => {
@@ -428,7 +437,7 @@ pub(crate) fn assigned(text: &str, surface: Surface) -> Vec<(usize, usize)> {
                             && (quoted
                                 || (value.len() >= 6 && value.bytes().any(|c| c.is_ascii_digit()))))
                 }
-                Tier::Other => !codeish && random(value),
+                Tier::Other => !precise && !codeish && random(value),
             };
         if secret {
             out.push((s, e));

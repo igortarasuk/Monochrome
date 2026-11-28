@@ -1,35 +1,35 @@
 use super::{Effect, RepoModel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Generate {
+pub(crate) enum Generate {
     Commit,
     Mr,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Generated {
+pub(crate) enum Generated {
     Commit(String),
     Mr { title: String, body: String },
 }
 
-pub const GENERATING: &str = "Asking the session…";
+pub(crate) const GENERATING: &str = "Asking the session…";
 const NOTHING_STAGED: &str = "Generate a message: nothing is staged";
 const NO_CARD: &str = "Generate the merge request text: open the Create MR card first";
 const CARD_GONE: &str = "The Create MR card closed before the text came";
 
 impl RepoModel {
-    pub fn generating(&self) -> Option<Generate> {
+    pub(crate) fn generating(&self) -> Option<Generate> {
         self.generating
     }
 
-    pub fn generate_note(&self, kind: Generate) -> Option<&str> {
+    pub(crate) fn generate_note(&self, kind: Generate) -> Option<&str> {
         self.generate_note
             .as_ref()
             .filter(|(k, _)| *k == kind)
             .map(|(_, n)| n.as_str())
     }
 
-    pub fn generate_refusal(&self, kind: Generate) -> Option<&'static str> {
+    pub(crate) fn generate_refusal(&self, kind: Generate) -> Option<&'static str> {
         if self.generating.is_some() {
             return Some(GENERATING);
         }

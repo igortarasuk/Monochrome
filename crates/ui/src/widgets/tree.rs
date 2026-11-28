@@ -3,14 +3,14 @@ use std::hash::Hash;
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Node<Id> {
+pub(crate) struct Node<Id> {
     pub id: Id,
     pub label: String,
     pub children: Vec<Node<Id>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Row<Id> {
+pub(crate) struct Row<Id> {
     pub id: Id,
     pub label: String,
     pub depth: usize,
@@ -19,7 +19,7 @@ pub struct Row<Id> {
 }
 
 #[derive(Clone, Debug)]
-pub struct Expanded<Id>(HashSet<Id>);
+pub(crate) struct Expanded<Id>(HashSet<Id>);
 
 impl<Id> Default for Expanded<Id> {
     fn default() -> Self {
@@ -28,11 +28,11 @@ impl<Id> Default for Expanded<Id> {
 }
 
 impl<Id: Eq + Hash> Expanded<Id> {
-    pub fn contains(&self, id: &Id) -> bool {
+    pub(crate) fn contains(&self, id: &Id) -> bool {
         self.0.contains(id)
     }
 
-    pub fn toggle(&mut self, id: Id) {
+    pub(crate) fn toggle(&mut self, id: Id) {
         if !self.0.remove(&id) {
             self.0.insert(id);
         }
@@ -45,7 +45,10 @@ impl<Id: Eq + Hash> FromIterator<Id> for Expanded<Id> {
     }
 }
 
-pub fn flatten<Id: Clone + Eq + Hash>(roots: &[Node<Id>], expanded: &Expanded<Id>) -> Vec<Row<Id>> {
+pub(crate) fn flatten<Id: Clone + Eq + Hash>(
+    roots: &[Node<Id>],
+    expanded: &Expanded<Id>,
+) -> Vec<Row<Id>> {
     fn walk<Id: Clone + Eq + Hash>(
         nodes: &[Node<Id>],
         depth: usize,
@@ -73,7 +76,10 @@ pub fn flatten<Id: Clone + Eq + Hash>(roots: &[Node<Id>], expanded: &Expanded<Id
 
 pub(crate) const INDENT: f32 = 16.0;
 
-pub fn strong_guide(depths: &[usize], selected: Option<usize>) -> Option<(usize, Range<usize>)> {
+pub(crate) fn strong_guide(
+    depths: &[usize],
+    selected: Option<usize>,
+) -> Option<(usize, Range<usize>)> {
     let s = selected?;
     let depth = *depths.get(s)?;
     let level = depth.checked_sub(1)?;

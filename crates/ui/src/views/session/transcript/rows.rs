@@ -98,7 +98,7 @@ impl CardState {
 }
 
 impl CardRow {
-    pub(crate) fn parts(&self) -> Vec<&str> {
+    pub(super) fn parts(&self) -> Vec<&str> {
         let mut out = vec![self.title.as_str()];
         out.extend(self.model.as_deref());
         out.extend(self.steps.as_deref());
@@ -185,11 +185,11 @@ pub(crate) enum Side {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Bubble {
-    pub(crate) first: usize,
-    pub(crate) last: usize,
-    pub(crate) side: Side,
+    pub(super) first: usize,
+    pub(super) last: usize,
+    pub(super) side: Side,
     pub(crate) at: usize,
-    pub(crate) width: usize,
+    pub(super) width: usize,
 }
 
 pub(crate) const BUBBLE_PAD: usize = 1;
@@ -204,7 +204,7 @@ pub(crate) fn bubble_cols(side: Side, cols: usize) -> usize {
     room.saturating_sub(2 * BUBBLE_PAD).max(8)
 }
 
-pub(crate) const LINE_PX: u16 = 20;
+const LINE_PX: u16 = 20;
 
 const ROW_PX: u16 = 24;
 

@@ -8,13 +8,13 @@ pub(crate) const NO_ROW: usize = usize::MAX;
 pub(crate) const DRAFT_ID: ReviewCommentId = ReviewCommentId(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
+pub(crate) enum Place {
     Row([usize; 2]),
     Outdated { file: Option<usize> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Placed {
+pub(crate) struct Placed {
     pub id: ReviewCommentId,
     pub at: Place,
     pub line: u32,
@@ -22,21 +22,21 @@ pub struct Placed {
 }
 
 impl Placed {
-    pub fn moved(&self, c: &ReviewComment) -> bool {
+    pub(crate) fn moved(&self, c: &ReviewComment) -> bool {
         let outdated = matches!(self.at, Place::Outdated { .. });
         self.line != c.line || self.hunk != c.hunk || outdated != c.outdated
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CommentCard {
+pub(crate) struct CommentCard {
     pub comment: ReviewComment,
     pub at: Place,
     pub age: String,
 }
 
 impl CommentCard {
-    pub fn new(mut c: ReviewComment, p: &Placed, age: String) -> Self {
+    pub(crate) fn new(mut c: ReviewComment, p: &Placed, age: String) -> Self {
         c.line = p.line;
         c.hunk.clone_from(&p.hunk);
         c.outdated = matches!(p.at, Place::Outdated { .. });
@@ -48,7 +48,7 @@ impl CommentCard {
     }
 }
 
-pub fn hunk_text(h: &Hunk) -> String {
+pub(crate) fn hunk_text(h: &Hunk) -> String {
     let head = format!(
         "@@ -{},{} +{},{} @@",
         h.old_start, h.old_lines, h.new_start, h.new_lines
@@ -65,7 +65,7 @@ fn section_of(text: &str) -> &str {
     rest.find("@@").map_or("", |i| rest[i + 2..].trim())
 }
 
-pub fn line_rows(doc: &DiffDoc) -> [Vec<usize>; 2] {
+pub(crate) fn line_rows(doc: &DiffDoc) -> [Vec<usize>; 2] {
     let n = doc.lines.len();
     let mut out = [vec![NO_ROW; n], vec![NO_ROW; n]];
     for mode in [Mode::Mirror, Mode::Stacked] {
@@ -212,7 +212,11 @@ fn place_one(
     }
 }
 
-pub fn place(comments: &[ReviewComment], doc: &DiffDoc, parts: &[CommentPart]) -> Vec<Placed> {
+pub(crate) fn place(
+    comments: &[ReviewComment],
+    doc: &DiffDoc,
+    parts: &[CommentPart],
+) -> Vec<Placed> {
     let rows = line_rows(doc);
     let mut starts = Vec::with_capacity(doc.files.len());
     let mut at = 0;

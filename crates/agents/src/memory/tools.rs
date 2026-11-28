@@ -242,8 +242,8 @@ fn file_note(
 ) -> Result<(), ToolError> {
     let n = notes::NewNote {
         title: Redacted::default(),
-        body: Redacted::new(&draft.text),
-        kind: Redacted::new(draft.kind.as_str()),
+        body: Redacted::archive(&draft.text),
+        kind: Redacted::archive(draft.kind.as_str()),
         source: notes::Source::Agent,
         session: draft.session,
         event: draft.session.map(|s| format!("{}#{event}", s.0)),

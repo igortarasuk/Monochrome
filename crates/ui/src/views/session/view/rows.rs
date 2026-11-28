@@ -452,7 +452,7 @@ fn pill_chip<'a, M: 'a>(
         .into()
 }
 
-pub(crate) fn mask_chip<'a, M: 'a>(l: Look, body: iced::widget::Text<'a>) -> Element<'a, M> {
+fn mask_chip<'a, M: 'a>(l: Look, body: iced::widget::Text<'a>) -> Element<'a, M> {
     container(body)
         .padding([0.0, transcript::prose::chip_pad(l)])
         .style(move |_| container::Style {
@@ -665,7 +665,7 @@ pub(super) fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     .into()
 }
 
-pub(crate) fn initials_box<'a, M: 'a>(l: Look, initials: &str) -> Element<'a, M> {
+fn initials_box<'a, M: 'a>(l: Look, initials: &str) -> Element<'a, M> {
     let side = (l.icon() * 20.0 / 16.0).round();
     let (fill, rim) = (l.selected(), l.border_strong());
     container(
@@ -702,4 +702,4 @@ const MASK_TINT: f32 = 0.16;
 
 const MASK_RING: f32 = 0.35;
 
-pub(crate) const TERMINAL_TIP: &str = "Send to Terminal";
+const TERMINAL_TIP: &str = "Send to Terminal";

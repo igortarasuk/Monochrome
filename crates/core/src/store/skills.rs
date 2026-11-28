@@ -25,7 +25,7 @@ pub fn insert(conn: &Connection, s: &Skill) -> Result<()> {
             uuid_text(s.id.0),
             s.repo.map(|r| uuid_text(r.0)),
             s.name,
-            Redacted::new(&s.body),
+            Redacted::precise(&s.body),
             json_text(&s.sources)?,
             s.stale,
             now_text()?
@@ -42,7 +42,7 @@ pub fn insert_as(conn: &Connection, s: &Skill, profile: Option<&str>) -> Result<
             uuid_text(s.id.0),
             s.repo.map(|r| uuid_text(r.0)),
             s.name,
-            Redacted::new(&s.body),
+            Redacted::precise(&s.body),
             json_text(&s.sources)?,
             s.stale,
             now_text()?,
@@ -129,7 +129,7 @@ pub fn update(conn: &Connection, s: &Skill) -> Result<bool> {
             uuid_text(s.id.0),
             s.repo.map(|r| uuid_text(r.0)),
             s.name,
-            Redacted::new(&s.body),
+            Redacted::precise(&s.body),
             json_text(&s.sources)?,
             s.stale,
             now_text()?

@@ -6,7 +6,7 @@ use super::{Effect, RepoModel};
 use crate::theme;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CiRow {
+pub(crate) enum CiRow {
     Stage {
         name: String,
         status: Status,
@@ -20,7 +20,7 @@ pub enum CiRow {
     },
 }
 
-pub fn tone(stages: &[StageStatus]) -> u32 {
+pub(crate) fn tone(stages: &[StageStatus]) -> u32 {
     let is = |s: Status| stages.iter().any(|x| x.status == s);
     let done = stages
         .iter()
@@ -38,7 +38,7 @@ pub fn tone(stages: &[StageStatus]) -> u32 {
     }
 }
 
-pub fn status_tone(status: Status) -> u32 {
+pub(crate) fn status_tone(status: Status) -> u32 {
     match status {
         Status::Failed => theme::ERROR,
         Status::Success => theme::ADDED,
@@ -48,7 +48,7 @@ pub fn status_tone(status: Status) -> u32 {
     }
 }
 
-pub fn chip_text(p: &Pipeline) -> String {
+pub(crate) fn chip_text(p: &Pipeline) -> String {
     let marks: String = p.stages.iter().map(|s| s.status.mark()).collect();
     let sep = if marks.is_empty() { "" } else { " " };
     let count = |s: Status| p.jobs.iter().filter(|j| j.status == s).count();
@@ -66,11 +66,12 @@ pub fn chip_text(p: &Pipeline) -> String {
     }
 }
 
-pub fn rows(p: &Pipeline) -> Vec<CiRow> {
+#[cfg(test)]
+pub(crate) fn rows(p: &Pipeline) -> Vec<CiRow> {
     rows_folded(p, &std::collections::HashSet::new())
 }
 
-pub fn rows_folded<S: std::hash::BuildHasher>(
+pub(crate) fn rows_folded<S: std::hash::BuildHasher>(
     p: &Pipeline,
     folded: &std::collections::HashSet<String, S>,
 ) -> Vec<CiRow> {
@@ -103,14 +104,14 @@ pub fn rows_folded<S: std::hash::BuildHasher>(
 }
 
 impl RepoModel {
-    pub fn pipeline(&self) -> Option<&(u64, Pipeline)> {
+    pub(crate) fn pipeline(&self) -> Option<&(u64, Pipeline)> {
         let HeadState::OnBranch { name } = &self.snapshot.as_ref()?.head else {
             return None;
         };
         self.pipeline.as_ref().filter(|(_, p)| p.branch == *name)
     }
 
-    pub fn ci_open(&self) -> bool {
+    pub(crate) fn ci_open(&self) -> bool {
         self.ci_open && self.pipeline().is_some()
     }
 
@@ -125,7 +126,7 @@ impl RepoModel {
         }
     }
 
-    pub fn ci_folded(&self) -> &std::collections::HashSet<String> {
+    pub(crate) fn ci_folded(&self) -> &std::collections::HashSet<String> {
         &self.ci_folded
     }
 

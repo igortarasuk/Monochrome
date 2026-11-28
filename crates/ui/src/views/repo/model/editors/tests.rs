@@ -582,8 +582,44 @@ fn a_snapshot_naming_an_open_file_looks_at_it_and_reloads_it_when_clean() {
     run_checks(&mut m, &fx, dir.path());
     assert_eq!(text(&m, "letters.txt"), "a\nB\n", "reloaded silently");
     assert!(!m.editors.model("letters.txt").unwrap().is_dirty());
+}
+
+#[test]
+fn a_snapshot_checks_every_clean_open_file_but_reads_the_base_of_named_ones_only() {
+    let dir = tempfile::tempdir().unwrap();
     let mut q = opened_on_disk(dir.path(), "quiet.txt", "q\n");
     let fx = q.update(Msg::Changed(at(2)));
+    assert!(
+        kinds(&fx).contains(&"check"),
+        "an ignored file is looked at"
+    );
+    assert!(!fx.iter().any(|e| matches!(e, Effect::ReadBase(..))));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Blame(_))));
+    assert!(
+        run_checks(&mut q, &fx, dir.path()).is_empty(),
+        "an unchanged stamp ends the check"
+    );
+    assert_eq!(text(&q, "quiet.txt"), "q\n");
+}
+
+#[test]
+fn a_clean_open_file_outside_the_changes_reloads_when_its_stamp_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = opened_on_disk(dir.path(), "quiet.txt", "q\n");
+    assert!(!super::super::in_changes(&at(2), "quiet.txt"));
+    crate::testing::put(dir.path().join("quiet.txt"), "rewritten by a build\n");
+    let fx = m.update(Msg::Changed(at(2)));
+    run_checks(&mut m, &fx, dir.path());
+    assert_eq!(text(&m, "quiet.txt"), "rewritten by a build\n");
+    assert!(!m.editors.model("quiet.txt").unwrap().is_dirty());
+}
+
+#[test]
+fn a_dirty_open_file_outside_the_changes_is_not_checked_by_a_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = opened_on_disk(dir.path(), "quiet.txt", "q\n");
+    typed(&mut m, "quiet.txt", "x");
+    let fx = m.update(Msg::Changed(at(2)));
     assert!(!kinds(&fx).contains(&"check"));
 }
 

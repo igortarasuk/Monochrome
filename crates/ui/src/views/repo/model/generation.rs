@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 #[derive(Debug)]
-pub struct Gen<T> {
+pub(crate) struct Gen<T> {
     value: Option<Arc<T>>,
     generation: u64,
 }
@@ -16,7 +16,7 @@ impl<T> Default for Gen<T> {
 }
 
 impl<T> Gen<T> {
-    pub fn offer(&mut self, generation: u64, latest: u64, value: Arc<T>) -> bool {
+    pub(crate) fn offer(&mut self, generation: u64, latest: u64, value: Arc<T>) -> bool {
         if generation < latest || generation < self.generation {
             return false;
         }
@@ -25,7 +25,7 @@ impl<T> Gen<T> {
         true
     }
 
-    pub fn offer_newer(&mut self, generation: u64, value: Arc<T>) -> bool {
+    pub(crate) fn offer_newer(&mut self, generation: u64, value: Arc<T>) -> bool {
         if self.value.is_some() && generation < self.generation {
             return false;
         }
@@ -34,25 +34,26 @@ impl<T> Gen<T> {
         true
     }
 
-    pub fn confirm(&mut self, generation: u64) {
+    #[cfg(test)]
+    pub(crate) fn confirm(&mut self, generation: u64) {
         if self.value.is_some() && generation > self.generation {
             self.generation = generation;
         }
     }
 
-    pub fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub fn live(&self, latest: u64) -> Option<&Arc<T>> {
+    pub(crate) fn live(&self, latest: u64) -> Option<&Arc<T>> {
         self.value.as_ref().filter(|_| self.generation == latest)
     }
 
-    pub fn get(&self) -> Option<&Arc<T>> {
+    pub(crate) fn get(&self) -> Option<&Arc<T>> {
         self.value.as_ref()
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.value = None;
     }
 }

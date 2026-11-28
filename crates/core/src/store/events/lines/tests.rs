@@ -41,7 +41,7 @@ fn a_logged_session_is_back_filled_once_from_its_transcript() {
         &mut Causes::default(),
         &home,
         (id, 0),
-        &Redacted::new(first),
+        &Redacted::archive(first),
         AT,
     )
     .unwrap();

@@ -51,7 +51,7 @@ fn task(store: &Store, id: TaskId) -> Result<Task, String> {
 
 pub(crate) fn save_purpose(db: Option<&Path>, id: TaskId, text: &str) -> Result<(), String> {
     let store = open(db)?;
-    if tasks::set_purpose(store.conn(), id, &Redacted::new(text)).map_err(line)? {
+    if tasks::set_purpose(store.conn(), id, &Redacted::precise(text)).map_err(line)? {
         Ok(())
     } else {
         Err("the task is gone".into())

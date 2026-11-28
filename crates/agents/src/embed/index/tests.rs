@@ -47,9 +47,9 @@ fn note(s: &Store, repo: RepoId) {
         repo,
         T0,
         &notes::NewNote {
-            title: Redacted::new("release"),
-            body: Redacted::new("tag, then push the tag"),
-            kind: Redacted::new("note"),
+            title: Redacted::archive("release"),
+            body: Redacted::archive("tag, then push the tag"),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,

@@ -65,7 +65,7 @@ pub(crate) fn rows(text: &str, tone: Tone, indent: usize, cols: usize) -> Vec<Ro
     rows_fit(text, tone, indent, cols, None)
 }
 
-pub(crate) fn rows_fit(
+pub(super) fn rows_fit(
     text: &str,
     tone: Tone,
     indent: usize,
@@ -329,7 +329,7 @@ fn mono(segs: Vec<Seg>) -> Vec<Seg> {
     segs.into_iter().map(|s| Seg { mono: true, ..s }).collect()
 }
 
-pub(crate) fn wrap_fit(segs: &[Seg], fit: &Fit, room: f32) -> Vec<(Vec<Seg>, bool)> {
+pub(super) fn wrap_fit(segs: &[Seg], fit: &Fit, room: f32) -> Vec<(Vec<Seg>, bool)> {
     let mut lines: Vec<Vec<(char, usize)>> = vec![Vec::new()];
     for (ix, s) in segs.iter().enumerate() {
         for c in s.text.chars() {
@@ -360,7 +360,7 @@ pub(crate) fn wrap_fit(segs: &[Seg], fit: &Fit, room: f32) -> Vec<(Vec<Seg>, boo
     out
 }
 
-pub(crate) fn wrap_segs(segs: &[Seg], cols: usize) -> Vec<(Vec<Seg>, bool)> {
+pub(super) fn wrap_segs(segs: &[Seg], cols: usize) -> Vec<(Vec<Seg>, bool)> {
     let cols = cols.max(MIN_COLS);
     let mut lines: Vec<Vec<(char, usize)>> = vec![Vec::new()];
     for (ix, s) in segs.iter().enumerate() {

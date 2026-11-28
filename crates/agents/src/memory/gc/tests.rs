@@ -474,9 +474,9 @@ fn log_turn(log: &crate::harness::delta::EventLog, s: SessionId, message: &str, 
     let next = || LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let at = OffsetDateTime::now_utc();
     let said = crate::harness::claude::marked_message(message, &[]);
-    log.write(s, next(), &Redacted::new(&said), at);
+    log.write(s, next(), &Redacted::archive(&said), at);
     for line in out.lines() {
-        log.write(s, next(), &Redacted::new(line), at);
+        log.write(s, next(), &Redacted::archive(line), at);
     }
     log.flush();
 }

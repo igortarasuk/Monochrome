@@ -175,7 +175,7 @@ impl SessionView {
         cache::expired_at(c, time::OffsetDateTime::now_utc())
     }
 
-    pub(crate) fn asking_cache(&self, id: TabId) -> Option<&mono_agents::audit::CacheState> {
+    pub(super) fn asking_cache(&self, id: TabId) -> Option<&mono_agents::audit::CacheState> {
         if self.cache_asking != Some(id) {
             return None;
         }

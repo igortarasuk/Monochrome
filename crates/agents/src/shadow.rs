@@ -186,7 +186,7 @@ fn import_skill(
     let conn = store.conn();
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
     if let Some(have) = skills::get_by_name_as(conn, Some(r.repo), &who, name)? {
-        return Ok(if have.body == *Redacted::new(body) {
+        return Ok(if have.body == *Redacted::archive(body) {
             Imported::Same
         } else {
             Imported::Clash
@@ -211,7 +211,7 @@ fn import_note(
     body: &str,
     now: OffsetDateTime,
 ) -> mono_core::store::Result<bool> {
-    let (title, body) = (Redacted::new(title), Redacted::new(body));
+    let (title, body) = (Redacted::archive(title), Redacted::archive(body));
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
     let filed = notes::list_as(store.conn(), r.repo, &who, &notes::Filter::default())?;
     if filed.iter().any(|n| n.title == *title && n.body == *body) {
@@ -220,7 +220,7 @@ fn import_note(
     let n = notes::NewNote {
         title,
         body,
-        kind: Redacted::new("note"),
+        kind: Redacted::archive("note"),
         source: notes::Source::Engineer,
         session: None,
         event: None,

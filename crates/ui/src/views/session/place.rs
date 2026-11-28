@@ -82,7 +82,7 @@ impl SessionView {
         self.model.active != Some(id) && self.model.split.is_some_and(|(_, o)| o == id)
     }
 
-    pub(crate) fn list_of(&self, id: TabId) -> &VirtualList {
+    pub(super) fn list_of(&self, id: TabId) -> &VirtualList {
         if self.in_split(id) {
             &self.split_list
         } else {
@@ -90,7 +90,7 @@ impl SessionView {
         }
     }
 
-    pub(crate) fn offers_end(&self, id: TabId) -> bool {
+    pub(super) fn offers_end(&self, id: TabId) -> bool {
         self.model.active == Some(id) && !self.follow && !self.in_split(id)
     }
 

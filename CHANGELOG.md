@@ -36,7 +36,11 @@ a minor release can contain breaking changes.
 - Cut and paste in the explorer takes open tabs and unsaved edits to the new path.
 - Shortcuts with modifiers no longer both type into the editor and run an app action.
 - A merge request or pipeline refresher that failed to start is retried.
-- A diff, commit or blame over 32 MiB (16 MiB for blame) is no longer read whole into memory: the diff view says "diff too large to display" and the review names the limit.
+- The merge request and pipeline refreshers restart when the git binary changes in Settings, and
+  use the new one.
+- An open tab of an ignored file (`.env`, build output, a log) shows the new text when an agent or a
+  build rewrites it, not only after the file shows up in the changes.
+- A diff, commit or blame over 32 MiB (16 MiB for blame) is no longer read whole into memory: the diff view says "diff too large to display" and the review names the limit. When one file is the cause, only that file is marked "file too large to display (over 8 MiB)" and every other file, the commit card and the review still show; an untracked file over 8 MiB gets the same mark instead of passing for binary.
 - Closing an agent tab drops everything the session view kept for it: a late start error no longer
   brings back its composer, and a pasted image or branch check that arrives after the close is ignored.
 - A copied secret is wiped from the clipboard on quit.
@@ -52,12 +56,18 @@ a minor release can contain breaking changes.
 - `mono-sync`: only the sharer can retract a share; a teammate cannot overwrite another member's
   shared skill or record; log sync recovers after sleep; calls to a stalled server time out; rows
   reach the server in order; store files are private to the user.
-- Text stored without masking is masked now: task titles and purposes (Linear sync, agents and the
+- Text stored without masking is masked now. Task titles and purposes (Linear sync, agents and the
   board), session titles, infrastructure locations, access notes and check commands, secret notes,
-  time-entry notes, review comments, Mono souls, queued Mono prompts and their errors, skills an
-  agent drafts, skill proposals, and notes, skills and memory records imported from another device
-  or from a shadow directory. A secret that follows its flag in a recorded command line
+  time-entry notes, review comments, Mono souls, queued Mono prompts and their errors, skills and
+  skill proposals lose credentials in a known format (provider keys, private keys, passwords in
+  URLs, `Authorization` values, `password=` and `--token` values) and vault values, while the
+  hashes, ids, addresses and names in them stay whole, so a Mono prompt, a task's branch name, a
+  review comment and a Linear title still say what the engineer wrote. Notes, memory records and
+  the transcript are masked with every rule, as before, including those imported from another
+  device or from a shadow directory. A secret that follows its flag in a recorded command line
   (`deploy --token ...`) is masked in the secret audit.
+- The error a helper subcommand prints when it fails keeps the session ids and hashes it names;
+  credentials in it are still masked.
 - Adding a rule or a vault value re-masks every table that holds free text (events, the secret
   audit, tasks, infrastructure, skills, Mono prompts and the rest), not only notes and memory.
 - The redaction rule list can only be changed through the locked rule editor; a plain settings

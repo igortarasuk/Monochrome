@@ -252,7 +252,7 @@ pub fn import_skill(conn: &Connection, inc: &Incoming, k: &Skill) -> Result<bool
                 uuid_text(k.id.0),
                 k.repo.map(|r| uuid_text(r.0)),
                 k.name,
-                Redacted::new(&k.body),
+                Redacted::precise(&k.body),
                 ts_text(inc.at)?,
                 inc.profile,
                 inc.tenant,

@@ -157,7 +157,7 @@ pub fn set_origin(conn: &Connection, id: SessionId, o: &Origin) -> Result<bool> 
             uuid_text(id.0),
             uuid_text(o.repo.0),
             o.branch,
-            Redacted::new(&o.title),
+            Redacted::precise(&o.title),
             o.profile
         ],
     )?;

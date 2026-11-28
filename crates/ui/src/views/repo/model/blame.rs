@@ -11,27 +11,27 @@ use super::RepoModel;
 use super::editors::Doc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BlameKey {
+pub(crate) struct BlameKey {
     pub head: String,
     pub blob: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BlameJob {
+pub(crate) struct BlameJob {
     pub rel: String,
     pub seq: u64,
     pub known: Option<BlameKey>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BlameOut {
+pub(crate) enum BlameOut {
     Same(BlameKey),
     Fresh(BlameKey, Arc<Vec<BlameLine>>),
     Failed(String),
 }
 
 #[derive(Debug)]
-pub struct Blames {
+pub(crate) struct Blames {
     pub enabled: bool,
     seq: u64,
     applied: HashMap<String, u64>,
@@ -56,7 +56,7 @@ impl Default for Blames {
 }
 
 impl Blames {
-    pub fn ask(&mut self, rel: &str) -> Option<BlameJob> {
+    pub(crate) fn ask(&mut self, rel: &str) -> Option<BlameJob> {
         if !self.enabled {
             return None;
         }
@@ -68,7 +68,7 @@ impl Blames {
         })
     }
 
-    pub fn done(&mut self, rel: &str, seq: u64, now_unix: i64, out: BlameOut) -> bool {
+    pub(crate) fn done(&mut self, rel: &str, seq: u64, now_unix: i64, out: BlameOut) -> bool {
         if self.applied.get(rel).is_some_and(|s| *s > seq) {
             return false;
         }
@@ -90,15 +90,16 @@ impl Blames {
         true
     }
 
-    pub fn of(&self, rel: &str) -> Option<(&[BlameLine], i64)> {
+    pub(crate) fn of(&self, rel: &str) -> Option<(&[BlameLine], i64)> {
         self.held.get(rel).map(|(_, l, at)| (l.as_slice(), *at))
     }
 
-    pub fn answered(&self, rel: &str) -> bool {
+    #[cfg(test)]
+    pub(crate) fn answered(&self, rel: &str) -> bool {
         self.applied.contains_key(rel)
     }
 
-    pub fn ask_message(&mut self, oid: &str) -> Option<String> {
+    pub(crate) fn ask_message(&mut self, oid: &str) -> Option<String> {
         let hex = matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit());
         if !hex || self.asked.contains(oid) {
             return None;
@@ -111,7 +112,7 @@ impl Blames {
         Some(oid.to_owned())
     }
 
-    pub fn message_done(&mut self, oid: &str, text: Option<String>) {
+    pub(crate) fn message_done(&mut self, oid: &str, text: Option<String>) {
         if !self.asked.contains(oid) {
             return;
         }
@@ -123,12 +124,12 @@ impl Blames {
         }
     }
 
-    pub fn message(&self, oid: &str) -> Option<&str> {
+    pub(crate) fn message(&self, oid: &str) -> Option<&str> {
         self.messages.get(oid).map(String::as_str)
     }
 
     /// Follows files to their new paths after a move.
-    pub fn rekey(&mut self, map: impl Fn(&str) -> Option<String>) {
+    pub(crate) fn rekey(&mut self, map: impl Fn(&str) -> Option<String>) {
         let key = |k: String| map(&k).unwrap_or(k);
         self.held = std::mem::take(&mut self.held)
             .into_iter()
@@ -140,13 +141,13 @@ impl Blames {
             .collect();
     }
 
-    pub fn forget(&mut self, rel: &str) {
+    pub(crate) fn forget(&mut self, rel: &str) {
         self.held.remove(rel);
         self.applied.remove(rel);
     }
 }
 
-pub fn blame_age(now_unix: i64, then_unix: i64) -> String {
+pub(crate) fn blame_age(now_unix: i64, then_unix: i64) -> String {
     let days = (now_unix - then_unix).max(0) / 86_400;
     let (n, unit) = match days {
         0 => return "today".into(),
@@ -159,7 +160,7 @@ pub fn blame_age(now_unix: i64, then_unix: i64) -> String {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BlameCard {
+pub(crate) struct BlameCard {
     pub author: String,
     pub email: String,
     pub message: String,
@@ -168,19 +169,19 @@ pub struct BlameCard {
 }
 
 impl BlameCard {
-    pub fn short(&self) -> &str {
+    pub(crate) fn short(&self) -> &str {
         self.oid.get(..7).unwrap_or(&self.oid)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct InlineBlame {
+pub(crate) struct InlineBlame {
     pub line: usize,
     pub text: String,
     pub card: Option<BlameCard>,
 }
 
-pub fn card_date(t: i64, zone: &LocalZone) -> String {
+pub(crate) fn card_date(t: i64, zone: &LocalZone) -> String {
     let Ok(t) = OffsetDateTime::from_unix_timestamp(t) else {
         return String::new();
     };
@@ -195,7 +196,7 @@ pub fn card_date(t: i64, zone: &LocalZone) -> String {
     )
 }
 
-pub fn card_of(b: &BlameLine, message: Option<&str>, zone: &LocalZone) -> Option<BlameCard> {
+pub(crate) fn card_of(b: &BlameLine, message: Option<&str>, zone: &LocalZone) -> Option<BlameCard> {
     let oid = b.oid.clone()?;
     Some(BlameCard {
         author: b.author.clone(),
@@ -206,7 +207,7 @@ pub fn card_of(b: &BlameLine, message: Option<&str>, zone: &LocalZone) -> Option
     })
 }
 
-pub fn blame_line(model: &EditorModel, line: usize, blamed: usize) -> Option<usize> {
+pub(crate) fn blame_line(model: &EditorModel, line: usize, blamed: usize) -> Option<usize> {
     let saved = model.saved_lines()?;
     if saved != blamed && saved != blamed + 1 {
         return None;
@@ -214,7 +215,7 @@ pub fn blame_line(model: &EditorModel, line: usize, blamed: usize) -> Option<usi
     model.saved_line(line).filter(|l| *l < blamed)
 }
 
-pub fn inline_blame(
+pub(crate) fn inline_blame(
     model: &EditorModel,
     blames: &Blames,
     blame: &[BlameLine],
@@ -275,7 +276,12 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub fn inline_blame_of(&self, group: u32, rel: &str, zone: &LocalZone) -> Option<InlineBlame> {
+    pub(crate) fn inline_blame_of(
+        &self,
+        group: u32,
+        rel: &str,
+        zone: &LocalZone,
+    ) -> Option<InlineBlame> {
         let blames = &self.editors.blames;
         if !blames.enabled || group != self.tabs.focus_group() {
             return None;

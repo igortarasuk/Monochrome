@@ -10,16 +10,16 @@ use mono_core::domain::SecretAction;
 use super::Shared;
 use super::model::{ApprovalCard, Detail, SessionModel, Tone, visible};
 
-pub(crate) const UNSHOWN: &str =
+pub(super) const UNSHOWN: &str =
     "An approval request was denied: no agent session was open to show it";
-pub(crate) const SHELL_DETAIL: &str = "shell in argv: ";
-pub(crate) const TOO_LATE: &str =
+const SHELL_DETAIL: &str = "shell in argv: ";
+pub(super) const TOO_LATE: &str =
     "That answer came too late: the request had already been denied for no answer";
 
 #[derive(Clone, Debug)]
 pub(crate) struct GateAsk {
-    pub(crate) id: u64,
-    pub(crate) own: bool,
+    pub(super) id: u64,
+    pub(super) own: bool,
     pending: Shared<Pending>,
 }
 
@@ -32,18 +32,18 @@ impl PartialEq for GateAsk {
 impl Eq for GateAsk {}
 
 impl GateAsk {
-    pub(crate) fn answer(&self, allow: bool) -> Option<bool> {
+    pub(super) fn answer(&self, allow: bool) -> Option<bool> {
         self.pending.take().map(|p| p.answer(allow))
     }
 
-    pub(crate) fn end_run(&self) {
+    pub(super) fn end_run(&self) {
         if let Some(p) = self.pending.take() {
             p.end_run();
         }
     }
 }
 
-pub(crate) fn card(run: u64, pending: Pending, elsewhere: bool) -> ApprovalCard {
+pub(super) fn card(run: u64, pending: Pending, elsewhere: bool) -> ApprovalCard {
     let Asked::Secret(c) = &pending.asked;
     let (mut title, input, note, mut lines) = secret(c);
     if elsewhere {
@@ -135,7 +135,7 @@ fn shell_word(word: &str) -> String {
     format!("'{}'", visible(word).replace('\'', "'\\''"))
 }
 
-pub(crate) type Page<'a> = (bool, &'a mut SessionModel);
+type Page<'a> = (bool, &'a mut SessionModel);
 
 pub(crate) fn deliver(note: Note, pages: &mut [Page<'_>], now: Instant) {
     let pending = match note {
@@ -168,7 +168,7 @@ fn deadline(timeout: Duration) -> String {
 }
 
 #[cfg(test)]
-pub(crate) fn asked(asked: Asked) -> (Pending, std::thread::JoinHandle<Decision>) {
+pub(super) fn asked(asked: Asked) -> (Pending, std::thread::JoinHandle<Decision>) {
     let (approver, mut inbox) = mono_agents::approver::Approver::new();
     let wait = Duration::from_secs(20);
     let Asked::Secret(c) = asked;

@@ -10,18 +10,18 @@ use crate::kit;
 use crate::pool::Pool;
 use crate::theme::{self, Look};
 
-pub(crate) const EMBEDDINGS: &str = "Embeddings";
-pub(crate) const HOST: &str = "Host";
-pub(crate) const MODEL: &str = "Model";
-pub(crate) const HOST_NOTE: &str = "ollama on this device or in your network";
-pub(crate) const MODEL_NOTE: &str =
+pub(super) const EMBEDDINGS: &str = "Embeddings";
+const HOST: &str = "Host";
+const MODEL: &str = "Model";
+const HOST_NOTE: &str = "ollama on this device or in your network";
+const MODEL_NOTE: &str =
     "local embedding models from ollama; vectors are rebuilt for the new model";
-pub(crate) const HOST_ID: &str = "embed-host";
-pub(crate) const PICK: &str = "pick a model";
-pub(crate) const NONE_INSTALLED: &str =
+const HOST_ID: &str = "embed-host";
+const PICK: &str = "pick a model";
+const NONE_INSTALLED: &str =
     "ollama runs but has no embedding model; download one, it is picked when done";
-pub(crate) const DOWNLOAD: &str = "Download";
-pub(crate) const GET: &str = "Get a model";
+const DOWNLOAD: &str = "Download";
+const GET: &str = "Get a model";
 const FAST: std::time::Duration = std::time::Duration::from_secs(2);
 const SLOW: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -38,24 +38,24 @@ pub(crate) enum Msg {
     Downloaded(String, Result<(), String>),
 }
 
-pub(crate) type Bytes = Arc<std::sync::Mutex<(u64, u64)>>;
+type Bytes = Arc<std::sync::Mutex<(u64, u64)>>;
 
 #[derive(Debug)]
 pub(crate) struct EmbedView {
     pool: Pool,
-    pub(crate) saved: Embedding,
-    pub(crate) host: String,
-    pub(crate) models: Option<Result<Vec<String>, String>>,
-    pub(crate) shown: bool,
-    pub(crate) notice: Option<(String, bool)>,
+    saved: Embedding,
+    host: String,
+    models: Option<Result<Vec<String>, String>>,
+    shown: bool,
+    notice: Option<(String, bool)>,
     pub(crate) asked: u64,
     pub(crate) vectors: Option<mono_agents::embed::index::IndexHandle>,
-    pub(crate) progress: Option<mono_agents::embed::index::Progress>,
-    pub(crate) pulling: Option<(String, Bytes)>,
+    progress: Option<mono_agents::embed::index::Progress>,
+    pulling: Option<(String, Bytes)>,
     ticks: u64,
 }
 
-pub(crate) fn pull_line(name: &str, (done, total): (u64, u64)) -> String {
+fn pull_line(name: &str, (done, total): (u64, u64)) -> String {
     if total == 0 {
         return format!("downloading {name}…");
     }
@@ -67,11 +67,11 @@ pub(crate) fn pull_line(name: &str, (done, total): (u64, u64)) -> String {
     )
 }
 
-pub(crate) fn offer_line(o: &mono_agents::embed::Offered) -> String {
+fn offer_line(o: &mono_agents::embed::Offered) -> String {
     format!("{} · ≈{} MB · {}", o.name, o.size_mb, o.note)
 }
 
-pub(crate) fn progress_line(p: &mono_agents::embed::index::Progress) -> Option<(String, bool)> {
+fn progress_line(p: &mono_agents::embed::index::Progress) -> Option<(String, bool)> {
     if let Some(e) = &p.error {
         return Some((e.clone(), true));
     }
@@ -81,19 +81,19 @@ pub(crate) fn progress_line(p: &mono_agents::embed::index::Progress) -> Option<(
     (p.total > 0).then(|| (format!("{} / {}", p.done, p.total), false))
 }
 
-pub(crate) fn host_of(e: &Embedding) -> String {
+pub(super) fn host_of(e: &Embedding) -> String {
     e.host
         .clone()
         .unwrap_or_else(|| mono_agents::embed::HOST_DEFAULT.to_owned())
 }
 
-pub(crate) fn read(settings: Option<&Settings>) -> Result<Embedding, String> {
+pub(super) fn read(settings: Option<&Settings>) -> Result<Embedding, String> {
     let s = settings.ok_or("the settings are not open")?;
     s.with_store(|st| vectors::embedding(st.conn()))
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn write(settings: Option<&Settings>, e: &Embedding) -> Result<Embedding, String> {
+fn write(settings: Option<&Settings>, e: &Embedding) -> Result<Embedding, String> {
     let s = settings.ok_or("the settings are not open")?;
     s.with_store(|st| vectors::set_embedding(st.conn(), e))
         .map_err(|e| e.to_string())?;
@@ -105,7 +105,7 @@ fn models(host: &str) -> Result<Vec<String>, String> {
 }
 
 impl EmbedView {
-    pub(crate) fn new(pool: Pool, vectors: Option<mono_agents::embed::index::IndexHandle>) -> Self {
+    pub(super) fn new(pool: Pool, vectors: Option<mono_agents::embed::index::IndexHandle>) -> Self {
         Self {
             pool,
             saved: Embedding::default(),

@@ -208,7 +208,7 @@ fn only_a_top_mono_session_starts_runs_and_at_most_four_at_once() {
     }
     let full = start(top).unwrap_err();
     assert!(full.message.contains("unfinished runs"), "{}", full.message);
-    mono_runs::fail(s.conn(), first, &Redacted::new("gone"), now).unwrap();
+    mono_runs::fail(s.conn(), first, &Redacted::precise("gone"), now).unwrap();
     assert!(start(top).is_ok(), "a failed run frees its place");
     let plain = session(&s, a.id, Path::new("/t"), false);
     assert_eq!(start(plain).unwrap_err().code, code::REFUSED);
@@ -222,7 +222,7 @@ fn a_failed_run_settles_its_wait_with_the_reason() {
     let id = start_run(&s, Some(top), &path, "check".into(), now).unwrap();
     let (p, _) = progress(&s, Some(top), id).unwrap();
     assert!(!p.settled());
-    mono_runs::fail(s.conn(), id, &Redacted::new("acme is archived"), now).unwrap();
+    mono_runs::fail(s.conn(), id, &Redacted::precise("acme is archived"), now).unwrap();
     let (p, _) = progress(&s, Some(top), id).unwrap();
     assert_eq!(
         (p.state, p.error.as_deref()),

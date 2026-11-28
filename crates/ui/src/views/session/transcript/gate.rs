@@ -15,7 +15,7 @@ pub(crate) enum Gate {
 }
 
 impl Gate {
-    pub(crate) fn asked_again(&self) -> bool {
+    pub(super) fn asked_again(&self) -> bool {
         match self {
             Self::Pending => true,
             Self::Unread(why) => why != NO_ARCHIVE,
@@ -26,21 +26,21 @@ impl Gate {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Request {
-    pub(crate) n: usize,
-    pub(crate) usage: Usage,
+    pub(super) n: usize,
+    pub(super) usage: Usage,
     pub(crate) gate: Gate,
 }
 
-pub(crate) const PENDING: &str = "the gateway has not stored this request yet";
+pub(super) const PENDING: &str = "the gateway has not stored this request yet";
 pub(crate) const UNREAD: &str = "the gateway's archive could not be read";
 pub(crate) const STOPPED: &str = "the read stopped before it finished";
 pub(crate) const NO_ARCHIVE: &str = "no audit archive is open";
 
-pub(crate) const MISSING: &str = "this request did not go through the gateway";
+pub(super) const MISSING: &str = "this request did not go through the gateway";
 
-pub(crate) const TURN: &str = "→ API · turn";
+pub(super) const TURN: &str = "→ API · turn";
 
-pub(crate) fn turn_label(reqs: &[&Request]) -> String {
+pub(super) fn turn_label(reqs: &[&Request]) -> String {
     let prompt = |u: &Usage| u.input + u.cache_read + u.cache_write;
     let n = reqs.len();
     let mut s = format!("{TURN}: {n} request{}", if n == 1 { "" } else { "s" });
@@ -60,7 +60,7 @@ pub(crate) fn turn_label(reqs: &[&Request]) -> String {
 }
 
 impl Request {
-    pub(crate) fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         let u = &self.usage;
         let prompt = u.input + u.cache_read + u.cache_write;
         let mut s = format!(
@@ -78,7 +78,7 @@ impl Request {
         s
     }
 
-    pub(crate) fn masked(&self) -> Option<usize> {
+    fn masked(&self) -> Option<usize> {
         match &self.gate {
             Gate::Seen { masked, .. } => Some(masked.len()),
             Gate::Pending | Gate::Missing | Gate::Unread(_) => None,
@@ -105,7 +105,7 @@ fn block(b: &Value) -> String {
     }
 }
 
-pub(crate) fn gate_of(stored: &Sent) -> Gate {
+fn gate_of(stored: &Sent) -> Gate {
     let masked = stored
         .hits
         .iter()

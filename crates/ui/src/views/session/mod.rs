@@ -61,7 +61,7 @@ use crate::widgets::virtual_list::VirtualList;
 use crate::wiring::{AgentWiring, Ties};
 
 pub(crate) const TRANSCRIPT_LIST: &str = "session-transcript";
-pub(crate) const TERMINAL_LIST: &str = "terminal-pane-transcript";
+const TERMINAL_LIST: &str = "terminal-pane-transcript";
 const SPLIT_LIST: &str = "session-transcript-split";
 const TERMINAL_SPLIT_LIST: &str = "terminal-pane-transcript-split";
 const BYPASS: &str = "bypassPermissions";
@@ -94,27 +94,27 @@ impl<T> std::fmt::Debug for Shared<T> {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SessionEnv {
-    pub(crate) shell: Option<PathBuf>,
-    pub(crate) path: Option<OsString>,
-    pub(crate) home: Option<OsString>,
-    pub(crate) mcp_command: Option<PathBuf>,
+    pub(super) shell: Option<PathBuf>,
+    pub(super) path: Option<OsString>,
+    pub(super) home: Option<OsString>,
+    pub(super) mcp_command: Option<PathBuf>,
 }
 
-pub(crate) fn shell_name(shell: Option<&std::path::Path>) -> String {
+fn shell_name(shell: Option<&std::path::Path>) -> String {
     shell
         .and_then(|p| p.file_name())
         .map_or_else(|| "shell".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(crate) struct Ctx<'a> {
-    pub(crate) pool: &'a Pool,
-    pub(crate) root: &'a std::path::Path,
-    pub(crate) repo: Option<Arc<jobs::Session>>,
-    pub(crate) snapshot: Option<Arc<Snapshot>>,
-    pub(crate) store_dir: Option<PathBuf>,
-    pub(crate) db: Option<PathBuf>,
-    pub(crate) gate: Option<Arc<Gatekeeper>>,
-    pub(crate) dirty_buffers: bool,
+    pub(super) pool: &'a Pool,
+    pub(super) root: &'a std::path::Path,
+    pub(super) repo: Option<Arc<jobs::Session>>,
+    pub(super) snapshot: Option<Arc<Snapshot>>,
+    pub(super) store_dir: Option<PathBuf>,
+    pub(super) db: Option<PathBuf>,
+    pub(super) gate: Option<Arc<Gatekeeper>>,
+    pub(super) dirty_buffers: bool,
 }
 
 pub(crate) struct SessionView {
@@ -142,14 +142,14 @@ pub(crate) struct SessionView {
     mono_next: Option<crate::views::monos::start::MonoStart>,
     handed: Option<Checkout>,
     parked: Option<(TabId, Parked)>,
-    pub(crate) refused: Option<Refused>,
+    refused: Option<Refused>,
     clip: Option<crate::widgets::clip::Open<clip_menu::Pick>>,
     all: (TabId, u64),
     window: Option<String>,
 }
 
 impl SessionView {
-    pub(crate) fn new(
+    pub(super) fn new(
         project: &str,
         env: SessionEnv,
         harness: Arc<dyn Harness>,
@@ -196,7 +196,7 @@ impl SessionView {
         }
     }
 
-    pub(crate) fn for_terminal(mut self) -> Self {
+    pub(super) fn for_terminal(mut self) -> Self {
         self.list = VirtualList::token(TERMINAL_LIST, transcript::pitch).tracking_width();
         self.split_list =
             VirtualList::token(TERMINAL_SPLIT_LIST, transcript::pitch).tracking_width();
@@ -232,7 +232,7 @@ impl SessionView {
         Some((t.id, len, text))
     }
 
-    pub(crate) fn follow(&mut self, look: Look) {
+    pub(super) fn follow(&mut self, look: Look) {
         self.look = look;
         self.list.follow(look);
         self.split_list.follow(look);
@@ -242,7 +242,7 @@ impl SessionView {
     }
 
     #[cfg(test)]
-    pub(crate) fn transcript_at(&self) -> (f32, bool) {
+    pub(super) fn transcript_at(&self) -> (f32, bool) {
         (self.list.offset(), self.follow)
     }
 
@@ -279,7 +279,7 @@ impl SessionView {
         id
     }
 
-    pub(crate) fn path_env(&self) -> OsString {
+    pub(super) fn path_env(&self) -> OsString {
         self.env.path.clone().unwrap_or_default()
     }
 
@@ -296,11 +296,11 @@ impl SessionView {
         }
     }
 
-    pub(crate) fn window_name(&self) -> Option<&str> {
+    pub(super) fn window_name(&self) -> Option<&str> {
         self.window.as_deref()
     }
 
-    pub(crate) fn profile_names(&self) -> Vec<String> {
+    pub(super) fn profile_names(&self) -> Vec<String> {
         self.launch
             .profiles
             .iter()
@@ -319,7 +319,7 @@ impl SessionView {
             .cloned()
     }
 
-    pub(crate) fn window_launch_profile(&self) -> Option<mono_agents::harness::profiles::Profile> {
+    pub(super) fn window_launch_profile(&self) -> Option<mono_agents::harness::profiles::Profile> {
         let name = self
             .window
             .as_deref()
@@ -331,7 +331,7 @@ impl SessionView {
         self.launch.profile_name()
     }
 
-    pub(crate) fn live_by_profile(&self) -> Vec<crate::views::projects::profile_bar::Live> {
+    pub(super) fn live_by_profile(&self) -> Vec<crate::views::projects::profile_bar::Live> {
         let face = self.model.face;
         self.model
             .tabs
@@ -345,15 +345,15 @@ impl SessionView {
             .collect()
     }
 
-    pub(crate) fn profiles_shown(&self) -> bool {
+    fn profiles_shown(&self) -> bool {
         !self.launch.profiles.is_empty()
     }
 
-    pub(crate) fn window_profile(&self) -> Option<&str> {
+    pub(super) fn window_profile(&self) -> Option<&str> {
         self.window.as_deref().filter(|_| self.profiles_shown())
     }
 
-    pub(crate) fn set_window(&mut self, name: Option<String>) {
+    pub(super) fn set_window(&mut self, name: Option<String>) {
         self.window = name;
         let w = self.window.clone();
         self.launch.set_profile(w.as_deref());
@@ -370,7 +370,7 @@ impl SessionView {
         self.model.tab(id).is_none_or(|t| self.shows(t))
     }
 
-    pub(crate) fn shows(&self, t: &model::Tab) -> bool {
+    pub(super) fn shows(&self, t: &model::Tab) -> bool {
         match (&t.kind, self.window_profile()) {
             (model::Kind::Agent(a), Some(w)) => same_profile(a.profile.as_deref(), w),
             _ => true,
@@ -398,17 +398,17 @@ impl SessionView {
         }
     }
 
-    pub(crate) fn unpropose(&mut self, knobs: impl IntoIterator<Item = choice::Knob>) {
+    pub(super) fn unpropose(&mut self, knobs: impl IntoIterator<Item = choice::Knob>) {
         for k in knobs {
             self.proposed.set(k, None);
         }
     }
 
-    pub(crate) fn take_fills(&mut self) -> Vec<(choice::Knob, String)> {
+    pub(super) fn take_fills(&mut self) -> Vec<(choice::Knob, String)> {
         std::mem::take(&mut self.fills)
     }
 
-    pub(crate) fn set_choices(&mut self, choices: Result<ModelChoices, String>) {
+    pub(super) fn set_choices(&mut self, choices: Result<ModelChoices, String>) {
         self.choices = Some(choices);
     }
 
@@ -459,7 +459,7 @@ impl SessionView {
         Some(choice::items(knob, chosen, self.choices.as_ref(), bypass))
     }
 
-    pub(crate) fn menu_view(&self, l: Look) -> Option<iced::Element<'_, Msg>> {
+    pub(super) fn menu_view(&self, l: Look) -> Option<iced::Element<'_, Msg>> {
         use crate::widgets::menu::{self, Placement};
         let o = self.menu.as_ref()?;
         let items = self.menu_items()?;
@@ -467,7 +467,7 @@ impl SessionView {
         Some(menu::view_plain(l, items, o.nav.clone(), at).map(Msg::Menu))
     }
 
-    pub(crate) fn update(&mut self, msg: Msg, ctx: &Ctx<'_>) -> Task<Msg> {
+    pub(super) fn update(&mut self, msg: Msg, ctx: &Ctx<'_>) -> Task<Msg> {
         let before = self.model.active;
         let done = self.apply(msg, ctx);
         let source = self.shown_after(before);
@@ -849,7 +849,7 @@ impl SessionView {
     }
 }
 
-pub(crate) fn same_profile(tab: Option<&str>, window: &str) -> bool {
+pub(super) fn same_profile(tab: Option<&str>, window: &str) -> bool {
     tab.map(str::trim) == Some(window.trim())
 }
 

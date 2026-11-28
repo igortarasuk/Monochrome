@@ -26,13 +26,13 @@ pub(crate) use self::selection::{Caret, row_text, selected_text};
 pub(crate) use gate::{Gate, Request};
 pub(crate) use md::{Pill, Seg};
 
-pub(crate) const BODY_LINES: usize = 200;
-pub(crate) const ANSWERED: &str = "Answered: ";
-pub(crate) const HIDDEN_THINKING: &str = "Thinking · text not sent by the engine";
+const BODY_LINES: usize = 200;
+pub(super) const ANSWERED: &str = "Answered: ";
+pub(super) const HIDDEN_THINKING: &str = "Thinking · text not sent by the engine";
 pub(crate) const DEFAULT_COLS: usize = 100;
-pub(crate) const NEST_COLS: usize = SLOT_COLS + 1;
+pub(super) const NEST_COLS: usize = SLOT_COLS + 1;
 pub(crate) const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
-pub(crate) const UNNAMED: &str = "Subagent";
+const UNNAMED: &str = "Subagent";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Entry {
@@ -87,17 +87,17 @@ pub(crate) enum CardState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Card {
-    pub(crate) description: String,
-    pub(crate) kind: String,
-    pub(crate) model: Option<String>,
-    pub(crate) steps: u64,
-    pub(crate) calls: u64,
-    pub(crate) failed: u64,
-    pub(crate) state: CardState,
-    pub(crate) background: bool,
-    pub(crate) last_tool: Option<String>,
-    pub(crate) children: Vec<usize>,
-    pub(crate) command: Option<String>,
+    description: String,
+    kind: String,
+    model: Option<String>,
+    steps: u64,
+    calls: u64,
+    failed: u64,
+    state: CardState,
+    background: bool,
+    last_tool: Option<String>,
+    children: Vec<usize>,
+    command: Option<String>,
 }
 
 impl Card {
@@ -128,7 +128,7 @@ impl Card {
         self.state == CardState::Running && !self.background && self.command.is_some()
     }
 
-    pub(crate) fn step_count(&self) -> u64 {
+    fn step_count(&self) -> u64 {
         self.steps.max(self.calls)
     }
 
@@ -162,15 +162,15 @@ impl AskState {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Open {
-    pub(crate) entries: HashSet<usize>,
-    pub(crate) shut_thoughts: HashSet<usize>,
-    pub(crate) shut_runs: HashSet<usize>,
-    pub(crate) gates: HashSet<usize>,
-    pub(crate) full: HashSet<usize>,
-    pub(crate) took: HashMap<usize, u64>,
-    pub(crate) spans: HashMap<usize, (i64, i64)>,
-    pub(crate) started: HashMap<usize, i64>,
-    pub(crate) queued: HashSet<usize>,
+    entries: HashSet<usize>,
+    pub(super) shut_thoughts: HashSet<usize>,
+    shut_runs: HashSet<usize>,
+    gates: HashSet<usize>,
+    full: HashSet<usize>,
+    took: HashMap<usize, u64>,
+    spans: HashMap<usize, (i64, i64)>,
+    started: HashMap<usize, i64>,
+    queued: HashSet<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -193,7 +193,7 @@ pub(crate) struct Transcript {
 }
 
 impl Transcript {
-    pub(crate) fn push(&mut self, event: SessionEvent) {
+    pub(super) fn push(&mut self, event: SessionEvent) {
         self.push_in(event, None);
     }
 
@@ -492,7 +492,7 @@ impl Transcript {
         self.requests.insert(u.message_id, ix);
     }
 
-    pub(crate) fn pending_gates(&self) -> Vec<String> {
+    pub(super) fn pending_gates(&self) -> Vec<String> {
         let mut ixs: Vec<usize> = self.requests.values().copied().collect();
         ixs.sort_unstable();
         ixs.into_iter()
@@ -503,7 +503,7 @@ impl Transcript {
             .collect()
     }
 
-    pub(crate) fn set_gate(&mut self, request_id: &str, gate: Gate) -> bool {
+    pub(super) fn set_gate(&mut self, request_id: &str, gate: Gate) -> bool {
         let found = self.requests.values().copied().find(|ix| {
             matches!(&*self.entries[*ix], Entry::Request(r) if r.usage.request_id.as_deref() == Some(request_id))
         });
@@ -516,27 +516,27 @@ impl Transcript {
         true
     }
 
-    pub(crate) fn sent(&mut self, text: String) {
+    pub(super) fn sent(&mut self, text: String) {
         self.live = None;
         Arc::make_mut(&mut self.entries).push(Arc::new(Entry::User(text)));
     }
 
-    pub(crate) fn sent_queued(&mut self, text: String) {
+    pub(super) fn sent_queued(&mut self, text: String) {
         self.sent(text);
         self.queued.push_back(self.entries.len() - 1);
     }
 
-    pub(crate) fn has_queued(&self) -> bool {
+    pub(super) fn has_queued(&self) -> bool {
         !self.queued.is_empty()
     }
 
-    pub(crate) fn unqueue(&mut self) -> bool {
+    pub(super) fn unqueue(&mut self) -> bool {
         let had = !self.queued.is_empty();
         self.queued.clear();
         had
     }
 
-    pub(crate) fn decide(&mut self, request_id: &str, allowed: bool) -> bool {
+    pub(super) fn decide(&mut self, request_id: &str, allowed: bool) -> bool {
         let state = if allowed {
             AskState::Allowed
         } else {
@@ -545,11 +545,11 @@ impl Transcript {
         self.set_ask(request_id, state)
     }
 
-    pub(crate) fn lose(&mut self, request_id: &str) -> bool {
+    pub(super) fn lose(&mut self, request_id: &str) -> bool {
         self.set_ask(request_id, AskState::Unanswered)
     }
 
-    pub(crate) fn close_asks(&mut self) {
+    pub(super) fn close_asks(&mut self) {
         let ids: Vec<String> = self.asks.keys().cloned().collect();
         for id in ids {
             self.set_ask(&id, AskState::Unanswered);
@@ -571,7 +571,7 @@ impl Transcript {
         false
     }
 
-    pub(crate) fn answered(&mut self, request_id: &str, given: &[(String, String)]) -> bool {
+    pub(super) fn answered(&mut self, request_id: &str, given: &[(String, String)]) -> bool {
         let Some(&ix) = self.asks.get(request_id) else {
             return false;
         };
@@ -588,20 +588,20 @@ impl Transcript {
         false
     }
 
-    pub(crate) fn warn(&mut self, text: String) {
+    pub(super) fn warn(&mut self, text: String) {
         Arc::make_mut(&mut self.entries).push(Arc::new(Entry::Warning(text)));
     }
 
-    pub(crate) fn note(&mut self, text: String) {
+    pub(super) fn note(&mut self, text: String) {
         Arc::make_mut(&mut self.entries).push(Arc::new(Entry::Note(text)));
     }
 
-    pub(crate) fn told(&mut self, text: String) {
+    pub(super) fn told(&mut self, text: String) {
         self.note(text);
         self.queued.push_back(self.entries.len() - 1);
     }
 
-    pub(crate) fn command_at(&self, entry: usize) -> Option<String> {
+    pub(super) fn command_at(&self, entry: usize) -> Option<String> {
         match &**self.entries.get(entry)? {
             Entry::Call {
                 name,
@@ -617,7 +617,7 @@ impl Transcript {
         }
     }
 
-    pub(crate) fn pass(&mut self, pass: crate::views::memory::model::PassRow) {
+    pub(super) fn pass(&mut self, pass: crate::views::memory::model::PassRow) {
         let entry = Entry::Pass {
             pass: Box::new(pass),
             undone: false,
@@ -625,7 +625,7 @@ impl Transcript {
         Arc::make_mut(&mut self.entries).push(Arc::new(entry));
     }
 
-    pub(crate) fn pass_id(&self, ix: usize) -> Option<i64> {
+    pub(super) fn pass_id(&self, ix: usize) -> Option<i64> {
         match self.entries.get(ix).map(|e| &**e) {
             Some(Entry::Pass {
                 pass,
@@ -635,7 +635,7 @@ impl Transcript {
         }
     }
 
-    pub(crate) fn pass_undone(&mut self, ix: usize) -> bool {
+    pub(super) fn pass_undone(&mut self, ix: usize) -> bool {
         let entries = Arc::make_mut(&mut self.entries);
         if let Some(Entry::Pass { undone, .. }) = entries.get_mut(ix).map(Arc::make_mut) {
             *undone = true;
@@ -644,7 +644,7 @@ impl Transcript {
         false
     }
 
-    pub(crate) fn toggle(&mut self, ix: usize) -> bool {
+    pub(super) fn toggle(&mut self, ix: usize) -> bool {
         match self.entries.get(ix).map(|e| &**e) {
             Some(Entry::Child(_)) => {
                 self.folds.insert(ix, !self.card_open(ix));
@@ -669,7 +669,7 @@ impl Transcript {
         }
     }
 
-    pub(crate) fn toggle_run(&mut self, first: usize) -> bool {
+    pub(super) fn toggle_run(&mut self, first: usize) -> bool {
         if matches!(
             self.entries.get(first).map(|e| &**e),
             Some(Entry::Request(_))
@@ -746,11 +746,11 @@ impl Transcript {
     }
 
     #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.entries.len()
     }
 
-    pub(crate) fn running(&self) -> Option<(&str, &str)> {
+    pub(super) fn running(&self) -> Option<(&str, &str)> {
         let last = (0..self.entries.len())
             .rev()
             .find(|ix| !self.parent.contains_key(ix))?;
@@ -777,7 +777,7 @@ const SUMMARY_KEYS: [&str; 7] = [
     "prompt",
 ];
 
-pub(crate) fn summary(input: &serde_json::Value) -> String {
+pub(super) fn summary(input: &serde_json::Value) -> String {
     one_line(&picked(input))
 }
 
@@ -796,14 +796,14 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(crate) const BASH_TOOL: &str = "Bash";
+pub(super) const BASH_TOOL: &str = "Bash";
 
 #[cfg(target_os = "macos")]
-pub(crate) const QUEUED_LINE: &str =
+const QUEUED_LINE: &str =
     "queued: the agent has not read this yet · Ctrl+Enter interrupts and sends now";
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) const QUEUED_LINE: &str =
+const QUEUED_LINE: &str =
     "queued: the agent has not read this yet · Ctrl+Enter again interrupts and sends it now";
 
 fn flip(set: &mut HashSet<usize>, ix: usize) {
@@ -812,7 +812,7 @@ fn flip(set: &mut HashSet<usize>, ix: usize) {
     }
 }
 
-pub(crate) fn dollars(usd: f64) -> String {
+pub(super) fn dollars(usd: f64) -> String {
     format!("${usd:.4}")
 }
 

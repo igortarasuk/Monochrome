@@ -3,13 +3,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::limit::{self, TooLarge};
+use crate::limit::{self, Caps, TooLarge};
 use crate::parse::ParseError;
 use crate::parse::branch::{self, Branch};
 use crate::parse::cat_file::{Entry, parse_batch_check};
-use crate::parse::diff::{FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
+use crate::parse::diff::{Content, FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
 use crate::parse::log::{Commit, parse_log};
 use crate::parse::numstat::{FileStat, parse_numstat};
+use crate::partial::{self, Plan};
 use crate::run::{Git, GitError, LOCAL};
 
 pub const UNTRACKED_CAP: u64 = limit::FILE;
@@ -33,7 +34,7 @@ pub enum ReadError {
 pub type Result<T> = std::result::Result<T, ReadError>;
 
 pub const CONTEXT: usize = 3;
-const CONTEXT_ARG: &str = "-U3";
+pub(crate) const CONTEXT_ARG: &str = "-U3";
 
 pub(crate) const DIFF_OPTS: [&str; 6] = [
     "--no-color",
@@ -182,20 +183,41 @@ pub fn parse_remotes(input: &[u8]) -> Vec<String> {
 }
 
 pub fn diff_path(git: &Git, repo: &Path, path: &str, staged: bool) -> Result<Vec<FileDiff>> {
-    let mut argv = vec![
+    diff_path_within(git, repo, path, staged, Caps::STANDARD)
+}
+
+/// A diff over the cap is the file itself marked too large, so one path shows what a path
+/// among many does.
+pub(crate) fn diff_path_within(
+    git: &Git,
+    repo: &Path,
+    path: &str,
+    staged: bool,
+    caps: Caps,
+) -> Result<Vec<FileDiff>> {
+    let global = [
         "-c",
         "core.quotePath=false",
         "--no-optional-locks",
         "--literal-pathspecs",
         "diff",
     ];
+    let cached: &[&str] = if staged { &["--cached"] } else { &[] };
+    let mut argv = global.to_vec();
     argv.extend(DIFF_OPTS);
-    if staged {
-        argv.push("--cached");
-    }
+    argv.extend(cached);
     argv.extend(["--", path]);
-    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", limit::DIFF))?;
-    Ok(parse_diff(&out.stdout)?)
+    match limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", caps.diff)) {
+        Ok(out) => Ok(parse_diff(&out.stdout)?),
+        Err(ReadError::TooLarge(whole)) => {
+            let list = [&global[..], &partial::list_options(), cached].concat();
+            match partial::one_file((git, repo), &list, path, caps) {
+                Some(file) => Ok(vec![file]),
+                None => Err(whole.into()),
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
@@ -217,20 +239,25 @@ pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
         old_path: None,
         new_path: Some(path.to_owned()),
         status: FileStatus::Added,
-        binary: false,
+        content: Content::Text,
         header: Vec::new(),
         hunks: Vec::new(),
     };
+    let too_large = Content::TooLarge(Caps::STANDARD.file_outcome());
     if len > UNTRACKED_CAP {
-        file.binary = true;
+        file.content = too_large;
         return Ok(file);
     }
     let mut bytes = Vec::new();
     std::fs::File::open(&full)
         .and_then(|f| f.take(UNTRACKED_CAP + 1).read_to_end(&mut bytes))
         .map_err(io)?;
-    if bytes.len() as u64 > UNTRACKED_CAP || bytes.contains(&0) {
-        file.binary = true;
+    if bytes.len() as u64 > UNTRACKED_CAP {
+        file.content = too_large;
+        return Ok(file);
+    }
+    if bytes.contains(&0) {
+        file.content = Content::Binary;
         return Ok(file);
     }
     let no_newline = bytes.last().is_some_and(|b| *b != b'\n');
@@ -269,6 +296,15 @@ pub struct CommitDiff {
 }
 
 pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
+    show_commit_within(git, repo, oid, Caps::STANDARD)
+}
+
+pub(crate) fn show_commit_within(
+    git: &Git,
+    repo: &Path,
+    oid: &str,
+    caps: Caps,
+) -> Result<CommitDiff> {
     if oid.is_empty() || oid.starts_with('-') || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ParseError::Invalid {
             what: "commit id",
@@ -276,19 +312,27 @@ pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
         }
         .into());
     }
-    let mut argv = vec![
-        "-c",
-        "core.quotePath=false",
-        "--no-optional-locks",
-        "show",
-        LOG_FORMAT,
-        "--decorate=short",
-        "--diff-merges=first-parent",
-    ];
-    argv.extend(DIFF_OPTS);
-    argv.extend([oid, "--"]);
-    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the commit", limit::DIFF))?;
-    parse_show(&out.stdout)
+    let heads: (&[&str], &[&str]) = (
+        &[
+            "show",
+            LOG_FORMAT,
+            "--decorate=short",
+            "--diff-merges=first-parent",
+        ],
+        &[
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "-r",
+            "--diff-merges=first-parent",
+        ],
+    );
+    let plan = Plan::new(heads, &[oid], false);
+    let partial::Fetched { stdout, order } =
+        partial::fetch((git, repo), &plan, "the commit", caps)?;
+    let mut shown = parse_show(&stdout)?;
+    shown.files = order.apply(shown.files)?;
+    Ok(shown)
 }
 
 pub fn parse_show(input: &[u8]) -> Result<CommitDiff> {
@@ -740,10 +784,10 @@ pub struct StagedText {
 }
 
 pub fn staged_text(git: &Git, repo: &Path) -> StagedText {
-    StagedText {
-        stat: text_or_empty(git, repo, &["diff", "--cached", "--stat", "--", "."]),
-        patch: patch_text(git, repo, &["diff", "--cached", "--no-ext-diff", "--", "."]),
-    }
+    let stat = text_or_empty(git, repo, &["diff", "--cached", "--stat", "--", "."]);
+    let argv = ["diff", "--cached", "--no-ext-diff", "--", "."];
+    let patch = patch_text(git, repo, &argv, &stat);
+    StagedText { stat, patch }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -756,20 +800,24 @@ pub struct RangeText {
 pub fn range_text(git: &Git, repo: &Path, base_ref: &str) -> RangeText {
     let span = format!("{base_ref}...HEAD");
     let since = format!("{base_ref}..HEAD");
+    let stat = text_or_empty(git, repo, &["diff", "--stat", &span]);
+    let patch = patch_text(git, repo, &["diff", "--no-ext-diff", &span], &stat);
     RangeText {
         subjects: text_or_empty(git, repo, &["log", "--format=%s", &since]),
-        stat: text_or_empty(git, repo, &["diff", "--stat", &span]),
-        patch: patch_text(git, repo, &["diff", "--no-ext-diff", &span]),
+        stat,
+        patch,
     }
 }
 
-/// The patch, or a one-line note in its place when it is over [`limit::PROMPT`], so the reader
-/// of the text can tell a skipped patch from an empty one.
-fn patch_text(git: &Git, repo: &Path, argv: &[&str]) -> String {
-    match limit::run::<ReadError>(git, repo, argv, LOCAL, ("the patch", limit::PROMPT)) {
+/// The patch, or a one-line note in its place when it is over [`limit::DIFF`] or could not be
+/// read, so the reader of the text can tell a skipped patch from an empty one. The caller keeps
+/// the head it needs.
+fn patch_text(git: &Git, repo: &Path, argv: &[&str], stat: &str) -> String {
+    match limit::run::<ReadError>(git, repo, argv, LOCAL, ("the patch", limit::DIFF)) {
         Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
         Err(ReadError::TooLarge(t)) => format!("[patch left out: over {}]", t.limit_text()),
-        Err(_) => String::new(),
+        Err(_) if stat.trim().is_empty() => String::new(),
+        Err(e) => format!("[patch unavailable: {e}]"),
     }
 }
 
@@ -1353,7 +1401,10 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[1].no_newline && !lines[0].no_newline);
         std::fs::write(d.path().join("b.bin"), b"a\0b").unwrap();
-        assert!(untracked_file(d.path(), "b.bin").unwrap().binary);
+        assert_eq!(
+            untracked_file(d.path(), "b.bin").unwrap().content,
+            Content::Binary
+        );
         std::fs::write(d.path().join("e"), "").unwrap();
         assert!(untracked_file(d.path(), "e").unwrap().hunks.is_empty());
     }

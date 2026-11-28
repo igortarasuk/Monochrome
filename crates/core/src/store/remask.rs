@@ -1,15 +1,18 @@
 //! The registry of columns that hold masked text, and the re-mask that walks it.
 //!
-//! A writer binds a registered column only through `Redacted`. When a rule or a vault value is
-//! added later, `all` masks what is stored again. The test in `tests.rs` compares this registry
-//! with the schema, so a new text column has to be declared here or named as not free text.
+//! A writer binds a registered column only through `Redacted`, built for the column's surface:
+//! `Precise` for text the product executes, compares, turns into names or shows as the
+//! engineer's own words, `Archive` for text that is only kept. When a rule or a vault value is
+//! added later, `all` masks what is stored again with the same surface. The test in `tests.rs`
+//! compares this registry with the schema, so a new text column has to be declared here or named
+//! as not free text.
 
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, params, params_from_iter};
 
 use super::codec::{Result, atomic};
-use crate::redact::{Redacted, Rules};
+use crate::redact::{Redacted, Rules, Surface};
 
 const BATCH: usize = 128;
 
@@ -22,14 +25,17 @@ pub(crate) enum Shape {
     Argv,
 }
 
+/// A column, how its text is laid out, and the surface its writers mask it for.
+pub(crate) type Column = (&'static str, Shape, Surface);
+
 pub(crate) struct Masked {
     pub(crate) table: &'static str,
-    pub(crate) columns: &'static [(&'static str, Shape)],
+    pub(crate) columns: &'static [Column],
     /// The full-text index over the table; rebuilt after a change so the old tokens go too.
     pub(crate) index: Option<&'static str>,
 }
 
-const fn plain(table: &'static str, columns: &'static [(&'static str, Shape)]) -> Masked {
+const fn plain(table: &'static str, columns: &'static [Column]) -> Masked {
     Masked {
         table,
         columns,
@@ -38,42 +44,56 @@ const fn plain(table: &'static str, columns: &'static [(&'static str, Shape)]) -
 }
 
 use Shape::{Argv, Json, Plain};
+use Surface::{Archive, Precise};
 
 pub(crate) const MASKED: &[Masked] = &[
-    plain("task", &[("title", Plain), ("purpose", Plain)]),
-    plain("session", &[("title", Plain)]),
+    plain(
+        "task",
+        &[("title", Plain, Precise), ("purpose", Plain, Precise)],
+    ),
+    plain("session", &[("title", Plain, Precise)]),
     plain(
         "infra_node",
         &[
-            ("location", Plain),
-            ("access", Plain),
-            ("check_cmd", Plain),
-            ("logs", Plain),
-            ("notes", Plain),
+            ("location", Plain, Precise),
+            ("access", Plain, Precise),
+            ("check_cmd", Plain, Precise),
+            ("logs", Plain, Precise),
+            ("notes", Plain, Precise),
         ],
     ),
-    plain("secret", &[("note", Plain)]),
-    plain("secret_audit", &[("argv", Argv), ("reason", Plain)]),
-    plain("planning_time_entries", &[("note", Plain)]),
-    plain("review_comment", &[("body", Plain)]),
+    plain("secret", &[("note", Plain, Precise)]),
+    plain(
+        "secret_audit",
+        &[("argv", Argv, Archive), ("reason", Plain, Archive)],
+    ),
+    plain("planning_time_entries", &[("note", Plain, Precise)]),
+    plain("review_comment", &[("body", Plain, Precise)]),
     Masked {
         table: "memory",
-        columns: &[("text", Plain)],
+        columns: &[("text", Plain, Archive)],
         index: Some("memory_fts"),
     },
-    plain("memory_evidence", &[("excerpt", Plain)]),
-    plain("memory_gc", &[("removed", Json(&["text"]))]),
-    plain("skill", &[("body", Plain)]),
-    plain("skill_review", &[("proposal", Json(&["body"]))]),
-    plain("mono", &[("soul", Plain)]),
-    plain("mono_schedule", &[("prompt", Plain)]),
-    plain("mono_run", &[("prompt", Plain), ("error", Plain)]),
+    plain("memory_evidence", &[("excerpt", Plain, Archive)]),
+    plain("memory_gc", &[("removed", Json(&["text"]), Archive)]),
+    plain("skill", &[("body", Plain, Precise)]),
+    plain("skill_review", &[("proposal", Json(&["body"]), Precise)]),
+    plain("mono", &[("soul", Plain, Precise)]),
+    plain("mono_schedule", &[("prompt", Plain, Precise)]),
+    plain(
+        "mono_run",
+        &[("prompt", Plain, Precise), ("error", Plain, Precise)],
+    ),
     Masked {
         table: "note",
-        columns: &[("title", Plain), ("body", Plain), ("kind", Plain)],
+        columns: &[
+            ("title", Plain, Archive),
+            ("body", Plain, Archive),
+            ("kind", Plain, Archive),
+        ],
         index: Some("note_fts"),
     },
-    plain("event", &[("body", Plain)]),
+    plain("event", &[("body", Plain, Archive)]),
 ];
 
 /// What `all` changed: rows per table, only the tables that changed.
@@ -96,10 +116,10 @@ impl Remasked {
     }
 }
 
-fn masked_value(rules: &Rules, shape: Shape, text: &str) -> Redacted {
+fn masked_value(rules: &Rules, (_, shape, surface): Column, text: &str) -> Redacted {
     match shape {
-        Shape::Plain => rules.mask(text),
-        Shape::Json(keys) => rules.mask_json(text, keys),
+        Shape::Plain => rules.mask(text, surface),
+        Shape::Json(keys) => rules.mask_json(text, keys, surface),
         Shape::Argv => rules.mask_argv(text),
     }
 }
@@ -144,9 +164,9 @@ fn table(conn: &Connection, rules: &Rules, t: &Masked) -> Result<usize> {
                     .columns
                     .iter()
                     .zip(&cols)
-                    .map(|((_, shape), v)| {
+                    .map(|(column, v)| {
                         v.as_deref()
-                            .map(|v| masked_value(rules, *shape, v).into_string())
+                            .map(|v| masked_value(rules, *column, v).into_string())
                     })
                     .collect();
                 if now != cols {

@@ -181,7 +181,7 @@ pub(crate) fn prepare_run(
     let made = prepare_in(s, r.mono, r.repo, Some(ask), r.parent);
     if let Err(why) = &made {
         let now = time::OffsetDateTime::now_utc();
-        s.with_store(|st| mono_runs::fail(st.conn(), run, &Redacted::new(why), now))
+        s.with_store(|st| mono_runs::fail(st.conn(), run, &Redacted::precise(why), now))
             .map_err(text)?;
         bus.publish(mono_core::events::Event::MonoRun(run));
     }

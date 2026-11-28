@@ -25,7 +25,7 @@ fn add_repo(s: &Store, name: &str) -> RepoId {
 }
 
 fn r(text: &str) -> Redacted {
-    Redacted::new(text)
+    Redacted::archive(text)
 }
 
 fn remask(conn: &rusqlite::Connection, rules: &Rules) -> usize {

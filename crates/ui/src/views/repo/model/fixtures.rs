@@ -396,7 +396,6 @@ pub(crate) fn doc_with(
         .map(|(c, p)| CommentCard::new(c, p, "1 h ago".into()))
         .collect();
     ReviewDoc {
-        session,
         main_gen: pair.0,
         wt_gen: pair.1,
         wt_head: String::new(),

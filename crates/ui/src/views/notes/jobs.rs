@@ -144,9 +144,9 @@ pub(crate) fn save(
         let ok = notes::edit(
             store.conn(),
             id,
-            &Redacted::new(title),
-            &Redacted::new(body),
-            &Redacted::new(kind),
+            &Redacted::archive(title),
+            &Redacted::archive(body),
+            &Redacted::archive(kind),
             now,
         )
         .map_err(line)?;
@@ -157,9 +157,9 @@ pub(crate) fn save(
         };
     }
     let n = notes::NewNote {
-        title: Redacted::new(title),
-        body: Redacted::new(body),
-        kind: Redacted::new(kind),
+        title: Redacted::archive(title),
+        body: Redacted::archive(body),
+        kind: Redacted::archive(kind),
         source: notes::Source::Engineer,
         session: None,
         event: None,
@@ -188,8 +188,8 @@ pub(crate) fn capture(
     known(&store, repo)?;
     let n = notes::NewNote {
         title: Redacted::default(),
-        body: Redacted::new(text),
-        kind: Redacted::new(notes::DEFAULT_KIND),
+        body: Redacted::archive(text),
+        kind: Redacted::archive(notes::DEFAULT_KIND),
         source: notes::Source::Session,
         session,
         event: None,

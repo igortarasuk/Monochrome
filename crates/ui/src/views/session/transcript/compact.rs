@@ -10,14 +10,14 @@ use super::{AskState, CardState, Entry, said};
 pub(crate) use mono_agents::ops::NOTE_WRITE_CALL as NOTE_TOOL;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Fold {
-    pub(crate) head: usize,
-    pub(crate) work: Vec<usize>,
-    pub(crate) keep: Vec<usize>,
-    pub(crate) summary: String,
+pub(super) struct Fold {
+    pub(super) head: usize,
+    pub(super) work: Vec<usize>,
+    pub(super) keep: Vec<usize>,
+    pub(super) summary: String,
 }
 
-pub(crate) fn tool_kind(name: &str) -> ToolKind {
+fn tool_kind(name: &str) -> ToolKind {
     match name {
         "Bash" | "BashOutput" | "KillShell" => ToolKind::Shell,
         "Read" => ToolKind::Read,
@@ -36,7 +36,7 @@ fn status(result: Option<&(String, bool)>) -> ToolStatus {
     }
 }
 
-pub(crate) fn item(entries: &[Arc<Entry>], ix: usize) -> Option<Item> {
+fn item(entries: &[Arc<Entry>], ix: usize) -> Option<Item> {
     let id = ix.to_string();
     let tool = |kind, title: &str, status| {
         let mut it = Item::new(id.clone(), Role::Tool, "");
@@ -97,7 +97,7 @@ pub(crate) fn item(entries: &[Arc<Entry>], ix: usize) -> Option<Item> {
     Some(it)
 }
 
-pub(crate) fn plan(entries: &[Arc<Entry>], top: &[usize]) -> Vec<Fold> {
+pub(super) fn plan(entries: &[Arc<Entry>], top: &[usize]) -> Vec<Fold> {
     let mut out = Vec::new();
     let mut start = 0;
     for at in 1..=top.len() {

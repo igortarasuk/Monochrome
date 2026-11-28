@@ -33,12 +33,12 @@ pub(super) const BOARD_BRANCH: &str =
     "A branch for a task is made on the Board: New workstream in repo…";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
+pub(crate) enum Link {
     RepoSetting,
 }
 
 impl Link {
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Link::RepoSetting => "repo setting",
         }
@@ -46,13 +46,13 @@ impl Link {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Explain {
+pub(crate) struct Explain {
     pub text: String,
     pub link: Option<Link>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanelKind {
+pub(crate) enum PanelKind {
     Commit,
     Rebase,
     Merge,
@@ -63,21 +63,21 @@ pub enum PanelKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PanelButton {
+pub(crate) struct PanelButton {
     pub op: Op,
     pub label: String,
     pub blocked: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConflictRow {
+pub(crate) struct ConflictRow {
     pub path: String,
     pub label: &'static str,
     pub stage: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PanelState {
+pub(crate) struct PanelState {
     pub generation: u64,
     pub kind: PanelKind,
     pub title: String,
@@ -91,13 +91,13 @@ pub struct PanelState {
 }
 
 impl PanelState {
-    pub fn has_button(&self, op: Op) -> bool {
+    pub(crate) fn has_button(&self, op: Op) -> bool {
         self.buttons.iter().any(|b| b.op == op)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PanelAct {
+pub(crate) enum PanelAct {
     Op(Op),
     CommitPush,
     CommitPushMr,
@@ -106,7 +106,7 @@ pub enum PanelAct {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OpEnd {
+pub(crate) enum OpEnd {
     Done,
     Conflicted(usize),
     Skipped(Vec<String>),
@@ -144,7 +144,7 @@ fn candidates(head: &HeadState) -> &'static [(Op, &'static str)] {
     }
 }
 
-pub fn staged_summary(staged: &[Change]) -> Option<String> {
+pub(crate) fn staged_summary(staged: &[Change]) -> Option<String> {
     let parts: Vec<String> = [
         (ChangeKind::Added, "added"),
         (ChangeKind::Modified, "modified"),
@@ -161,7 +161,7 @@ pub fn staged_summary(staged: &[Change]) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{} staged: {}", staged.len(), parts.join(", ")))
 }
 
-pub fn panel_state<S: BuildHasher>(
+pub(crate) fn panel_state<S: BuildHasher>(
     snapshot: &Snapshot,
     policy: &Policy,
     names: &HashMap<String, String, S>,
@@ -300,7 +300,7 @@ pub fn panel_state<S: BuildHasher>(
     p
 }
 
-pub fn request_for(op: Op, message: &str, default_branch: &str) -> Option<OpRequest> {
+pub(crate) fn request_for(op: Op, message: &str, default_branch: &str) -> Option<OpRequest> {
     Some(match op {
         Op::Commit => OpRequest::Commit {
             message: message.to_owned(),
@@ -326,7 +326,7 @@ pub fn request_for(op: Op, message: &str, default_branch: &str) -> Option<OpRequ
     })
 }
 
-pub fn op_end(title: &str, head: &HeadState, r: Result<OpOutcome, ops::Error>) -> OpEnd {
+pub(crate) fn op_end(title: &str, head: &HeadState, r: Result<OpOutcome, ops::Error>) -> OpEnd {
     match r {
         Ok(OpOutcome::Done) => OpEnd::Done,
         Ok(OpOutcome::Conflicted(c)) => OpEnd::Conflicted(c.len()),
@@ -337,15 +337,15 @@ pub fn op_end(title: &str, head: &HeadState, r: Result<OpOutcome, ops::Error>) -
 }
 
 impl RepoModel {
-    pub fn message(&self) -> &str {
+    pub(crate) fn message(&self) -> &str {
         &self.message
     }
 
-    pub fn message_epoch(&self) -> u32 {
+    pub(crate) fn message_epoch(&self) -> u32 {
         self.message_epoch
     }
 
-    pub fn notice(&self) -> Option<&str> {
+    pub(crate) fn notice(&self) -> Option<&str> {
         self.notice.as_ref().map(|(_, text)| text.as_str())
     }
 
@@ -363,7 +363,7 @@ impl RepoModel {
         }
     }
 
-    pub fn panel(&self) -> Option<PanelState> {
+    pub(crate) fn panel(&self) -> Option<PanelState> {
         let snap = self.snapshot.as_ref()?;
         let empty = HashMap::new();
         let names = self.branches.get().map_or(&empty, |b| &b.names);

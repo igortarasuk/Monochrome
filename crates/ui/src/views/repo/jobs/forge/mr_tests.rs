@@ -1,10 +1,10 @@
-#![allow(clippy::unwrap_used)]
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::views::repo::jobs::{Session, attach, push_mr, start};
+use crate::views::repo::model::{MrJob, OpEnd};
 use mono_agents::forge::{Error, Forge, Runner, RunnerFor, ToolRunner};
 use mono_core::domain::{
     MergeRequestState, Repo, RepoId, RepoMeta, Stage, Task, TaskId, TaskSource, Workstream,
@@ -14,8 +14,6 @@ use mono_core::events::{Bus, Event};
 use mono_core::store::{Store, repos, tasks, workstreams};
 use mono_git::ops::Policy;
 use mono_git::run::Git;
-use mono_ui::repo::jobs::{Session, attach, push_mr, start};
-use mono_ui::repo::model::{MrJob, OpEnd};
 
 const GITHUB_URL: &str = "git@github.com:acme/widget.git";
 const BRANCH: &str = "docs/gh-skill-gh-api-field-passing";

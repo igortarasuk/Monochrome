@@ -28,7 +28,7 @@ impl Target {
         }
     }
 
-    pub(crate) fn repo(id: RepoId, setting: Setting) -> Self {
+    pub(super) fn repo(id: RepoId, setting: Setting) -> Self {
         Self {
             scope: Scope::Repo(id),
             setting,
@@ -65,23 +65,23 @@ pub(crate) struct Facts {
     pub repos: Vec<(RepoId, RepoFacts)>,
 }
 
-pub(crate) const HIDDEN: [Setting; 2] = [Setting::DefaultBranch, Setting::AllowDirectCommits];
+const HIDDEN: [Setting; 2] = [Setting::DefaultBranch, Setting::AllowDirectCommits];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Write {
+pub(super) enum Write {
     Set(Parsed),
     Inherit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Planned {
+pub(super) struct Planned {
     pub target: Target,
     pub write: Write,
     pub sent: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Effect {
+pub(super) enum Effect {
     Load { job: u64 },
     Save { job: u64, writes: Vec<Planned> },
     SetToken { job: u64, value: Masked },
@@ -134,7 +134,7 @@ pub(crate) enum Msg {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Card {
+pub(super) struct Card {
     pub title: String,
     pub lines: Vec<String>,
     pub error: bool,
@@ -249,7 +249,7 @@ enum Queued {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Field {
+pub(super) struct Field {
     pub text: String,
     pub inherited: Option<String>,
     pub error: Option<String>,
@@ -305,7 +305,7 @@ fn contains_ci(haystack: &str, needle: &str) -> bool {
 }
 
 impl SettingsModel {
-    pub(crate) fn update(&mut self, msg: Msg) -> Vec<Effect> {
+    pub(super) fn update(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Opened => self.enqueue_load(false),
             Msg::Loaded { job, result } => self.loaded(job, result),
@@ -689,12 +689,12 @@ impl SettingsModel {
             .collect()
     }
 
-    pub(crate) fn is_loaded(&self) -> bool {
+    pub(super) fn is_loaded(&self) -> bool {
         self.stored.is_some()
     }
 
     #[cfg(test)]
-    pub(crate) fn is_idle(&self) -> bool {
+    pub(super) fn is_idle(&self) -> bool {
         self.busy.is_none() && self.queue.is_empty()
     }
 
@@ -705,7 +705,7 @@ impl SettingsModel {
         })
     }
 
-    pub(crate) fn card(&self) -> Option<&Card> {
+    pub(super) fn card(&self) -> Option<&Card> {
         self.card.as_ref()
     }
 
@@ -713,7 +713,7 @@ impl SettingsModel {
         &self.query
     }
 
-    pub(crate) fn field(&self, t: &Target) -> Field {
+    pub(super) fn field(&self, t: &Target) -> Field {
         let stored = self.stored.as_ref().and_then(|s| s.text(t));
         let edit = self.edits.get(t);
         let text = match edit {
@@ -784,50 +784,50 @@ impl SettingsModel {
             .collect()
     }
 
-    pub(crate) fn token_set(&self) -> bool {
+    pub(super) fn token_set(&self) -> bool {
         self.stored
             .as_ref()
             .is_some_and(|s| s.secrets.contains(&Setting::LinearToken))
     }
 
-    pub(crate) fn token_typed(&self) -> &Masked {
+    pub(super) fn token_typed(&self) -> &Masked {
         &self.token
     }
 
-    pub(crate) fn teams(&self) -> &[TeamChoice] {
+    pub(super) fn teams(&self) -> &[TeamChoice] {
         &self.teams
     }
 
-    pub(crate) fn next_scan(&mut self) -> u64 {
+    pub(super) fn next_scan(&mut self) -> u64 {
         self.scan_due = false;
         self.scan_seq += 1;
         self.scan_seq
     }
 
-    pub(crate) fn scan_due(&self) -> bool {
+    pub(super) fn scan_due(&self) -> bool {
         self.scan_due
     }
 
-    pub(crate) fn stored_text(&self, t: &Target) -> Option<String> {
+    pub(super) fn stored_text(&self, t: &Target) -> Option<String> {
         self.stored.as_ref().and_then(|s| s.text(t))
     }
 
-    pub(crate) fn sessions_of(&self, name: &str) -> usize {
+    pub(super) fn sessions_of(&self, name: &str) -> usize {
         self.sessions
             .iter()
             .find(|(n, _)| n == name)
             .map_or(0, |(_, c)| *c)
     }
 
-    pub(crate) fn armed(&self) -> Option<&str> {
+    pub(super) fn armed(&self) -> Option<&str> {
         self.armed.as_deref()
     }
 
-    pub(crate) fn scan(&self, name: &str) -> Option<&Checked> {
+    pub(super) fn scan(&self, name: &str) -> Option<&Checked> {
         self.scans.iter().find(|c| c.name == name)
     }
 
-    pub(crate) fn advanced_open(&self) -> bool {
+    pub(super) fn advanced_open(&self) -> bool {
         let q = self.query.trim();
         self.advanced
             || (!q.is_empty()
@@ -837,11 +837,11 @@ impl SettingsModel {
                     .any(|s| s.advanced() && contains_ci(s.label(), q)))
     }
 
-    pub(crate) fn repo_count(&self) -> usize {
+    pub(super) fn repo_count(&self) -> usize {
         self.stored.as_ref().map_or(0, |s| s.repos.len())
     }
 
-    pub(crate) fn repo_row(&self, ix: usize) -> Option<RepoRow> {
+    pub(super) fn repo_row(&self, ix: usize) -> Option<RepoRow> {
         let r = &self.stored.as_ref()?.repos.get(ix)?.repo;
         let facts = self.facts.get(&r.id);
         Some(RepoRow {
@@ -854,7 +854,7 @@ impl SettingsModel {
         })
     }
 
-    pub(crate) fn fact_targets(&self) -> Vec<(RepoId, PathBuf, bool)> {
+    pub(super) fn fact_targets(&self) -> Vec<(RepoId, PathBuf, bool)> {
         self.stored.as_ref().map_or_else(Vec::new, |s| {
             s.repos
                 .iter()
@@ -868,7 +868,7 @@ impl SettingsModel {
         self.facts_seq
     }
 
-    pub(crate) fn lint_settings(&self) -> Vec<Setting> {
+    pub(super) fn lint_settings(&self) -> Vec<Setting> {
         Setting::ALL
             .into_iter()
             .filter(|s| lint_tool(*s).is_some() && self.shown(*s))
@@ -879,7 +879,7 @@ impl SettingsModel {
         lint_tool(s).is_some_and(|t| self.installed.as_ref().is_some_and(|i| i.contains(&t)))
     }
 
-    pub(crate) fn lint_on(&self, t: &Target) -> bool {
+    pub(super) fn lint_on(&self, t: &Target) -> bool {
         let own = self.field(t).text;
         let own = own.trim();
         if !own.is_empty() {
@@ -891,7 +891,7 @@ impl SettingsModel {
         }
     }
 
-    pub(crate) fn repo_name(&self, id: RepoId) -> Option<&str> {
+    pub(super) fn repo_name(&self, id: RepoId) -> Option<&str> {
         let repos = &self.stored.as_ref()?.repos;
         repos
             .iter()
@@ -899,7 +899,7 @@ impl SettingsModel {
             .map(|r| r.repo.name.as_str())
     }
 
-    pub(crate) fn repo_avatar(&self, id: RepoId) -> Option<AvatarChoice> {
+    pub(super) fn repo_avatar(&self, id: RepoId) -> Option<AvatarChoice> {
         let repo = &self
             .stored
             .as_ref()?
@@ -923,10 +923,10 @@ impl SettingsModel {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AvatarChoice {
-    pub(crate) glyph: Option<String>,
-    pub(crate) auto_from: String,
-    pub(crate) colour: Option<String>,
+pub(super) struct AvatarChoice {
+    pub(super) glyph: Option<String>,
+    pub(super) auto_from: String,
+    pub(super) colour: Option<String>,
 }
 
 fn new_projects_only(s: Setting) -> bool {
@@ -939,7 +939,7 @@ fn new_projects_only(s: Setting) -> bool {
     )
 }
 
-pub(crate) fn lint_tool(s: Setting) -> Option<Tool> {
+pub(super) fn lint_tool(s: Setting) -> Option<Tool> {
     Tool::ALL.into_iter().find(|t| t.setting() == s)
 }
 

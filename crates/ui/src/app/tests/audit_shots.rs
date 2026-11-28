@@ -657,7 +657,7 @@ fn share_loaded(
     (body, secret): (&str, Option<(&str, &str)>),
     (team, pre, reason): (bool, mono_sync::share::Choice, &str),
 ) -> Arc<crate::views::share::Loaded> {
-    use mono_sync::share::{Masked, NOTE_MINE, Preview};
+    use mono_sync::share::{Masked, Preview, TeamDenied};
     let mut bytes = format!("monochrome-share/v1\nkind: record\n---\n{body}\n");
     let mut masked = Vec::new();
     if let Some((value, rule)) = secret {
@@ -677,7 +677,7 @@ fn share_loaded(
             denied: None,
             team_allowed: team,
             team: team.then(|| "team:monochrome".to_owned()),
-            team_denied: (!team).then(|| NOTE_MINE.to_owned()),
+            team_denied: (!team).then_some(TeamDenied::NoteMine),
             preselected: pre,
             reason: reason.into(),
         },

@@ -23,7 +23,7 @@ fn wrapped(segs: &[Seg], cols: usize, fit: Option<&Fit>, tone: Tone) -> Vec<Row>
         .collect()
 }
 
-pub(crate) fn pass_line(line: &pass::Line, cols: usize, fit: Option<&Fit>) -> Vec<Row> {
+pub(super) fn pass_line(line: &pass::Line, cols: usize, fit: Option<&Fit>) -> Vec<Row> {
     let sign = match line.sign {
         '+' => theme::ADDED,
         '−' => theme::REMOVED,
@@ -68,15 +68,15 @@ pub(crate) fn pass_line(line: &pass::Line, cols: usize, fit: Option<&Fit>) -> Ve
     wrapped(&segs, cols, fit, Tone::Plain)
 }
 
-pub(crate) const SOURCE: &str = "agent · note_write";
-pub(crate) const WRITING: &str = "writing…";
+pub(super) const SOURCE: &str = "agent · note_write";
+pub(super) const WRITING: &str = "writing…";
 
 pub(crate) struct NoteCard {
-    pub(crate) rows: Vec<Row>,
-    pub(crate) tone: u32,
+    pub(super) rows: Vec<Row>,
+    pub(super) tone: u32,
 }
 
-pub(crate) fn card(
+pub(super) fn card(
     input: &str,
     result: Option<&(String, bool)>,
     cols: usize,

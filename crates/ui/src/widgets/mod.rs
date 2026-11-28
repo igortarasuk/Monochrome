@@ -9,5 +9,5 @@ pub(crate) mod scrollbar;
 pub(crate) mod segmented;
 pub(crate) mod splits;
 pub(crate) mod tag;
-pub mod tree;
-pub mod virtual_list;
+pub(crate) mod tree;
+pub(crate) mod virtual_list;

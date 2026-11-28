@@ -10,11 +10,11 @@ use crate::icons::ui::Ui;
 use crate::theme;
 
 const TIP_LINES: usize = 6;
-pub const LINTING: &str = "Linting…";
-pub const NO_LINTER: &str = "No linter applies to this project";
+pub(crate) const LINTING: &str = "Linting…";
+pub(crate) const NO_LINTER: &str = "No linter applies to this project";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trigger {
+pub(crate) enum Trigger {
     Open,
     Commit,
     Palette,
@@ -24,11 +24,11 @@ pub enum Trigger {
 }
 
 impl Trigger {
-    pub fn vulns(self) -> bool {
+    pub(crate) fn vulns(self) -> bool {
         self == Trigger::Commit
     }
 
-    pub fn scope(self) -> LintScope {
+    pub(crate) fn scope(self) -> LintScope {
         match self {
             Trigger::Commit | Trigger::Snapshot => LintScope::Changed,
             Trigger::Open | Trigger::Palette | Trigger::Settings | Trigger::Refresh => {
@@ -39,7 +39,7 @@ impl Trigger {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LintScope {
+pub(crate) enum LintScope {
     Files(Vec<String>),
     Changed,
     All,
@@ -61,14 +61,14 @@ impl LintScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LintAsk {
+pub(crate) struct LintAsk {
     pub vulns: bool,
     pub scope: LintScope,
     pub seq: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ToolStatus {
+pub(crate) enum ToolStatus {
     Skipped,
     Unsupported,
     Failed(String),
@@ -76,7 +76,7 @@ pub enum ToolStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LintEnd {
+pub(crate) struct LintEnd {
     pub ticket: u64,
     pub seq: u64,
     pub files: Option<Vec<String>>,
@@ -86,13 +86,13 @@ pub struct LintEnd {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MarkRange {
+pub(crate) struct MarkRange {
     pub col: Option<usize>,
     pub severity: Severity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LineMark {
+pub(crate) struct LineMark {
     pub line: usize,
     pub severity: Severity,
     pub text: String,
@@ -100,13 +100,13 @@ pub struct LineMark {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LintCounts {
+pub(crate) struct LintCounts {
     pub errors: usize,
     pub warnings: usize,
 }
 
 impl LintCounts {
-    pub fn of<'a>(found: impl IntoIterator<Item = &'a Diagnostic>) -> Self {
+    pub(crate) fn of<'a>(found: impl IntoIterator<Item = &'a Diagnostic>) -> Self {
         found.into_iter().fold(Self::default(), |mut c, d| {
             match d.severity {
                 Severity::Error => c.errors += 1,
@@ -117,12 +117,13 @@ impl LintCounts {
         })
     }
 
-    pub fn any(self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn any(self) -> bool {
         self.errors + self.warnings > 0
     }
 }
 
-pub fn severity_tone(s: Severity) -> u32 {
+pub(crate) fn severity_tone(s: Severity) -> u32 {
     match s {
         Severity::Error => theme::ERROR,
         Severity::Warning => theme::MODIFIED,
@@ -139,7 +140,7 @@ pub(crate) fn severity_icon(s: Severity) -> Ui {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProblemRow {
+pub(crate) enum ProblemRow {
     Tool {
         tool: Tool,
         text: String,
@@ -157,7 +158,7 @@ pub enum ProblemRow {
 }
 
 impl ProblemRow {
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             ProblemRow::Tool { tool, text, .. } => format!("{} · {text}", tool.binary()),
             ProblemRow::Item {
@@ -173,7 +174,7 @@ impl ProblemRow {
         }
     }
 
-    pub fn place(&self) -> String {
+    pub(crate) fn place(&self) -> String {
         match self {
             ProblemRow::Item {
                 line, col: Some(c), ..
@@ -201,7 +202,10 @@ fn outcome_text(status: Option<&ToolStatus>, count: usize) -> (String, u32) {
     }
 }
 
-pub fn problem_rows(found: &[Diagnostic], statuses: &[(Tool, ToolStatus)]) -> Vec<ProblemRow> {
+pub(crate) fn problem_rows(
+    found: &[Diagnostic],
+    statuses: &[(Tool, ToolStatus)],
+) -> Vec<ProblemRow> {
     let mut out = Vec::new();
     for tool in Tool::ALL {
         let status = statuses.iter().find(|(t, _)| *t == tool).map(|(_, s)| s);
@@ -232,7 +236,7 @@ fn tip_line(d: &Diagnostic) -> String {
     }
 }
 
-pub fn line_marks(found: &[&Diagnostic]) -> Vec<LineMark> {
+pub(crate) fn line_marks(found: &[&Diagnostic]) -> Vec<LineMark> {
     let mut sorted: Vec<&Diagnostic> = found.to_vec();
     sorted.sort_by_key(|d| d.line);
     let mut out: Vec<LineMark> = Vec::new();
@@ -265,7 +269,7 @@ pub fn line_marks(found: &[&Diagnostic]) -> Vec<LineMark> {
     out
 }
 
-pub fn worst_in(marks: &[LineMark], from: usize, to: usize) -> Option<&LineMark> {
+pub(crate) fn worst_in(marks: &[LineMark], from: usize, to: usize) -> Option<&LineMark> {
     let first = marks.partition_point(|m| m.line < from);
     marks[first..]
         .iter()
@@ -273,7 +277,7 @@ pub fn worst_in(marks: &[LineMark], from: usize, to: usize) -> Option<&LineMark>
         .min_by_key(|m| m.severity)
 }
 
-pub fn merge_statuses(old: &[(Tool, ToolStatus)], end: &LintEnd) -> Vec<(Tool, ToolStatus)> {
+pub(crate) fn merge_statuses(old: &[(Tool, ToolStatus)], end: &LintEnd) -> Vec<(Tool, ToolStatus)> {
     let pick =
         |list: &[(Tool, ToolStatus)], tool: Tool| list.iter().find(|(t, _)| *t == tool).cloned();
     Tool::ALL
@@ -291,6 +295,7 @@ pub fn merge_statuses(old: &[(Tool, ToolStatus)], end: &LintEnd) -> Vec<(Tool, T
 #[derive(Debug, Default)]
 struct FileLint {
     marks: Vec<LineMark>,
+    #[cfg(test)]
     counts: LintCounts,
 }
 
@@ -306,6 +311,7 @@ pub(super) struct Lint {
     files: HashMap<String, FileLint>,
     totals: LintCounts,
     rows: Vec<ProblemRow>,
+    #[cfg(test)]
     folded: bool,
     scanned: bool,
 }
@@ -324,9 +330,13 @@ impl Lint {
         self.files = by_file
             .into_iter()
             .map(|(rel, list)| {
-                let counts = LintCounts::of(list.iter().copied());
                 let marks = line_marks(&list);
-                (rel, FileLint { marks, counts })
+                let file = FileLint {
+                    marks,
+                    #[cfg(test)]
+                    counts: LintCounts::of(list.iter().copied()),
+                };
+                (rel, file)
             })
             .collect();
         self.totals = LintCounts::of(found);
@@ -335,11 +345,11 @@ impl Lint {
 }
 
 impl RepoModel {
-    pub fn lint_marks(&self, rel: &str) -> &[LineMark] {
+    pub(crate) fn lint_marks(&self, rel: &str) -> &[LineMark] {
         self.lint.files.get(rel).map_or(&[], |f| f.marks.as_slice())
     }
 
-    pub fn lint_marks_shown(&self, rel: &str) -> &[LineMark] {
+    pub(crate) fn lint_marks_shown(&self, rel: &str) -> &[LineMark] {
         let dirty = self
             .editors
             .model(rel)
@@ -352,26 +362,27 @@ impl RepoModel {
         }
     }
 
-    pub fn lint_message(&self, rel: &str, line: usize) -> Option<(Severity, &str)> {
+    pub(crate) fn lint_message(&self, rel: &str, line: usize) -> Option<(Severity, &str)> {
         let marks = self.lint_marks_shown(rel);
         let at = marks.binary_search_by_key(&line, |m| m.line).ok()?;
         let mark = &marks[at];
         Some((mark.severity, mark.text.lines().next().unwrap_or_default()))
     }
 
-    pub fn lint_counts(&self, rel: &str) -> LintCounts {
+    #[cfg(test)]
+    pub(crate) fn lint_counts(&self, rel: &str) -> LintCounts {
         self.lint
             .files
             .get(rel)
             .map_or_else(Default::default, |f| f.counts)
     }
 
-    pub fn lint_totals(&self) -> LintCounts {
+    pub(crate) fn lint_totals(&self) -> LintCounts {
         self.lint.totals
     }
 
     #[cfg(test)]
-    pub fn tool_status(&self, tool: Tool) -> Option<&ToolStatus> {
+    pub(crate) fn tool_status(&self, tool: Tool) -> Option<&ToolStatus> {
         self.lint
             .statuses
             .1
@@ -380,23 +391,24 @@ impl RepoModel {
             .map(|(_, s)| s)
     }
 
-    pub fn problem_rows(&self) -> &[ProblemRow] {
+    pub(crate) fn problem_rows(&self) -> &[ProblemRow] {
         &self.lint.rows
     }
 
-    pub fn problems_generation(&self) -> u64 {
+    pub(crate) fn problems_generation(&self) -> u64 {
         self.lint.found.as_ref().map_or(0, |(g, _)| *g)
     }
 
-    pub fn problems_open(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn problems_open(&self) -> bool {
         !self.lint.folded
     }
 
-    pub fn lint_running(&self) -> bool {
+    pub(crate) fn lint_running(&self) -> bool {
         self.lint.running
     }
 
-    pub fn lint_note(&self) -> Option<&'static str> {
+    pub(crate) fn lint_note(&self) -> Option<&'static str> {
         if !self.lint.rows.is_empty() {
             return None;
         }
@@ -486,6 +498,7 @@ impl RepoModel {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn toggle_problems(&mut self) {
         self.lint.folded = !self.lint.folded;
     }

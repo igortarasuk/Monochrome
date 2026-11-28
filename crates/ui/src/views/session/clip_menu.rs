@@ -22,22 +22,22 @@ impl ClipOn {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pick {
-    pub(crate) on: ClipOn,
-    pub(crate) text: Option<String>,
+    pub(super) on: ClipOn,
+    pub(super) text: Option<String>,
 }
 
 impl Pick {
-    pub(crate) fn new(on: ClipOn, text: Option<String>) -> Self {
+    pub(super) fn new(on: ClipOn, text: Option<String>) -> Self {
         Self { on, text }
     }
 
-    pub(crate) fn open(self, surface: Surface, at: Point) -> Open<Pick> {
+    pub(super) fn open(self, surface: Surface, at: Point) -> Open<Pick> {
         let selected = self.text.is_some();
         Open::new(self, surface, at, selected)
     }
 }
 
-pub(crate) fn act_msg(pick: Pick, act: Act) -> Option<Msg> {
+pub(super) fn act_msg(pick: Pick, act: Act) -> Option<Msg> {
     match (act, pick.on) {
         (Act::Copy, _) => pick.text.map(Msg::Copy),
         (Act::Paste, ClipOn::Shell(id)) => Some(Msg::ShellPaste(id)),
@@ -47,18 +47,18 @@ pub(crate) fn act_msg(pick: Pick, act: Act) -> Option<Msg> {
 }
 
 impl SessionView {
-    pub(crate) fn clip_msg(&mut self, m: menu::Msg<Act>) -> Task<Msg> {
+    pub(super) fn clip_msg(&mut self, m: menu::Msg<Act>) -> Task<Msg> {
         match clip::step(&mut self.clip, m).and_then(|(pick, act)| act_msg(pick, act)) {
             Some(msg) => Task::done(msg),
             None => Task::none(),
         }
     }
 
-    pub(crate) fn select_all(&mut self, on: ClipOn) {
+    pub(super) fn select_all(&mut self, on: ClipOn) {
         self.all = (on.tab(), self.all.1 + 1);
     }
 
-    pub(crate) fn all_of(&self, id: TabId) -> u64 {
+    pub(super) fn all_of(&self, id: TabId) -> u64 {
         if self.all.0 == id { self.all.1 } else { 0 }
     }
 

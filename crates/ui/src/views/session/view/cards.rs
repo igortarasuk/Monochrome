@@ -128,7 +128,7 @@ pub(crate) fn refused_words(lines: usize) -> String {
     format!("This shell does not take a safe paste: {lines} lines would run.")
 }
 
-pub(crate) fn env_lines(ask: &EnvAsk) -> (String, String) {
+fn env_lines(ask: &EnvAsk) -> (String, String) {
     let place = match &ask.branch {
         Some(b) => format!("on {b}"),
         None => "on a detached checkout".to_owned(),
@@ -268,7 +268,7 @@ pub(super) fn lost_line<'a>(l: Look, line: &str) -> Element<'a, Msg> {
         .into()
 }
 
-pub(crate) const NOTICE_CLOSE: &str = "Dismiss";
+const NOTICE_CLOSE: &str = "Dismiss";
 
 pub(crate) const PASTE_FIRST: &str = "Paste first line";
 
@@ -278,7 +278,7 @@ pub(crate) const PASTE_COPY: &str = "Copy";
 
 const CARD_ROWS: f32 = 5.0;
 
-pub(crate) const REFUSED_FIX: &str = "Settings → Agents";
+const REFUSED_FIX: &str = "Settings → Agents";
 
 pub(crate) const LOST_MARK: &str = "✗";
 
@@ -292,10 +292,10 @@ pub(crate) const GUARD_CANCEL: &str = "Cancel";
 
 pub(crate) const IMAGE_TITLE: &str = "An image is sent as it is";
 
-pub(crate) const IMAGE_WHY: &str =
+const IMAGE_WHY: &str =
     "Masking reads text. A token, a password or a name on this picture goes to the model whole.";
 
-pub(crate) const IMAGE_SEND: &str = "Send the image";
+const IMAGE_SEND: &str = "Send the image";
 
 pub(crate) const IMAGE_DROP: &str = "Remove the image";
 

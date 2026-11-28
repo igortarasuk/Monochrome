@@ -72,11 +72,11 @@ fn failed(why: String) -> OrphanData {
     }
 }
 
-pub fn push_mr(s: &Session, runners: &RunnerFor, job: &MrJob) -> MrEnd {
+pub(crate) fn push_mr(s: &Session, runners: &RunnerFor, job: &MrJob) -> MrEnd {
     push_mr_in(s, &s.checkout(), runners, job)
 }
 
-pub fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) -> MrEnd {
+pub(crate) fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) -> MrEnd {
     let title = "Create MR failed";
     if let Some(card) = head_moved(s, &at.root, &job.branch) {
         return MrEnd {
@@ -165,7 +165,7 @@ fn record_in(
     Ok(Some(ws.task))
 }
 
-pub fn attach(s: &Session, branch: &str, task: TaskId) -> Result<(), ErrorCard> {
+pub(crate) fn attach(s: &Session, branch: &str, task: TaskId) -> Result<(), ErrorCard> {
     let title = "Cannot attach the branch";
     let (Some(store), Some(row)) = (&s.store, &s.repo_row) else {
         return Err(ErrorCard::plain(
@@ -207,7 +207,7 @@ fn attach_in(store: &Store, repo: RepoId, branch: &str, task: TaskId) -> Result<
     workstreams::insert(conn, &ws).map_err(line)
 }
 
-pub fn open_url(
+pub(crate) fn open_url(
     url: &str,
     path_var: Option<&OsStr>,
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
@@ -423,3 +423,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mr_tests;

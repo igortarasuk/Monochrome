@@ -55,8 +55,7 @@ pub(crate) enum RunState {
     Refused(String),
 }
 
-pub(crate) const INTERRUPT_NOTE: &str =
-    "Interrupt sent: the running step stops, the session stays open";
+const INTERRUPT_NOTE: &str = "Interrupt sent: the running step stops, the session stays open";
 
 #[derive(Debug)]
 pub(crate) enum Kind {
@@ -93,7 +92,7 @@ pub(crate) fn refused_line(why: &str) -> String {
     format!("{why}; writes from here are refused")
 }
 
-pub(crate) const GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+pub(super) const GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug)]
 pub(crate) enum Effect {
@@ -154,13 +153,13 @@ pub(crate) enum Effect {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Learn {
-    pub(crate) tab: TabId,
-    pub(crate) session: SessionId,
-    pub(crate) conversation: String,
-    pub(crate) cwd: Option<PathBuf>,
-    pub(crate) model: Option<String>,
-    pub(crate) profile: Option<Profile>,
-    pub(crate) then_retire: Option<OwnWorktree>,
+    pub(super) tab: TabId,
+    pub(super) session: SessionId,
+    pub(super) conversation: String,
+    pub(super) cwd: Option<PathBuf>,
+    pub(super) model: Option<String>,
+    pub(super) profile: Option<Profile>,
+    pub(super) then_retire: Option<OwnWorktree>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -187,7 +186,7 @@ pub(crate) struct Live {
     pub(crate) knobs: Vec<(Knob, String)>,
 }
 
-pub(crate) const SECOND_OPINION: &str = "Second opinion";
+const SECOND_OPINION: &str = "Second opinion";
 
 pub(crate) const START_IN_FLIGHT: &str = "an agent is still starting; wait for it";
 
@@ -199,11 +198,11 @@ pub(crate) struct SessionModel {
     pub(crate) active: Option<TabId>,
     pub(crate) split: Option<(Axis, TabId)>,
     pub(crate) second: bool,
-    pub(crate) zoomed: bool,
+    pub(super) zoomed: bool,
     pub(crate) focus: Focus,
     next: TabId,
     asks: u64,
-    pub(crate) gate_notice: Option<String>,
+    pub(super) gate_notice: Option<String>,
     pub(crate) face: Face,
     pub(crate) initials: Option<String>,
 }
@@ -217,7 +216,7 @@ pub(crate) fn initials(name: &str) -> String {
 }
 
 impl SessionModel {
-    pub(crate) fn new(project: &str, shell: &str) -> Self {
+    pub(super) fn new(project: &str, shell: &str) -> Self {
         Self {
             project: project.to_owned(),
             shell: shell.to_owned(),
@@ -285,7 +284,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn set_profile(&mut self, id: TabId, profile: Option<Profile>) {
+    pub(super) fn set_profile(&mut self, id: TabId, profile: Option<Profile>) {
         if let Some(a) = self.agent_mut(id) {
             a.profile = profile.as_ref().map(|p| p.name.clone());
             a.launch_profile = profile;
@@ -299,11 +298,11 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn active_tab(&self) -> Option<&Tab> {
+    pub(super) fn active_tab(&self) -> Option<&Tab> {
         self.tab(self.active?)
     }
 
-    pub(crate) fn select(&mut self, id: TabId) {
+    pub(super) fn select(&mut self, id: TabId) {
         if self.tab(id).is_none() {
             return;
         }
@@ -327,7 +326,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn close(&mut self, id: TabId) -> Vec<Effect> {
+    pub(super) fn close(&mut self, id: TabId) -> Vec<Effect> {
         let Some(ix) = self.tabs.iter().position(|t| t.id == id) else {
             return Vec::new();
         };
@@ -372,7 +371,7 @@ impl SessionModel {
         fx
     }
 
-    pub(crate) fn split(&mut self, axis: Axis) -> Vec<Effect> {
+    pub(super) fn split(&mut self, axis: Axis) -> Vec<Effect> {
         let Some(active) = self.active else {
             return vec![self.new_shell()];
         };
@@ -390,17 +389,17 @@ impl SessionModel {
         vec![fx]
     }
 
-    pub(crate) fn unsplit(&mut self) {
+    pub(super) fn unsplit(&mut self) {
         self.drop_split();
     }
 
-    pub(crate) fn toggle_mouse(&mut self, id: TabId) {
+    pub(super) fn toggle_mouse(&mut self, id: TabId) {
         if let Some(s) = self.shell_mut(id) {
             s.mouse_off = !s.mouse_off;
         }
     }
 
-    pub(crate) fn zoom(&mut self) {
+    pub(super) fn zoom(&mut self) {
         self.zoomed = !self.zoomed && !self.tabs.is_empty();
     }
 
@@ -415,7 +414,7 @@ impl SessionModel {
         self.focus = focus;
     }
 
-    pub(crate) fn blur(&mut self, id: TabId) {
+    pub(super) fn blur(&mut self, id: TabId) {
         if self.focus == Focus::Terminal(id) {
             self.focus = Focus::None;
         }
@@ -438,13 +437,13 @@ impl SessionModel {
         self.start_titled(title, resolve)
     }
 
-    pub(crate) fn start_titled(&mut self, title: String, resolve: bool) -> Effect {
+    pub(super) fn start_titled(&mut self, title: String, resolve: bool) -> Effect {
         let id = self.add(title, Kind::Agent(Box::new(AgentTab::new(resolve))));
         self.focus = Focus::Composer;
         Effect::StartAgent { id, resolve }
     }
 
-    pub(crate) fn start_fresh(
+    pub(super) fn start_fresh(
         &mut self,
         title: String,
         branch: Option<String>,
@@ -490,7 +489,7 @@ impl SessionModel {
     }
 
     #[cfg(test)]
-    pub(crate) fn relink(
+    pub(super) fn relink(
         &mut self,
         id: TabId,
     ) -> tokio::sync::mpsc::UnboundedReceiver<super::agent::Cmd> {
@@ -572,7 +571,7 @@ impl SessionModel {
         fx
     }
 
-    pub(crate) fn second_opinion(
+    pub(super) fn second_opinion(
         &mut self,
         source: TabId,
     ) -> Result<(TabId, Vec<Effect>), &'static str> {
@@ -631,16 +630,16 @@ impl SessionModel {
     }
 
     /// The start count a new start result must carry to still be wanted.
-    pub(crate) fn launch_of(&self, id: TabId) -> u64 {
+    pub(super) fn launch_of(&self, id: TabId) -> u64 {
         self.agent(id).map_or(0, |a| a.launch)
     }
 
     /// Whether the tab began starting again since `launch` was handed out.
-    pub(crate) fn superseded(&self, id: TabId, launch: u64) -> bool {
+    pub(super) fn superseded(&self, id: TabId, launch: u64) -> bool {
         self.agent(id).is_some_and(|a| a.launch != launch)
     }
 
-    pub(crate) fn agent_ready(
+    pub(super) fn agent_ready(
         &mut self,
         id: TabId,
         link: AgentLink,
@@ -680,13 +679,13 @@ impl SessionModel {
         Some(run)
     }
 
-    pub(crate) fn set_choice(&mut self, id: TabId, choice: Choice) {
+    pub(super) fn set_choice(&mut self, id: TabId, choice: Choice) {
         if let Some(a) = self.agent_mut(id) {
             a.choice = choice;
         }
     }
 
-    pub(crate) fn spawning(&mut self, id: TabId) -> Choice {
+    pub(super) fn spawning(&mut self, id: TabId) -> Choice {
         let Some(a) = self.agent_mut(id) else {
             return Choice::default();
         };
@@ -696,7 +695,7 @@ impl SessionModel {
         a.choice.clone()
     }
 
-    pub(crate) fn choose(&mut self, id: TabId, knob: Knob, value: Option<String>) {
+    pub(super) fn choose(&mut self, id: TabId, knob: Knob, value: Option<String>) {
         if let Some(a) = self.agent_mut(id) {
             a.choice.set(knob, value);
             a.reported.set(knob, None);
@@ -720,7 +719,7 @@ impl SessionModel {
         })
     }
 
-    pub(crate) fn lose(&mut self, session: &str, why: &str) -> Vec<Effect> {
+    pub(super) fn lose(&mut self, session: &str, why: &str) -> Vec<Effect> {
         let found = self.tabs.iter().find_map(|t| match &t.kind {
             Kind::Agent(a)
                 if a.lost.is_none() && a.session.is_some_and(|s| s.0.to_string() == session) =>
@@ -739,13 +738,13 @@ impl SessionModel {
         self.relayout(id)
     }
 
-    pub(crate) fn set_cache(&mut self, id: TabId, cache: Option<mono_agents::audit::CacheState>) {
+    pub(super) fn set_cache(&mut self, id: TabId, cache: Option<mono_agents::audit::CacheState>) {
         if let Some(a) = self.agent_mut(id) {
             a.cache = cache;
         }
     }
 
-    pub(crate) fn cache_read(&self, id: TabId) -> Option<Effect> {
+    pub(super) fn cache_read(&self, id: TabId) -> Option<Effect> {
         let session = self.agent(id)?.session?;
         Some(Effect::Cache {
             id,
@@ -760,13 +759,13 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn set_cwd(&mut self, id: TabId, cwd: PathBuf) {
+    pub(super) fn set_cwd(&mut self, id: TabId, cwd: PathBuf) {
         if let Some(a) = self.agent_mut(id) {
             a.cwd = Some(cwd);
         }
     }
 
-    pub(crate) fn runs_in(&self, dir: &std::path::Path) -> bool {
+    pub(super) fn runs_in(&self, dir: &std::path::Path) -> bool {
         self.tabs.iter().any(|t| match &t.kind {
             Kind::Agent(a) => {
                 matches!(a.state, RunState::Starting | RunState::Running)
@@ -776,7 +775,7 @@ impl SessionModel {
         })
     }
 
-    pub(crate) fn profile_in(&self, dir: &std::path::Path) -> Option<String> {
+    pub(super) fn profile_in(&self, dir: &std::path::Path) -> Option<String> {
         self.tabs.iter().find_map(|t| match &t.kind {
             Kind::Agent(a)
                 if matches!(a.state, RunState::Starting | RunState::Running)
@@ -796,7 +795,7 @@ impl SessionModel {
         self.relayout(id)
     }
 
-    pub(crate) fn live_sessions(&self) -> Vec<SessionId> {
+    pub(super) fn live_sessions(&self) -> Vec<SessionId> {
         self.tabs
             .iter()
             .filter_map(|t| match &t.kind {
@@ -836,7 +835,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn agent_asked(&mut self, id: TabId, paused: Box<Paused>) -> Vec<Effect> {
+    pub(super) fn agent_asked(&mut self, id: TabId, paused: Box<Paused>) -> Vec<Effect> {
         self.asks += 1;
         let seq = self.asks;
         match self.agent_mut(id) {
@@ -849,7 +848,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn answer(&mut self, id: TabId, seq: u64, answer: Answer) -> Vec<Effect> {
+    pub(super) fn answer(&mut self, id: TabId, seq: u64, answer: Answer) -> Vec<Effect> {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
@@ -862,7 +861,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn notices(&mut self, id: TabId, notices: Vec<String>) -> Vec<Effect> {
+    pub(super) fn notices(&mut self, id: TabId, notices: Vec<String>) -> Vec<Effect> {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
@@ -887,14 +886,14 @@ impl SessionModel {
         self.relayout(id)
     }
 
-    pub(crate) fn undo_pass(&mut self, id: TabId, entry: usize) -> Vec<Effect> {
+    pub(super) fn undo_pass(&mut self, id: TabId, entry: usize) -> Vec<Effect> {
         let Some(pass) = self.agent(id).and_then(|a| a.transcript.pass_id(entry)) else {
             return Vec::new();
         };
         vec![Effect::UndoPass { id, entry, pass }]
     }
 
-    pub(crate) fn pass_undone(
+    pub(super) fn pass_undone(
         &mut self,
         id: TabId,
         entry: usize,
@@ -912,7 +911,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn note(&mut self, id: TabId, text: String) -> Vec<Effect> {
+    pub(super) fn note(&mut self, id: TabId, text: String) -> Vec<Effect> {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
@@ -920,7 +919,7 @@ impl SessionModel {
         self.relayout(id)
     }
 
-    pub(crate) fn branch_outcome(
+    pub(super) fn branch_outcome(
         &mut self,
         id: TabId,
         r: &Result<mono_agents::session_branch::Outcome, String>,
@@ -945,7 +944,7 @@ impl SessionModel {
         (lead, self.note(id, note))
     }
 
-    pub(crate) fn read_only(&mut self, id: TabId) -> Vec<Effect> {
+    pub(super) fn read_only(&mut self, id: TabId) -> Vec<Effect> {
         if let Some(a) = self.agent_mut(id)
             && a.state == RunState::Starting
         {
@@ -954,7 +953,7 @@ impl SessionModel {
         self.note(id, super::agent::WORKTREE_DELETED.to_owned())
     }
 
-    pub(crate) fn agent_failed(&mut self, id: TabId, error: String) {
+    pub(super) fn agent_failed(&mut self, id: TabId, error: String) {
         if let Some(a) = self.agent_mut(id)
             && a.state == RunState::Starting
         {
@@ -962,7 +961,7 @@ impl SessionModel {
         }
     }
 
-    pub(crate) fn agent_refused(&mut self, id: TabId, why: String) {
+    pub(super) fn agent_refused(&mut self, id: TabId, why: String) {
         if let Some(a) = self.agent_mut(id)
             && a.state == RunState::Starting
         {
@@ -979,7 +978,7 @@ impl SessionModel {
         self.send_led(id, None, text, images)
     }
 
-    pub(crate) fn send_led(
+    pub(super) fn send_led(
         &mut self,
         id: TabId,
         lead: Option<&str>,
@@ -1031,18 +1030,18 @@ impl SessionModel {
         Some(fx)
     }
 
-    pub(crate) fn set_pid(&mut self, id: TabId, pid: Option<u32>) {
+    pub(super) fn set_pid(&mut self, id: TabId, pid: Option<u32>) {
         if let Some(a) = self.agent_mut(id) {
             a.pid = pid;
         }
     }
 
-    pub(crate) fn push_queued(&mut self, id: TabId) -> Option<Vec<Effect>> {
+    pub(super) fn push_queued(&mut self, id: TabId) -> Option<Vec<Effect>> {
         let a = self.agent(id)?;
         (a.state == RunState::Running && a.transcript.has_queued()).then(|| self.interrupt(id))
     }
 
-    pub(crate) fn interrupt(&mut self, id: TabId) -> Vec<Effect> {
+    pub(super) fn interrupt(&mut self, id: TabId) -> Vec<Effect> {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
@@ -1056,7 +1055,7 @@ impl SessionModel {
         fx
     }
 
-    pub(crate) fn stop(&mut self, id: TabId) -> Vec<Effect> {
+    pub(super) fn stop(&mut self, id: TabId) -> Vec<Effect> {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };

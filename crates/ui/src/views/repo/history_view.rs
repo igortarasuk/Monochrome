@@ -657,7 +657,7 @@ fn file_row<'a>(
             file,
         } => {
             let f = &d.detail.files[*file];
-            let mark = model::marker_of(&f.kind);
+            let mark = model::marker_of(f.kind);
             let tone = theme::marker(mark);
             let icon = icons::view(l, icons::for_file(&f.path, None), l.ui, false);
             let face = lead(l, *depth, None, caret(l, false, false, None), icon)

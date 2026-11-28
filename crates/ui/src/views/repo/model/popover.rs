@@ -16,14 +16,14 @@ use crate::palette;
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PopTab {
+pub(crate) enum PopTab {
     #[default]
     Branches,
     Stashes,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pick {
+pub(crate) enum Pick {
     Local(String),
     Remote(String),
     CreateTask(String),
@@ -31,7 +31,7 @@ pub enum Pick {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PopRow {
+pub(crate) enum PopRow {
     Head(&'static str),
     Local(usize),
     Remote(usize),
@@ -40,14 +40,14 @@ pub enum PopRow {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowAct {
+pub(crate) enum RowAct {
     Attach,
     Delete,
     Copy,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RowMenu {
+pub(crate) struct RowMenu {
     pub generation: u64,
     pub name: String,
     pub remote: bool,
@@ -55,7 +55,7 @@ pub struct RowMenu {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PopNotice {
+pub(crate) struct PopNotice {
     pub(super) at: Option<u64>,
     pub text: String,
     pub neutral: bool,
@@ -66,7 +66,7 @@ fn is_neutral(text: &str) -> bool {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Popover {
+pub(crate) struct Popover {
     pub tab: PopTab,
     pub query: String,
     pub rows: Vec<PopRow>,
@@ -81,7 +81,7 @@ pub struct Popover {
 }
 
 #[derive(Clone, Debug)]
-pub enum PopMsg {
+pub(crate) enum PopMsg {
     Toggle,
     Close,
     Tab(PopTab),
@@ -115,7 +115,7 @@ pub enum PopMsg {
     StashDone(StashVerb, StashEnd),
 }
 
-pub fn valid_new_name(name: &str) -> bool {
+pub(crate) fn valid_new_name(name: &str) -> bool {
     !name.is_empty()
         && name != "@"
         && !name.starts_with(['-', '/', '.'])
@@ -131,14 +131,14 @@ pub fn valid_new_name(name: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
 }
 
-pub fn new_name(doc: &BranchDoc, query: &str) -> Option<String> {
+pub(crate) fn new_name(doc: &BranchDoc, query: &str) -> Option<String> {
     let q = query.trim();
     let taken = doc.cards.iter().any(|c| c.name == q)
         || doc.remotes.iter().any(|r| r.local == q || r.name == q);
     (valid_new_name(q) && !taken).then(|| q.to_owned())
 }
 
-pub fn pop_rows(doc: &BranchDoc, query: &str) -> Vec<PopRow> {
+pub(crate) fn pop_rows(doc: &BranchDoc, query: &str) -> Vec<PopRow> {
     let q = query.trim();
     let locals: Vec<String> = doc.cards.iter().map(|c| c.name.clone()).collect();
     let remotes: Vec<String> = doc.remotes.iter().map(|r| r.name.clone()).collect();
@@ -211,7 +211,7 @@ fn first_line(card: &ErrorCard) -> String {
 }
 
 impl RepoModel {
-    pub fn above_status_open(&self) -> bool {
+    pub(crate) fn above_status_open(&self) -> bool {
         let x = &self.explorer;
         self.ask.is_some()
             || self.finder.is_some()
@@ -226,15 +226,15 @@ impl RepoModel {
             || x.confirm_delete.is_some()
     }
 
-    pub fn popover(&self) -> Option<&Popover> {
+    pub(crate) fn popover(&self) -> Option<&Popover> {
         self.pop.as_ref()
     }
 
-    pub fn pop_rows(&self) -> &[PopRow] {
+    pub(crate) fn pop_rows(&self) -> &[PopRow] {
         self.pop.as_ref().map_or(&[], |p| &p.rows)
     }
 
-    pub fn pop_cursor(&self) -> Option<usize> {
+    pub(crate) fn pop_cursor(&self) -> Option<usize> {
         settle(self.pop_rows(), self.pop.as_ref()?.cursor)
     }
 
@@ -643,6 +643,7 @@ impl RepoModel {
             OpEnd::Done | OpEnd::Skipped(_) => {
                 self.pop_close();
                 let make = |(branch, task)| Effect::Attach {
+                    #[cfg(test)]
                     generation: p.generation,
                     branch,
                     task,

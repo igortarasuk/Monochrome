@@ -3,7 +3,7 @@ use mono_git::ops::{self, OpOutcome};
 use super::super::model::{ErrorCard, OpEnd, StashDoc, StashEnd, StashJob, StashVerb, stash_row};
 use super::{Session, now_unix, refreshed_at};
 
-pub fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
+pub(crate) fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
     let list = ops::stash_list(&s.git, &s.root)
         .map_err(|e| ErrorCard::op("Cannot read the stashes", &e))?;
     let now = now_unix();
@@ -12,7 +12,7 @@ pub fn stashes(s: &Session) -> Result<StashDoc, ErrorCard> {
     })
 }
 
-pub fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
+pub(crate) fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
     let title = "Cannot read the stash";
     let list = ops::stash_list(&s.git, &s.root).map_err(|e| ErrorCard::op(title, &e))?;
     let Some(found) = list.iter().find(|x| x.oid == oid) else {
@@ -21,7 +21,7 @@ pub fn stat(s: &Session, oid: &str) -> Result<String, ErrorCard> {
     ops::stash_show_stat(&s.git, &s.root, found.index).map_err(|e| ErrorCard::op(title, &e))
 }
 
-pub fn run(s: &Session, job: &StashJob) -> StashEnd {
+pub(crate) fn run(s: &Session, job: &StashJob) -> StashEnd {
     let what = match job.verb() {
         StashVerb::Push => "changes",
         other => other.word(),

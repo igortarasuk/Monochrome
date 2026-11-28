@@ -49,9 +49,9 @@ fn note(s: &Store, repo: RepoId, body: &str) -> i64 {
         repo,
         T0,
         &notes::NewNote {
-            title: Redacted::new("t"),
-            body: Redacted::new(body),
-            kind: Redacted::new("note"),
+            title: Redacted::archive("t"),
+            body: Redacted::archive(body),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,
@@ -187,9 +187,9 @@ fn a_deleted_or_edited_item_loses_its_vector() {
     notes::edit(
         s.conn(),
         n,
-        &Redacted::new("t"),
-        &Redacted::new("changed"),
-        &Redacted::new("note"),
+        &Redacted::archive("t"),
+        &Redacted::archive("changed"),
+        &Redacted::archive("note"),
         T0,
     )
     .unwrap();

@@ -20,7 +20,7 @@ pub(super) const UI_FILTER_MAX: usize = 5_000;
 pub(super) const NOT_YET: &str = "not in the state machine yet";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DetailRow {
+pub(crate) enum DetailRow {
     Dir {
         name: String,
         depth: usize,
@@ -33,7 +33,7 @@ pub enum DetailRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct DetailDoc {
+pub(crate) struct DetailDoc {
     pub detail: CommitDetail,
     pub date: String,
     pub added: u64,
@@ -75,7 +75,7 @@ pub(super) fn listy(body: &[String]) -> bool {
     })
 }
 
-pub fn detail_doc(d: CommitDetail) -> DetailDoc {
+pub(crate) fn detail_doc(d: CommitDetail) -> DetailDoc {
     let mut root = Level::default();
     for (ix, f) in d.files.iter().enumerate() {
         let mut parts: Vec<&str> = f.path.split('/').collect();
@@ -101,7 +101,7 @@ pub fn detail_doc(d: CommitDetail) -> DetailDoc {
     }
 }
 
-pub fn marker_of(kind: &FileStatus) -> &'static str {
+pub(crate) fn marker_of(kind: FileStatus) -> &'static str {
     match kind {
         FileStatus::Added => "A",
         FileStatus::Deleted => "D",
@@ -111,7 +111,7 @@ pub fn marker_of(kind: &FileStatus) -> &'static str {
     }
 }
 
-pub fn filter(doc: &LogDoc, query: &str, case: bool) -> Vec<usize> {
+pub(crate) fn filter(doc: &LogDoc, query: &str, case: bool) -> Vec<usize> {
     let fold = |s: &str| {
         if case { s.to_owned() } else { s.to_lowercase() }
     };
@@ -144,7 +144,7 @@ pub(super) fn step(at: Option<usize>, n: usize, back: bool) -> Option<usize> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryAct {
+pub(crate) enum HistoryAct {
     Checkout,
     CreateBranch,
     CherryPick,
@@ -200,7 +200,7 @@ pub(crate) fn menu_items(
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct HistoryMenu {
+pub(crate) struct HistoryMenu {
     pub generation: u64,
     pub id: String,
     pub at: (f32, f32),
@@ -215,7 +215,7 @@ struct Found {
 }
 
 #[derive(Clone, Debug)]
-pub struct FilterJob {
+pub(crate) struct FilterJob {
     pub log: Arc<LogDoc>,
     pub generation: u64,
     pub query: String,
@@ -224,7 +224,7 @@ pub struct FilterJob {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryKey {
+pub(crate) enum HistoryKey {
     Up,
     Down,
     Enter,
@@ -232,7 +232,7 @@ pub enum HistoryKey {
 }
 
 #[derive(Clone, Debug)]
-pub enum HistoryMsg {
+pub(crate) enum HistoryMsg {
     Open {
         head: bool,
     },
@@ -271,7 +271,7 @@ pub enum HistoryMsg {
 }
 
 #[derive(Debug, Default)]
-pub struct History {
+pub(crate) struct History {
     pub query: String,
     pub case: bool,
     found: Option<Found>,
@@ -287,22 +287,23 @@ pub struct History {
 }
 
 impl History {
-    pub fn scope(&self) -> RefScope {
+    pub(crate) fn scope(&self) -> RefScope {
         self.scope
     }
 
-    pub fn detail(&self, id: &str) -> Option<&Arc<DetailDoc>> {
+    pub(crate) fn detail(&self, id: &str) -> Option<&Arc<DetailDoc>> {
         self.details.iter().find(|(k, _)| k == id).map(|(_, d)| d)
     }
 
-    pub fn failure(&self, id: &str) -> Option<&ErrorCard> {
+    pub(crate) fn failure(&self, id: &str) -> Option<&ErrorCard> {
         self.failed
             .as_ref()
             .filter(|(k, _)| k == id)
             .map(|(_, e)| e)
     }
 
-    pub fn cached(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn cached(&self) -> usize {
         self.details.len()
     }
 
@@ -319,7 +320,7 @@ impl History {
 }
 
 impl RepoModel {
-    pub fn history_rows(&self) -> Option<&[usize]> {
+    pub(crate) fn history_rows(&self) -> Option<&[usize]> {
         if self.history.query.trim().is_empty() {
             return None;
         }
@@ -331,11 +332,11 @@ impl RepoModel {
         self.history.found.as_ref().filter(|f| f.log == generation)
     }
 
-    pub fn history_filtering(&self) -> bool {
+    pub(crate) fn history_filtering(&self) -> bool {
         !self.history.query.trim().is_empty() && self.found_now().is_none()
     }
 
-    pub fn history_count(&self) -> Option<(usize, usize)> {
+    pub(crate) fn history_count(&self) -> Option<(usize, usize)> {
         let rows = self.history_rows()?;
         Some((self.history.at.map_or(0, |a| a + 1), rows.len()))
     }
@@ -351,7 +352,7 @@ impl RepoModel {
         menu_items(&s.head, &self.allowed(), (self.pending.is_some(), only))
     }
 
-    pub fn history_shown(&self) -> bool {
+    pub(crate) fn history_shown(&self) -> bool {
         self.tabs.active() == Some(&Tab::History)
     }
 

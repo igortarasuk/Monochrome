@@ -92,7 +92,8 @@ fn a_start_whose_git_settings_are_unreadable_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("bad.db");
     crate::testing::corrupt_settings(&db);
-    let key = super::super::wanted(60, true, vec![RepoId::new()]).unwrap();
+    let key =
+        super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
     let e = start(&db, &Bus::new(), runners, cache, &key, rt.handle()).err();
@@ -106,7 +107,8 @@ fn a_start_that_cannot_open_the_database_says_so() {
         .build()
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let key = super::super::wanted(60, true, vec![RepoId::new()]).unwrap();
+    let key =
+        super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
     let e = start(dir.path(), &Bus::new(), runners, cache, &key, rt.handle()).err();

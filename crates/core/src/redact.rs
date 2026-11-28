@@ -40,13 +40,20 @@ impl std::fmt::Debug for Masked {
 }
 
 /// Text that went through the redaction rules. The store binds every column it declares as
-/// masked text through this type, so unmasked text cannot reach those columns.
+/// masked text through this type, so unmasked text cannot reach those columns. Every way in names
+/// its surface: `archive` for text that is only kept, `precise` for text the product acts on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Redacted(String);
 
 impl Redacted {
-    pub fn new(text: &str) -> Self {
-        Rules::builtin().mask(text)
+    /// Masked with every built-in rule, heuristics included.
+    pub fn archive(text: &str) -> Self {
+        Rules::builtin().mask(text, Surface::Archive)
+    }
+
+    /// Masked only where a built-in rule is certain: credential formats, never a hash or a name.
+    pub fn precise(text: &str) -> Self {
+        Rules::builtin().mask(text, Surface::Precise)
     }
 
     pub fn as_str(&self) -> &str {
@@ -55,8 +62,8 @@ impl Redacted {
 
     /// A JSON document whose string values under `keys` (all of them when `keys` is empty) are
     /// masked.
-    pub fn json(text: &str, keys: &[&str]) -> Self {
-        Rules::builtin().mask_json(text, keys)
+    pub fn json(text: &str, keys: &[&str], surface: Surface) -> Self {
+        Rules::builtin().mask_json(text, keys, surface)
     }
 
     /// Text read back from an archive that only ever receives masked text (the recorded
@@ -77,7 +84,7 @@ impl Redacted {
         Self(home.mask(&self.0))
     }
 
-    /// A command line kept as a JSON list of words.
+    /// A command line kept as a JSON list of words, for the audit archive.
     pub fn argv(text: &str) -> Self {
         Rules::builtin().mask_argv(text)
     }
@@ -88,30 +95,35 @@ impl Redacted {
 }
 
 impl Rules {
-    pub fn mask(&self, text: &str) -> Redacted {
-        Redacted(self.apply(text, &Ctx::archive()).text)
+    pub fn mask(&self, text: &str, surface: Surface) -> Redacted {
+        let ctx = Ctx {
+            surface,
+            ..Ctx::default()
+        };
+        Redacted(self.apply(text, &ctx).text)
     }
 
     /// Masks the string values inside a JSON document, so a match cannot cut the structure and
     /// ids and hashes beside the text stay whole. Only values under `keys` are masked (every
     /// string when `keys` is empty). Text that is not JSON is masked as plain text; a document
     /// that changes nothing comes back byte for byte.
-    pub fn mask_json(&self, text: &str, keys: &[&str]) -> Redacted {
+    pub fn mask_json(&self, text: &str, keys: &[&str], surface: Surface) -> Redacted {
         let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(text) else {
-            return self.mask(text);
+            return self.mask(text, surface);
         };
-        if !self.mask_leaves(&mut doc, (keys, keys.is_empty())) {
+        if !self.mask_leaves(&mut doc, (keys, keys.is_empty()), surface) {
             return Redacted(text.to_owned());
         }
         Redacted(doc.to_string())
     }
 
-    /// A command line kept as a JSON list of words. The rules read the words as one line, so a
-    /// secret that follows its flag (`--token abc`) is found; each word is masked on its own too.
-    /// Text that is not a list of strings is masked as plain text.
+    /// A command line kept as a JSON list of words, masked for the archive. The rules read the
+    /// words as one line, so a secret that follows its flag (`--token abc`) is found; each word
+    /// is masked on its own too. Text that is not a list of strings is masked as plain text.
     pub fn mask_argv(&self, text: &str) -> Redacted {
+        let archive = |t: &str| self.mask(t, Surface::Archive);
         let Ok(words) = serde_json::from_str::<Vec<String>>(text) else {
-            return self.mask(text);
+            return archive(text);
         };
         let line = words.join(" ");
         let spans = self.find(&line, &Ctx::archive()).spans;
@@ -135,29 +147,35 @@ impl Rules {
                     cur = s.end.min(end).max(cur);
                 }
                 out.push_str(&line[cur..end]);
-                self.mask(&out).into_string()
+                archive(&out).into_string()
             })
             .collect();
         if clean == words {
             return Redacted(text.to_owned());
         }
-        Redacted(serde_json::to_string(&clean).unwrap_or_else(|_| self.mask(text).into_string()))
+        Redacted(serde_json::to_string(&clean).unwrap_or_else(|_| archive(text).into_string()))
     }
 
-    fn mask_leaves(&self, v: &mut serde_json::Value, (keys, inside): (&[&str], bool)) -> bool {
+    fn mask_leaves(
+        &self,
+        v: &mut serde_json::Value,
+        (keys, inside): (&[&str], bool),
+        surface: Surface,
+    ) -> bool {
         use serde_json::Value;
         match v {
             Value::String(s) if inside => {
-                let clean = self.mask(s).into_string();
+                let clean = self.mask(s, surface).into_string();
                 let changed = clean != *s;
                 *s = clean;
                 changed
             }
-            Value::Array(items) => items
-                .iter_mut()
-                .fold(false, |c, i| self.mask_leaves(i, (keys, inside)) | c),
+            Value::Array(items) => items.iter_mut().fold(false, |c, i| {
+                self.mask_leaves(i, (keys, inside), surface) | c
+            }),
             Value::Object(map) => map.iter_mut().fold(false, |c, (k, i)| {
-                self.mask_leaves(i, (keys, inside || keys.contains(&k.as_str()))) | c
+                let inside = inside || keys.contains(&k.as_str());
+                self.mask_leaves(i, (keys, inside), surface) | c
             }),
             _ => false,
         }
@@ -182,8 +200,9 @@ pub fn prepare() -> usize {
     Rules::builtin().len()
 }
 
+/// Masked for an archive or a log: every built-in rule, heuristics included.
 pub fn redact_text(text: &str) -> String {
-    Redacted::new(text).into_string()
+    Redacted::archive(text).into_string()
 }
 
 pub fn mask_urls(text: &str) -> String {

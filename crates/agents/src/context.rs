@@ -4,7 +4,7 @@ use mono_core::domain::{
     CommentPart, CommentSide, InfraKind, Repo, RepoId, Skill, Task, TaskSource, Workstream,
     WorkstreamId,
 };
-use mono_core::redact::redact_text;
+use mono_core::redact::Redacted;
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, infra, repos, skill_review, skills, tasks, workstreams};
 use mono_git::state::{HeadState, Op, Snapshot};
@@ -156,8 +156,14 @@ fn render(lines: &[Vec<&str>], kept: &[usize]) -> String {
     parts.join("\n\n")
 }
 
+/// Names, titles, branches and paths the agent acts on: masked where a secret is certain, so a
+/// hash or an id in them reaches the agent whole.
 fn one_line(text: &str) -> String {
-    redact_text(&text.split_whitespace().collect::<Vec<_>>().join(" "))
+    precise(&text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn precise(text: &str) -> String {
+    Redacted::precise(text).into_string()
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -202,7 +208,7 @@ fn task_block(store: &Store, task: &Task, ws: &Workstream) -> Result<String> {
         one_line(&task.title),
         tag(&task.stage)
     );
-    let purpose = defang(&redact_text(task.purpose.trim()));
+    let purpose = defang(&precise(task.purpose.trim()));
     let _ = writeln!(
         out,
         "Purpose: {}",
@@ -564,7 +570,7 @@ pub fn review_comments_block(comments: &[CommentLine]) -> String {
         let (side, part) = (c.side.word(), c.part.word());
         let _ = write!(out, "\n- {}:{} ({side}, {part})", one_line(&c.path), c.line);
         let _ = write!(out, "\n  > {}", clip(&one_line(&c.anchor), ANCHOR_MAX));
-        for line in defang(&redact_text(c.body.trim_end())).lines() {
+        for line in defang(&precise(c.body.trim_end())).lines() {
             if line.trim().is_empty() {
                 out.push('\n');
             } else {
