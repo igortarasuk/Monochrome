@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use iced::{Element, Subscription, Task};
 use mono_core::domain::{RepoId, SessionId, SkillId};
-use mono_core::events::Event;
+use mono_core::events::{Bus, Event};
 use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
@@ -23,6 +23,7 @@ use crate::views::search::SearchView;
 use crate::views::secrets::SecretsView;
 use crate::views::skills::SkillsView;
 use crate::widgets::menu;
+use crate::wiring::AgentWiring;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Page {
@@ -73,6 +74,8 @@ pub(crate) struct Env {
     pub(crate) pool: Pool,
     pub(crate) db: Option<PathBuf>,
     pub(crate) offset: UtcOffset,
+    pub(crate) wiring: AgentWiring,
+    pub(crate) bus: Bus,
 }
 
 /// What the shell knows about projects, read-only, for a page's hooks.

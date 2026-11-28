@@ -287,7 +287,14 @@ impl SessionView {
                 }
             };
             return match kept {
-                Some(r) => end_task(ctx, r, None, "closed before it started", gone),
+                Some(r) => end_task(
+                    ctx,
+                    self.ties(ctx),
+                    r,
+                    None,
+                    "closed before it started",
+                    gone,
+                ),
                 None => Task::perform(ctx.pool.run(gone), |_| ()).discard(),
             };
         };
@@ -395,6 +402,7 @@ impl SessionView {
             checkout: Checkout::Current,
             from_default: false,
             gate: ctx.gate.clone(),
+            ties: self.ties(ctx),
             main_busy: None,
             live: self.model.live_sessions(),
             resume: Some(resume),
@@ -464,6 +472,7 @@ impl SessionView {
             },
             from_default: handed == Some(Checkout::Worktree) && tracked && !resolve,
             gate: ctx.gate.clone(),
+            ties: self.ties(ctx),
             main_busy: self.main_busy(ctx),
             live: self.model.live_sessions(),
             resume: None,

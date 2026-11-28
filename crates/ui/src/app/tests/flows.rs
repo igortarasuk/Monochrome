@@ -142,6 +142,7 @@ impl Flow {
             paths: vec![fx.repo()],
             db: Some(fx.db()),
             bus,
+            agents: crate::wiring::AgentWiring::default(),
             pool,
             offset: time::UtcOffset::UTC,
         });
@@ -180,7 +181,15 @@ impl Flow {
         let v = self.app.projects.get_mut(&id).unwrap();
         let own = std::mem::replace(
             v,
-            RepoView::new(id, String::new(), "/".into(), None, pool, Bus::new()),
+            RepoView::new(
+                id,
+                String::new(),
+                "/".into(),
+                None,
+                pool,
+                Bus::new(),
+                crate::wiring::AgentWiring::default(),
+            ),
         );
         *v = own
             .with_search_path("/nonexistent/bin".into())

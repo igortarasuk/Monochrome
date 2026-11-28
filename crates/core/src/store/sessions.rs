@@ -11,6 +11,7 @@ use super::codec::{
     uuid_text,
 };
 use crate::domain::{RepoId, Session, SessionId, TaskId, WorkstreamId};
+use crate::redact::Redacted;
 
 pub const TRANSCRIPTS: &str = "sessions";
 
@@ -156,7 +157,7 @@ pub fn set_origin(conn: &Connection, id: SessionId, o: &Origin) -> Result<bool> 
             uuid_text(id.0),
             uuid_text(o.repo.0),
             o.branch,
-            o.title,
+            Redacted::new(&o.title),
             o.profile
         ],
     )?;

@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::sync::Arc;
 
 use mono_agents::audit::{AuditStore, Entry, Kind, Source};
@@ -207,7 +208,7 @@ fn audit_with(
     fill(&store);
     app.pages.audit = crate::views::audit::AuditView::new(
         Pool::new(rt.handle().clone()),
-        Some(store.clone()),
+        Trust::audited(Some(store.clone())),
         Some(dir.path().join("settings.db")),
         time::UtcOffset::UTC,
     );
@@ -908,6 +909,7 @@ fn the_session_link_opens_the_project_and_its_row_survives_the_load() {
         paths: vec![],
         db: Some(dir.path().join("m.db")),
         bus: Bus::new(),
+        agents: crate::wiring::AgentWiring::default(),
         pool: Pool::new(rt.handle().clone()),
         offset: time::UtcOffset::UTC,
     });

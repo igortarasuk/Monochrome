@@ -1,14 +1,15 @@
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::process::{ChildStdin, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use nix::errno::Errno;
-use nix::fcntl::OFlag;
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::signal::{Signal, killpg};
 use nix::sys::termios::{SetArg, cfmakeraw, tcgetattr, tcsetattr};
 #[cfg(target_os = "linux")]
@@ -82,6 +83,10 @@ impl Group {
         *self.gone.lock().unwrap_or_else(PoisonError::into_inner) = true;
     }
 
+    fn is_gone(&self) -> bool {
+        *self.gone.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn kill(&self) -> bool {
         let gone = self.gone.lock().unwrap_or_else(PoisonError::into_inner);
         !*gone && killpg(self.pgid, Signal::SIGKILL).is_ok()
@@ -90,25 +95,93 @@ impl Group {
 
 pub(crate) struct Pty {
     _master: Box<dyn MasterPty + Send>,
-    writer: Lines,
+    stdin: Stdin,
     group: Arc<Group>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Lines(Arc<std::sync::Mutex<Box<dyn Write + Send>>>);
+/// Called once, on the writer thread, when a queued line could not be written.
+pub(crate) type Undelivered = Box<dyn FnOnce(io::ErrorKind) + Send>;
 
-impl Lines {
-    pub(crate) fn write_line(&self, line: &str) -> std::io::Result<()> {
+#[derive(Clone)]
+pub(crate) struct Stdin {
+    queue: mpsc::Sender<Vec<u8>>,
+    group: Arc<Group>,
+}
+
+impl Stdin {
+    pub(crate) fn queue_line(&self, line: &str) -> io::Result<()> {
+        if self.group.is_gone() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         let mut bytes = Vec::with_capacity(line.len() + 1);
         bytes.extend_from_slice(line.as_bytes());
         bytes.push(b'\n');
-        let mut w = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        w.write_all(&bytes)?;
-        w.flush()
+        self.queue
+            .send(bytes)
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
+}
+
+const NAP_MIN: Duration = Duration::from_millis(1);
+const NAP_MAX: Duration = Duration::from_millis(20);
+
+fn write_whole(pipe: &mut impl Write, mut rest: &[u8], group: &Group) -> Result<(), io::ErrorKind> {
+    let mut nap = NAP_MIN;
+    while !rest.is_empty() {
+        match pipe.write(rest) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero),
+            Ok(n) => {
+                rest = &rest[n..];
+                nap = NAP_MIN;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if group.is_gone() {
+                    return Err(io::ErrorKind::BrokenPipe);
+                }
+                std::thread::sleep(nap);
+                nap = (nap * 2).min(NAP_MAX);
+            }
+            Err(e) => return Err(e.kind()),
+        }
+    }
+    Ok(())
+}
+
+fn write_queued(
+    mut pipe: impl Write,
+    queue: &mpsc::Receiver<Vec<u8>>,
+    group: &Group,
+    undelivered: Undelivered,
+) {
+    for line in queue {
+        if let Err(kind) = write_whole(&mut pipe, &line, group) {
+            undelivered(kind);
+            return;
+        }
+    }
+}
+
+fn start_writer(
+    pipe: ChildStdin,
+    group: &Arc<Group>,
+    undelivered: Undelivered,
+) -> Result<Stdin, String> {
+    let flags =
+        fcntl(&pipe, FcntlArg::F_GETFL).map_err(|e| format!("cannot read the input flags: {e}"))?;
+    let flags = OFlag::from_bits_retain(flags) | OFlag::O_NONBLOCK;
+    fcntl(&pipe, FcntlArg::F_SETFL(flags))
+        .map_err(|e| format!("cannot make the input non-blocking: {e}"))?;
+    let (queue, queued) = mpsc::channel();
+    let held = group.clone();
+    std::thread::Builder::new()
+        .name("harness-writer".into())
+        .spawn(move || write_queued(pipe, &queued, &held, undelivered))
+        .map_err(|e| format!("cannot start the writer thread: {:?}", e.kind()))?;
+    Ok(Stdin {
+        queue,
+        group: group.clone(),
+    })
 }
 
 pub(crate) struct Started {
@@ -152,6 +225,7 @@ pub(crate) fn start(
     cwd: &Path,
     path_env: &std::ffi::OsStr,
     env: &[(OsString, OsString)],
+    undelivered: Undelivered,
 ) -> Result<Started, String> {
     if !binary.is_absolute() {
         return Err(format!("{} is not an absolute path", binary.display()));
@@ -195,28 +269,27 @@ pub(crate) fn start(
             return Err(e);
         }
     };
-    let writer = child.stdin.take();
     let reader = pair
         .master
         .try_clone_reader()
         .map_err(|e| format!("cannot read the pty: {e}"));
-    let (reader, writer) = match (reader, writer) {
-        (Ok(r), Some(w)) => (r, w),
-        (Err(e), _) => {
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "the child has no input pipe".to_owned())
+        .and_then(|pipe| start_writer(pipe, &group, undelivered));
+    let (reader, stdin) = match (reader, stdin) {
+        (Ok(r), Ok(w)) => (r, w),
+        (Err(e), _) | (_, Err(e)) => {
             group.kill();
             let _ = child.wait();
             return Err(e);
-        }
-        (_, None) => {
-            group.kill();
-            let _ = child.wait();
-            return Err("the child has no input pipe".into());
         }
     };
     Ok(Started {
         pty: Pty {
             _master: pair.master,
-            writer: Lines(Arc::new(std::sync::Mutex::new(Box::new(writer)))),
+            stdin,
             group,
         },
         reader,
@@ -237,12 +310,12 @@ pub fn foreground_group(fd: std::os::fd::BorrowedFd<'_>) -> Option<u32> {
 }
 
 impl Pty {
-    pub(crate) fn write_line(&mut self, line: &str) -> std::io::Result<()> {
-        self.writer.write_line(line)
+    pub(crate) fn queue_line(&self, line: &str) -> io::Result<()> {
+        self.stdin.queue_line(line)
     }
 
-    pub(crate) fn lines(&self) -> Lines {
-        self.writer.clone()
+    pub(crate) fn stdin(&self) -> Stdin {
+        self.stdin.clone()
     }
 
     pub(crate) fn group(&self) -> Arc<Group> {

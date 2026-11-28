@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use mono_agents::linear::connect::client_for;
 use mono_agents::linear::sprint::fetch_viewer_teams;
+use mono_agents::policy::Gatekeeper;
 use mono_core::settings::{
     EnvOp, EnvRow, EnvSettings, GeneralSettings, Overview, RepositorySettings, Scope, Setting,
     Settings,
@@ -150,11 +151,9 @@ pub(crate) fn env_edit(
     settings: &Settings,
     scope: &Scope,
     op: EnvOp,
+    gate: Option<&Gatekeeper>,
 ) -> Result<Vec<EnvRow>, String> {
-    let gate = crate::wiring::current().gate;
-    let check = |v: &mono_core::settings::EnvVar| {
-        mono_agents::session_env::check_masked(gate.as_deref(), v)
-    };
+    let check = |v: &mono_core::settings::EnvVar| mono_agents::session_env::check_masked(gate, v);
     EnvSettings::edit(settings, scope, op, &check).map_err(mono_core::err::text)
 }
 

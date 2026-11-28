@@ -95,7 +95,8 @@ impl ToolRunner {
 
     pub fn locate(forge: Forge, path: &OsStr) -> Result<Self, Error> {
         let tool = forge.tool();
-        let binary = find_in(path, tool).ok_or(Error::MissingTool(tool))?;
+        let binary =
+            mono_core::process::find_on_path(path, tool).ok_or(Error::MissingTool(tool))?;
         Ok(Self::new(tool, binary))
     }
 }
@@ -118,17 +119,6 @@ impl Runner for ToolRunner {
 pub fn path_runners() -> RunnerFor {
     let path = std::env::var_os("PATH").unwrap_or_default();
     Arc::new(move |forge| Ok(Box::new(ToolRunner::locate(forge, &path)?) as Box<dyn Runner>))
-}
-
-pub(crate) fn find_in(path: &OsStr, name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path)
-        .filter(|d| d.is_absolute())
-        .map(|d| d.join(name))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
 }
 
 pub(crate) fn host_of(url: &str) -> Option<String> {

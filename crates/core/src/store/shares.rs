@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 use super::codec::{Result, atomic, ts_text, uuid_text};
 use crate::domain::{RepoId, Skill};
 use crate::memory::{Hlc, Kind, RecordId};
+use crate::redact::Redacted;
 
 fn int(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
@@ -179,7 +180,7 @@ fn note_in(conn: &Connection, inc: &Incoming, kind: &str, key: &str) -> Result<(
 pub struct InRecord {
     pub id: RecordId,
     pub kind: Kind,
-    pub text: String,
+    pub text: Redacted,
     pub paths: Vec<String>,
 }
 
@@ -251,7 +252,7 @@ pub fn import_skill(conn: &Connection, inc: &Incoming, k: &Skill) -> Result<bool
                 uuid_text(k.id.0),
                 k.repo.map(|r| uuid_text(r.0)),
                 k.name,
-                k.body,
+                Redacted::new(&k.body),
                 ts_text(inc.at)?,
                 inc.profile,
                 inc.tenant,
@@ -267,7 +268,7 @@ pub fn import_note(
     conn: &Connection,
     inc: &Incoming,
     repo: RepoId,
-    (kind, title, body): (&str, &str, &str),
+    (kind, title, body): (&Redacted, &Redacted, &Redacted),
 ) -> Result<bool> {
     atomic(conn, || {
         if seen(conn, &inc.share)? {

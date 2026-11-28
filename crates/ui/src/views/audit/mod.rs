@@ -33,6 +33,7 @@ use crate::pages::{Ask, Env, Host, Roster, Step, profile_dir};
 use crate::pool::Pool;
 use crate::theme::Look;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const SETTLE: Duration = Duration::from_millis(150);
 const STREAM: &str = "audit-stream";
@@ -87,18 +88,13 @@ fn died<T>() -> Result<T, String> {
 }
 
 impl AuditView {
-    pub(crate) fn new(
-        pool: Pool,
-        store: Option<Arc<AuditStore>>,
-        db: Option<PathBuf>,
-        offset: UtcOffset,
-    ) -> Self {
+    pub(crate) fn new(pool: Pool, trust: Trust, db: Option<PathBuf>, offset: UtcOffset) -> Self {
         Self {
             pool,
-            store,
+            store: trust.audit,
             db,
             offset,
-            gate: crate::wiring::current().gate,
+            gate: trust.gate,
             model: AuditModel::default(),
             stream: VirtualList::token(STREAM, Look::row2),
             panes: PANE_LISTS.map(|id| VirtualList::rows(id).tracking_width()),
@@ -468,7 +464,7 @@ impl Host for AuditView {
     fn build(env: &Env) -> Self {
         Self::new(
             env.pool.clone(),
-            crate::wiring::current().audit,
+            env.wiring.trust(),
             env.db.clone(),
             env.offset,
         )

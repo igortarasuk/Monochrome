@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 use mono_core::domain::MonoId;
-use mono_core::events::Event;
+use mono_core::events::{Bus, Event};
 use mono_core::store::profiles::Profiled;
 use time::UtcOffset;
 
@@ -24,16 +24,18 @@ const LIST: &str = "monos-sessions";
 pub(crate) struct MonosView {
     pool: Pool,
     db: Option<PathBuf>,
+    bus: Bus,
     offset: UtcOffset,
     pub(crate) model: PageModel,
     list: VirtualList,
 }
 
 impl MonosView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, bus: Bus, offset: UtcOffset) -> Self {
         Self {
             pool,
             db,
+            bus,
             offset,
             model: PageModel::default(),
             list: VirtualList::token(LIST, Look::row2),
@@ -53,13 +55,13 @@ impl MonosView {
     }
 
     pub(crate) fn run(&self, id: i64) -> Task<Msg> {
-        let db = self.db.clone();
+        let (db, bus) = (self.db.clone(), self.bus.clone());
         self.pool.task(
             move || {
                 db.as_deref()
                     .and_then(open_settings_at)
                     .ok_or_else(|| "the settings are not open".to_owned())
-                    .and_then(|s| jobs::prepare_run(&s, id))
+                    .and_then(|s| jobs::prepare_run(&s, id, &bus))
             },
             |r| match r {
                 Some(Ok(Some(h))) => Msg::Start(h),
@@ -118,7 +120,12 @@ impl Host for MonosView {
     type Msg = Msg;
 
     fn build(env: &Env) -> Self {
-        Self::new(env.pool.clone(), env.db.clone(), env.offset)
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.bus.clone(),
+            env.offset,
+        )
     }
 
     fn look(&mut self, look: Look) {

@@ -3,6 +3,7 @@ use time::macros::datetime;
 use super::*;
 use crate::domain::{Repo, RepoId, RepoMeta, Skill};
 use crate::memory::{Draft, Kind, Source};
+use crate::redact::Redacted;
 use crate::store::{Store, memory, notes, repos, skills};
 
 const T0: OffsetDateTime = datetime!(2026-11-14 09:00:00 UTC);
@@ -98,9 +99,9 @@ fn each_shareable_row_names_its_profile() {
         repo.id,
         T0,
         &notes::NewNote {
-            title: "t".into(),
-            body: "b".into(),
-            kind: "note".into(),
+            title: Redacted::new("t"),
+            body: Redacted::new("b"),
+            kind: Redacted::new("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,

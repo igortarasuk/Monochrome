@@ -47,6 +47,7 @@ use mono_agents::harness::Harness;
 use mono_agents::harness::models::ModelChoices;
 use mono_agents::policy::Gatekeeper;
 use mono_agents::session_checkout::Retired;
+use mono_core::events::Bus;
 use mono_core::settings::Checkout;
 use mono_git::state::Snapshot;
 
@@ -57,6 +58,7 @@ use crate::pool::Pool;
 use crate::theme::Look;
 use crate::views::repo::jobs;
 use crate::widgets::virtual_list::VirtualList;
+use crate::wiring::{AgentWiring, Ties};
 
 pub(crate) const TRANSCRIPT_LIST: &str = "session-transcript";
 pub(crate) const TERMINAL_LIST: &str = "terminal-pane-transcript";
@@ -119,6 +121,8 @@ pub(crate) struct SessionView {
     pub(crate) model: SessionModel,
     env: SessionEnv,
     harness: Arc<dyn Harness>,
+    wiring: AgentWiring,
+    bus: Bus,
     launch: Launch,
     list: VirtualList,
     split_list: VirtualList,
@@ -145,12 +149,19 @@ pub(crate) struct SessionView {
 }
 
 impl SessionView {
-    pub(crate) fn new(project: &str, env: SessionEnv, harness: Arc<dyn Harness>) -> Self {
+    pub(crate) fn new(
+        project: &str,
+        env: SessionEnv,
+        harness: Arc<dyn Harness>,
+        (wiring, bus): (AgentWiring, Bus),
+    ) -> Self {
         let shell = shell_name(env.shell.as_deref());
         Self {
             model: SessionModel::new(project, &shell),
             env,
             harness,
+            wiring,
+            bus,
             launch: Launch::default(),
             list: VirtualList::token(TRANSCRIPT_LIST, transcript::pitch).tracking_width(),
             split_list: VirtualList::token(SPLIT_LIST, transcript::pitch).tracking_width(),
@@ -174,6 +185,14 @@ impl SessionView {
             clip: None,
             all: (0, 0),
             window: None,
+        }
+    }
+
+    fn ties(&self, ctx: &Ctx<'_>) -> Ties {
+        Ties {
+            wiring: self.wiring.clone(),
+            bus: self.bus.clone(),
+            pool: ctx.pool.clone(),
         }
     }
 
@@ -366,7 +385,7 @@ impl SessionView {
             return;
         };
         let open = [choice::Knob::Model, choice::Knob::Mode].map(|k| (k, a.unasked(k)));
-        crate::wiring::current().note_model(model);
+        self.wiring.note_model(model);
         for ((k, unasked), v) in open.into_iter().zip([model, mode]) {
             let bypass = k == choice::Knob::Mode && v == BYPASS;
             let known = self.launch.choice().get(k).is_some() || self.proposed.get(k).is_some();
@@ -778,8 +797,7 @@ impl SessionView {
                 return Task::batch(tasks);
             }
             Msg::Learned(id, r) => {
-                crate::wiring::index_vectors();
-                crate::wiring::publish_team();
+                self.ties(ctx).learned();
                 match r {
                     Ok(pass) => self.model.learned(id, pass),
                     Err(e) => {

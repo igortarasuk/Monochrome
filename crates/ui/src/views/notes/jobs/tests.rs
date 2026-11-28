@@ -117,7 +117,7 @@ fn pin_unpin_and_delete_run_and_say_so() {
     .rows[0]
         .id;
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Pin).unwrap(),
+        run(db, (f.repo, &Profiled::Any), id, Op::Pin, &Trust::default()).unwrap(),
         "pinned"
     );
     let doc = load(
@@ -129,18 +129,48 @@ fn pin_unpin_and_delete_run_and_say_so() {
     .unwrap();
     assert!(doc.rows[0].pinned);
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Unpin).unwrap(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Unpin,
+            &Trust::default()
+        )
+        .unwrap(),
         "unpinned"
     );
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Delete).unwrap(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Delete,
+            &Trust::default()
+        )
+        .unwrap(),
         "deleted"
     );
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Delete).unwrap_err(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Delete,
+            &Trust::default()
+        )
+        .unwrap_err(),
         "the note is gone"
     );
-    assert!(run(db, (f.repo, &Profiled::Any), id, Op::Copy).is_err());
+    assert!(
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Copy,
+            &Trust::default()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -226,7 +256,7 @@ fn a_shared_note_wears_its_badge_and_delete_retracts_it_from_the_tenant() {
     assert_eq!(row.mark.badge, Some(share::Badge::MyDevices));
     assert!(!row.mark.foreign() && row.ops().contains(&Op::Share));
     assert_eq!(
-        run(db, (f.repo, &any), id, Op::Delete).unwrap(),
+        run(db, (f.repo, &any), id, Op::Delete, &Trust::default()).unwrap(),
         "deleted here and in the tenant",
         "AE1: one Delete"
     );

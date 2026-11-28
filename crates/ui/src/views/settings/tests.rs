@@ -52,7 +52,7 @@ fn open_with(rs: &[Repo]) -> (SettingsRef, Overview) {
 
 fn from_disk(open: &SettingsRef) -> (SettingsView, tokio::runtime::Runtime) {
     let (pool, rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let result = Ok((open.clone(), open.0.overview().unwrap()));
     let _ = v.update(Msg::Fetched { job: 1, result });
@@ -68,7 +68,7 @@ fn own_row(open: &SettingsRef, s: Setting) -> Option<String> {
 
 fn ready(rs: &[Repo]) -> (SettingsView, tokio::runtime::Runtime) {
     let (pool, rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let _ = v.update(Msg::Fetched {
         job: 1,
@@ -105,7 +105,7 @@ fn boot_reads_the_general_section_and_look_changes_read_it_again() {
     use crate::testing::drain;
     let dir = tempfile::tempdir().unwrap();
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let booted = drain(v.boot(Some(dir.path().join("m.db"))));
     assert!(
         matches!(booted.as_slice(), [Msg::Booted(1, Ok(_))]),
@@ -124,7 +124,7 @@ fn boot_reads_the_general_section_and_look_changes_read_it_again() {
     assert!(drain(v.update(Msg::GeneralRead(2, g.clone()))).is_empty());
     assert!(drain(v.update(Msg::General(g))).is_empty());
     let (pool, _rt2) = self::pool();
-    let mut none = SettingsView::new(pool);
+    let mut none = SettingsView::new(pool, AgentWiring::default());
     let failed = drain(none.boot(None));
     assert!(matches!(failed.as_slice(), [Msg::Booted(_, Err(_))]));
     assert!(drain(none.update(failed.into_iter().next().unwrap())).is_empty());
@@ -145,7 +145,7 @@ fn store_wrap_writes_the_setting_and_without_a_database_says_so() {
     assert!(drain(v.update(Msg::WrapStored(Ok(())))).is_empty());
     assert!(drain(v.update(Msg::WrapStored(Err("disk".into())))).is_empty());
     let (pool, _rt2) = self::pool();
-    let mut none = SettingsView::new(pool);
+    let mut none = SettingsView::new(pool, AgentWiring::default());
     let failed = drain(none.update(Msg::StoreWrap(true)));
     assert!(
         matches!(failed.as_slice(), [Msg::WrapStored(Err(e))] if e == NOT_OPEN),
@@ -222,7 +222,7 @@ fn typing_in_the_token_box_sends_a_masked_edit() {
 #[test]
 fn before_the_first_read_the_overlay_says_so() {
     let (pool, _rt) = pool();
-    let v = SettingsView::new(pool);
+    let v = SettingsView::new(pool, AgentWiring::default());
     let mut ui = crate::testing::simulator(v.view(Look::DEFAULT));
     assert!(ui.find("Settings are not loaded.").is_ok());
     assert!(!v.settled());
@@ -423,7 +423,7 @@ fn an_avatar_is_stored_in_the_pool_then_the_overlay_reads_again_and_the_rail_is_
     );
     assert!(drain(v.update(Msg::AvatarStored(Err("disk".into())))).is_empty());
     let (pool, _rt2) = self::pool();
-    let mut none = SettingsView::new(pool);
+    let mut none = SettingsView::new(pool, AgentWiring::default());
     let failed = drain(none.update(Msg::SetAvatar(acme.id, None)));
     assert!(
         matches!(failed.as_slice(), [Msg::AvatarStored(Err(e))] if e == NOT_OPEN),
@@ -583,7 +583,7 @@ fn the_agents_section_reads_and_edits_session_variables_in_the_pool() {
     use crate::testing::drain;
     let (a, b) = (repo("/src/acme"), repo("/src/beta"));
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let _ = v.update(Msg::Fetched {
         job: 1,
@@ -711,7 +711,7 @@ fn an_invalid_value_shows_its_reason_instead_of_the_hint() {
 #[test]
 fn a_failed_fetch_leaves_the_card() {
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let _ = v.update(Msg::Fetched {
         job: 1,
@@ -909,7 +909,7 @@ fn general_holds_no_linters_and_the_table_shows_only_the_found_ones() {
 #[test]
 fn the_first_fetch_starts_watching_and_a_policy_message_is_inert_here() {
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let _ = v.update(Msg::Fetched {
         job: 1,
@@ -1292,7 +1292,7 @@ fn clear_needs_a_stored_token() {
     s.set_secret(Setting::LinearToken, "tok").unwrap();
     let o = s.overview().unwrap();
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let _ = v.update(Msg::Fetched {
         job: 1,
@@ -1419,7 +1419,7 @@ fn not_set_empties_the_projects_mode_and_its_chip_falls_back() {
     AgentSettings::choose_mode(&open.0, acme.id, Some("plan")).unwrap();
     let overview = open.0.overview().unwrap();
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let result = Ok((open.clone(), overview));
     let _ = v.update(Msg::Fetched { job: 1, result });
@@ -1478,7 +1478,7 @@ fn an_emptied_model_field_is_not_set_and_shows_so() {
     let effort = Target::repo(acme.id, Setting::AgentEffort);
     AgentSettings::choose_model(&open.0, acme.id, Some("opus")).unwrap();
     let (pool, _rt) = pool();
-    let mut v = SettingsView::new(pool);
+    let mut v = SettingsView::new(pool, AgentWiring::default());
     let _ = v.open();
     let result = Ok((open.clone(), open.0.overview().unwrap()));
     let _ = v.update(Msg::Fetched { job: 1, result });

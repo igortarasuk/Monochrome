@@ -5,7 +5,7 @@ use super::codec::{
     uuid_text,
 };
 use crate::domain::{InfraNode, InfraNodeId, RepoId};
-use crate::redact::redact_text;
+use crate::redact::Redacted;
 
 const COLUMNS: &str = "id, kind, name, location, access, check_cmd, links, provenance, \
      repo, logs, notes";
@@ -36,14 +36,14 @@ pub fn insert(conn: &Connection, n: &InfraNode) -> Result<()> {
             uuid_text(n.id.0),
             enum_text(&n.kind)?,
             n.name,
-            n.location,
-            n.access,
-            n.check,
+            Redacted::new(&n.location),
+            Redacted::new(&n.access),
+            n.check.as_deref().map(Redacted::new),
             json_text(&n.links)?,
             json_text(&n.provenance)?,
             n.repo.map(|r| uuid_text(r.0)),
-            redact_text(&n.logs),
-            redact_text(&n.notes)
+            Redacted::new(&n.logs),
+            Redacted::new(&n.notes)
         ],
     )?;
     Ok(())
@@ -82,14 +82,14 @@ pub fn update(conn: &Connection, n: &InfraNode) -> Result<bool> {
             uuid_text(n.id.0),
             enum_text(&n.kind)?,
             n.name,
-            n.location,
-            n.access,
-            n.check,
+            Redacted::new(&n.location),
+            Redacted::new(&n.access),
+            n.check.as_deref().map(Redacted::new),
             json_text(&n.links)?,
             json_text(&n.provenance)?,
             n.repo.map(|r| uuid_text(r.0)),
-            redact_text(&n.logs),
-            redact_text(&n.notes)
+            Redacted::new(&n.logs),
+            Redacted::new(&n.notes)
         ],
     )?;
     Ok(changed > 0)

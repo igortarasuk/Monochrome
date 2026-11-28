@@ -5,6 +5,7 @@ use super::codec::{
 };
 use super::sessions::{LISTED_MAX, Listed, listed};
 use crate::domain::{Mono, MonoId, RepoId, SessionId};
+use crate::redact::Redacted;
 
 const COLUMNS: &str = "id, name, soul, profile, model, effort, memory_dir, created_at, archived";
 
@@ -55,7 +56,7 @@ pub fn insert(conn: &Connection, m: &Mono) -> Result<()> {
             params![
                 uuid_text(m.id.0),
                 m.name,
-                m.soul,
+                Redacted::new(&m.soul),
                 m.profile,
                 m.model,
                 m.effort,
@@ -93,7 +94,7 @@ pub fn update(conn: &Connection, m: &Mono) -> Result<bool> {
             params![
                 uuid_text(m.id.0),
                 m.name,
-                m.soul,
+                Redacted::new(&m.soul),
                 m.profile,
                 m.model,
                 m.effort,

@@ -6,7 +6,7 @@ use mono_core::process::{Error as ProcessError, Program};
 use mono_git::run::{git_environment, redact};
 
 use super::{Diagnostic, Tool, has_parser, parse};
-use crate::forge::{describe, find_in};
+use crate::forge::describe;
 
 const OUTPUT_CAP: usize = 16 * 1024 * 1024;
 const STDERR_MAX: usize = 400;
@@ -92,7 +92,7 @@ pub(crate) fn run_tool(
     home: Option<&str>,
     timeout: Duration,
 ) -> Outcome {
-    let Some(binary) = find_in(path_env, tool.binary()) else {
+    let Some(binary) = mono_core::process::find_on_path(path_env, tool.binary()) else {
         return Outcome::Skipped(MissingTool(tool));
     };
     if !has_parser(tool) {
@@ -388,7 +388,8 @@ mod tests {
 
     #[test]
     fn the_real_runner_sets_the_child_path() {
-        let env = find_in(OsStr::new("/usr/bin:/bin"), "env").expect("env on this machine");
+        let env = mono_core::process::find_on_path(OsStr::new("/usr/bin:/bin"), "env")
+            .expect("env on this machine");
         let dir = tempfile::tempdir().unwrap();
         let path = OsStr::new("/a:/b");
         let out = GitRunner
@@ -448,7 +449,8 @@ mod tests {
 
     #[test]
     fn the_real_runner_gives_the_child_a_utf8_locale() {
-        let env = find_in(OsStr::new("/usr/bin:/bin"), "env").expect("env on this machine");
+        let env = mono_core::process::find_on_path(OsStr::new("/usr/bin:/bin"), "env")
+            .expect("env on this machine");
         let dir = tempfile::tempdir().unwrap();
         let out = GitRunner
             .run(

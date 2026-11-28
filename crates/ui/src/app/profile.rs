@@ -63,8 +63,7 @@ impl App {
         let Some(db) = self.db.clone() else {
             return Task::none();
         };
-        self.window_profile_seq += 1;
-        let (seq, gate) = (self.window_profile_seq, self.window_profile_gate.clone());
+        let (seq, gate) = self.window_profile_write.next();
         self.pool.task(
             move || layout::write_window_profile(&db, &name, seq, &gate),
             |r| Message::WindowProfileSaved(r.unwrap_or(Err("profile writer died".into()))),
@@ -80,10 +79,7 @@ impl App {
             .projects
             .values()
             .find_map(|v| v.session_page.profile_named(&name));
-        let who = mono_agents::harness::profiles::identity(
-            profile.as_ref(),
-            &crate::wiring::current().home,
-        );
+        let who = mono_agents::harness::profiles::identity(profile.as_ref(), &self.agents.home);
         Profiled::Only(who)
     }
 

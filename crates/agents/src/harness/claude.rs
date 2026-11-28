@@ -22,6 +22,7 @@ const CHANNEL: usize = 256;
 pub const FALLBACK_MODE: &str = "auto";
 pub const BROKEN_ASK: &str = "Denied by Monochrome: the permission request could not be read.";
 pub const DENIED: &str = "Denied by the engineer in Monochrome.";
+pub const UNDELIVERED: &str = "input not delivered to claude";
 const READ_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,7 +39,7 @@ impl Harness for ClaudeHarness {
 }
 
 pub fn locate(path_env: &OsStr) -> Option<PathBuf> {
-    crate::forge::find_in(path_env, BINARY)
+    mono_core::process::find_on_path(path_env, BINARY)
 }
 
 pub fn one_shot(path_env: &OsStr, config_dir: &Path) -> Option<Program> {
@@ -271,12 +272,12 @@ impl Asks {
     }
 }
 
-fn deny_broken(lines: &pty::Lines, recorder: Option<&super::Recorder>, id: &str) {
+fn deny_broken(stdin: &pty::Stdin, recorder: Option<&super::Recorder>, id: &str) {
     let deny = Permission::Deny {
         message: BROKEN_ASK.to_owned(),
     };
     let line = permission_line(id, &deny, &Value::Null);
-    if let Err(e) = lines.write_line(&line) {
+    if let Err(e) = stdin.queue_line(&line) {
         tracing::warn!("a broken permission ask not denied: {:?}", e.kind());
     }
     if let Some(r) = recorder
@@ -300,14 +301,14 @@ fn overlong_ask_id(prefix: &str) -> Option<String> {
     serde_json::from_str(rest.get(..=end)?).ok()
 }
 
-fn answer_overlong(lines: &pty::Lines, recorder: Option<&super::Recorder>, prefix: &str) {
+fn answer_overlong(stdin: &pty::Stdin, recorder: Option<&super::Recorder>, prefix: &str) {
     if !prefix.contains("\"can_use_tool\"") {
         return;
     }
     match overlong_ask_id(prefix) {
-        Some(id) => deny_broken(lines, recorder, &id),
+        Some(id) => deny_broken(stdin, recorder, &id),
         None => {
-            if let Err(e) = lines.write_line(&interrupt_line(0)) {
+            if let Err(e) = stdin.queue_line(&interrupt_line(0)) {
                 tracing::warn!(
                     "an unreadable permission ask not interrupted: {:?}",
                     e.kind()
@@ -605,14 +606,25 @@ fn launch(
     if let Some(who) = spec.profile.as_ref().and_then(|p| p.git.as_ref()) {
         env.extend(who.env().map(|(k, v)| (k.into(), v.into())));
     }
-    let started =
-        pty::start(binary, argv, spec.cwd, path_env, &env).map_err(|reason| SpawnError::Start {
-            harness: BINARY,
-            reason,
-        })?;
     let (tx, rx) = mpsc::channel(CHANNEL);
     let shared: Shared = Arc::new(Mutex::new(Some(tx)));
     let killed = Arc::new(AtomicBool::new(false));
+    let undelivered = {
+        let (tx, killed) = (shared.clone(), killed.clone());
+        Box::new(move |kind: std::io::ErrorKind| {
+            if !killed.load(Ordering::SeqCst) {
+                let message = format!("{UNDELIVERED}: {kind:?}");
+                send_event(&tx, SessionEvent::Error { message });
+            }
+        })
+    };
+    let started =
+        pty::start(binary, argv, spec.cwd, path_env, &env, undelivered).map_err(|reason| {
+            SpawnError::Start {
+                harness: BINARY,
+                reason,
+            }
+        })?;
     let done_seen = Arc::new(AtomicBool::new(false));
     let (end_tx, end_rx) = std::sync::mpsc::channel::<bool>();
     let group = started.pty.group();
@@ -627,7 +639,7 @@ fn launch(
     let reader = BufReader::new(started.reader);
     let recorder = spec.recorder.clone();
     let asks = Arc::new(Asks::default());
-    let lines = started.pty.lines();
+    let stdin = started.pty.stdin();
     let (tx, seen, held) = (shared.clone(), done_seen.clone(), asks.clone());
     std::thread::Builder::new()
         .name("harness-reader".into())
@@ -663,10 +675,10 @@ fn launch(
                     files: files.as_deref(),
                     raw: Some(&|l: &str| {
                         if let Some(id) = held.raw_line(l) {
-                            deny_broken(&lines, recorder.as_ref(), &id);
+                            deny_broken(&stdin, recorder.as_ref(), &id);
                         }
                     }),
-                    overlong: Some(&|p: &str| answer_overlong(&lines, recorder.as_ref(), p)),
+                    overlong: Some(&|p: &str| answer_overlong(&stdin, recorder.as_ref(), p)),
                 },
                 &mut emit,
             );
@@ -727,27 +739,27 @@ struct ClaudeInput {
 
 impl Input for ClaudeInput {
     fn send(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<String> {
-        self.pty.write_line(&user_message(text, images))?;
+        self.pty.queue_line(&user_message(text, images))?;
         Ok(marked_message(text, images))
     }
 
     fn control(&mut self, change: &Change) -> std::io::Result<String> {
         self.asked += 1;
         let line = control_line(self.asked, change);
-        self.pty.write_line(&line)?;
+        self.pty.queue_line(&line)?;
         Ok(line)
     }
 
     fn interrupt(&mut self) -> std::io::Result<String> {
         self.asked += 1;
         let line = interrupt_line(self.asked);
-        self.pty.write_line(&line)?;
+        self.pty.queue_line(&line)?;
         Ok(line)
     }
 
     fn answer(&mut self, request_id: &str, answer: &Permission) -> std::io::Result<String> {
         let (wire, record) = self.asks.answer(request_id, answer)?;
-        self.pty.write_line(&wire)?;
+        self.pty.queue_line(&wire)?;
         Ok(record)
     }
 

@@ -47,6 +47,14 @@ fn corrupt(column: &'static str, detail: impl std::fmt::Display) -> Error {
     }
 }
 
+/// A masked text binds as its text; a plain string is not accepted where a column is declared
+/// masked, see `store::remask`.
+impl rusqlite::ToSql for crate::redact::Redacted {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        self.as_str().to_sql()
+    }
+}
+
 pub(crate) fn opt<T>(r: Result<T>) -> Result<Option<T>> {
     match r {
         Ok(v) => Ok(Some(v)),

@@ -10,8 +10,8 @@ a minor release can contain breaking changes.
 
 ### Changed
 
-- Agents prove their session to the app before the secret tools answer for it; a session id alone
-  is no longer enough.
+- Agents prove their session to the app for every tool call that names it (secrets, memory, notes,
+  reports, skills, Mono sessions, infra and Linear tools); a session id alone is no longer enough.
 - A database written by a newer Monochrome is refused instead of opened: the main and audit
   databases, and in `mono-sync` the server database, tenant logs and queue.
 - `mono-sync`: an actor name stays with the person who enrolled it first, and a team admin's code
@@ -22,12 +22,17 @@ a minor release can contain breaking changes.
 
 ### Fixed
 
+- A large message sent while the agent streams no longer freezes the session, and the session can
+  be ended while the message is still being delivered.
+- Infrastructure nodes and stage notes written by an agent are recorded as the agent's and its
+  session's, not the engineer's.
 - Toggle Comment on an empty `<!-- -->` or `{# #}` line no longer crashes.
 - Text typed while a branch check runs is kept, and the message goes out as it was submitted.
 - Stopping and re-sending while a session resumes no longer loses the second message.
 - Cut and paste in the explorer takes open tabs and unsaved edits to the new path.
 - Shortcuts with modifiers no longer both type into the editor and run an app action.
 - A merge request or pipeline refresher that failed to start is retried.
+- A diff, commit or blame over 32 MiB (16 MiB for blame) is no longer read whole into memory: the diff view says "diff too large to display" and the review names the limit.
 - Closing an agent tab drops everything the session view kept for it: a late start error no longer
   brings back its composer, and a pasted image or branch check that arrives after the close is ignored.
 - A copied secret is wiped from the clipboard on quit.
@@ -43,6 +48,16 @@ a minor release can contain breaking changes.
 - `mono-sync`: only the sharer can retract a share; a teammate cannot overwrite another member's
   shared skill or record; log sync recovers after sleep; calls to a stalled server time out; rows
   reach the server in order; store files are private to the user.
+- Text stored without masking is masked now: task titles and purposes (Linear sync, agents and the
+  board), session titles, infrastructure locations, access notes and check commands, secret notes,
+  time-entry notes, review comments, Mono souls, queued Mono prompts and their errors, skills an
+  agent drafts, skill proposals, and notes, skills and memory records imported from another device
+  or from a shadow directory. A secret that follows its flag in a recorded command line
+  (`deploy --token ...`) is masked in the secret audit.
+- Adding a rule or a vault value re-masks every table that holds free text (events, the secret
+  audit, tasks, infrastructure, skills, Mono prompts and the rest), not only notes and memory.
+- The redaction rule list can only be changed through the locked rule editor; a plain settings
+  write is refused.
 
 ## [0.1.0] - 2026-11-27
 

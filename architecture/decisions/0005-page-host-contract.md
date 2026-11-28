@@ -105,5 +105,5 @@ Not done: the global reconciliations run after every message are unchanged (`she
 check, `strip_signature`). They are cheap and read state from several owners, so a dirty flag
 would be a second source of truth; the page-specific ones (`secrets.release`, calendar visibility,
 board blur) moved into `Host::stage`, which the shell calls once per message for every page.
-`App` still has about 55 fields; the four width and profile write gates are the next candidates
-for one `Saved { seq, gate }` value.
+`App` still has about 50 fields; the four width and profile write gates became one
+`layout::Saved { seq, gate }` value in round 4.

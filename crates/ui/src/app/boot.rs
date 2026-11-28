@@ -22,11 +22,13 @@ use crate::theme::{self, Look};
 use crate::views;
 use crate::views::projects::ProjectsView;
 use crate::views::settings::SettingsView;
+use crate::wiring::AgentWiring;
 
 pub(super) struct Config {
     pub(super) paths: Vec<PathBuf>,
     pub(super) db: Option<PathBuf>,
     pub(super) bus: Bus,
+    pub(super) agents: AgentWiring,
     pub(super) pool: Pool,
     pub(super) offset: time::UtcOffset,
 }
@@ -54,12 +56,14 @@ const BLOCKING_JOBS: usize = 32;
 
 impl App {
     pub(super) fn boot(config: Config) -> (Self, Task<Message>) {
-        crate::wiring::publish_team();
-        let mut settings = SettingsView::new(config.pool.clone());
+        config.agents.publish_team(&config.pool);
+        let mut settings = SettingsView::new(config.pool.clone(), config.agents.clone());
         let mut pages = Pages::new(&Env {
             pool: config.pool.clone(),
             db: config.db.clone(),
             offset: config.offset,
+            wiring: config.agents.clone(),
+            bus: config.bus.clone(),
         });
         let quick = views::quick::QuickView::new(config.pool.clone(), config.db.clone());
         let mut rail = ProjectsView::new(config.pool.clone(), config.db.clone());
@@ -93,6 +97,12 @@ impl App {
         }
         let app = Self {
             bus: BusHandle(config.bus),
+            diag_cache: config
+                .agents
+                .diagnostics
+                .clone()
+                .unwrap_or_else(|| Arc::new(DiagnosticsCache::new())),
+            agents: config.agents,
             pool: config.pool,
             db: config.db,
             pages,
@@ -100,16 +110,12 @@ impl App {
             loose: Tabs::default(),
             panes: Panes::default(),
             splitter: Splitter::default(),
-            width_seq: 0,
-            width_gate: layout::WriteGate::default(),
+            width: layout::Saved::default(),
             rail_splitter: Splitter::rail(),
-            rail_width_seq: 0,
-            rail_width_gate: layout::WriteGate::default(),
+            rail_width: layout::Saved::default(),
             show_ignored: true,
-            ignored_seq: 0,
-            ignored_gate: layout::WriteGate::default(),
-            window_profile_seq: 0,
-            window_profile_gate: layout::WriteGate::default(),
+            ignored: layout::Saved::default(),
+            window_profile_write: layout::Saved::default(),
             diff_wrap: true,
             wrap_top: None,
             overlay: None,
@@ -142,9 +148,6 @@ impl App {
             pipeline_cache: Arc::new(PipelineCache::new()),
             pipelines: Pipelines::new(),
             pipeline_refresher: Refresher::default(),
-            diag_cache: crate::wiring::current()
-                .diagnostics
-                .unwrap_or_else(|| Arc::new(DiagnosticsCache::new())),
             lints: Lints::new(),
             lint_cancel: Arc::new(AtomicBool::new(false)),
             offset: config.offset,
@@ -201,8 +204,6 @@ pub fn run(
     agents: crate::wiring::AgentWiring,
 ) -> anyhow::Result<()> {
     let db = agents.db.clone();
-    crate::wiring::install(agents);
-    crate::wiring::install_bus(bus.clone());
     let paths: Vec<PathBuf> = paths
         .into_iter()
         .chain(std::env::var_os("MONOCHROME_REPO").map(PathBuf::from))
@@ -218,6 +219,7 @@ pub fn run(
         paths,
         db,
         bus,
+        agents,
         pool: Pool::new(runtime.handle().clone()),
         offset,
     }));

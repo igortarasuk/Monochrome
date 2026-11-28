@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use super::server::{
     GitState, McpServer, TaskStage, into_result, params_value, reveal_result, tool_name,
-    tools_match_methods, with_proof, with_session,
+    tools_match_methods, with_session,
 };
 use crate::rpc::client::ClientError;
 use crate::rpc::proto::{METHODS, RpcError};
@@ -338,13 +338,18 @@ fn outcomes_become_content_or_tool_errors() {
 
 #[test]
 fn with_session_sets_ours_and_drops_any_sent() {
-    let sent = json!({"name": "n", "session": "theirs"});
+    let proof = crate::broker::proof::Proof::new("ours".into());
+    let sent = json!({"name": "n", "session": "theirs", "token": "theirs"});
     assert_eq!(
-        with_session(sent.clone(), Some("ours")),
+        with_session(sent.clone(), Some("ours"), Some(&proof)),
+        json!({"name": "n", "session": "ours", "token": "ours"})
+    );
+    assert_eq!(
+        with_session(sent.clone(), Some("ours"), None),
         json!({"name": "n", "session": "ours"})
     );
-    assert_eq!(with_session(sent, None), json!({"name": "n"}));
-    assert_eq!(with_session(json!(1), Some("ours")), json!(1));
+    assert_eq!(with_session(sent, None, None), json!({"name": "n"}));
+    assert_eq!(with_session(json!(1), Some("ours"), None), json!(1));
 }
 
 const VALUE: &str = "tok-0123456789-value";
@@ -441,17 +446,6 @@ fn secret_app(dir: &std::path::Path) -> (PathBuf, String, oneshot::Sender<()>) {
     (socket, session.id.0.to_string(), stop)
 }
 
-#[test]
-fn with_proof_sets_ours_and_drops_any_sent() {
-    let proof = crate::broker::proof::Proof::new("ours".into());
-    let sent = json!({"name": "n", "token": "theirs"});
-    assert_eq!(
-        with_proof(sent.clone(), Some(&proof)),
-        json!({"name": "n", "token": "ours"})
-    );
-    assert_eq!(with_proof(sent, None), json!({"name": "n"}));
-}
-
 fn proof_of(session: &str) -> crate::broker::proof::Proof {
     crate::broker::proof::mint(session).unwrap()
 }
@@ -531,14 +525,25 @@ async fn secret_tools_run_and_reveal_as_the_server_session() {
 async fn memory_tools_write_and_search_as_the_server_session() {
     let dir = tempfile::tempdir().unwrap();
     let (socket, session, stop) = secret_app(dir.path());
-    let mcp = McpServer::new(socket.clone(), WAIT).with_session(session);
+    let unproven = McpServer::new(socket.clone(), WAIT).with_session(session.clone());
+    let mut rig = Rig::pipe(unproven, None, None).await;
+    let refused = rig
+        .call("note_write", json!({"kind": "note", "text": "forged"}))
+        .await;
+    assert!(text(&refused).contains("not proven"), "{}", text(&refused));
+    let proof = proof_of(&session);
+    let mcp = McpServer::new(socket.clone(), WAIT)
+        .with_session(session)
+        .with_proof(proof);
     let mut rig = Rig::pipe(mcp, None, Some(stop)).await;
     let other = mono_core::domain::SessionId::new();
-    let note = json!({"kind": "convention", "text": "acme rule", "session": other});
+    let note = json!({"kind": "convention", "text": "acme rule", "session": other,
+        "token": "forged"});
     let wrote = rig.call("note_write", note).await;
     assert_ne!(wrote["isError"], json!(true), "{wrote}");
     let found = rig.call("memory_search", json!({"query": "acme"})).await;
     let found: Value = serde_json::from_str(&text(&found)).unwrap();
+    assert_eq!(found.as_array().map(Vec::len), Some(1), "{found}");
     assert_eq!(found[0]["text"], "acme rule", "{found}");
 
     let anonymous = McpServer::new(socket, WAIT);
@@ -628,4 +633,76 @@ fn parameters_of_the_wrong_type_are_refused_without_the_value() {
     assert_eq!(list.to_string(), "parameters must be an object");
     let ok = serde_json::from_value::<Checked<Odd>>(json!({"n": 3})).unwrap();
     assert_eq!(ok.0.n, 3);
+}
+
+fn recording_app(dir: &std::path::Path) -> (PathBuf, Arc<Mutex<Vec<Value>>>) {
+    use std::io::{BufRead, Write};
+    let socket = dir.join("monochrome.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(&conn).read_line(&mut line).unwrap();
+            let asked: Value = serde_json::from_str(&line).unwrap();
+            let reply = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {}});
+            log.lock().unwrap().push(asked);
+            let _ = conn.write_all(format!("{reply}\n").as_bytes());
+        }
+    });
+    (socket, seen)
+}
+
+fn sample(kind: crate::rpc::proto::Kind) -> Value {
+    use crate::rpc::proto::Kind;
+    match kind {
+        Kind::Str => json!("x"),
+        Kind::Id => json!(TaskId::new()),
+        Kind::Object => json!({}),
+        Kind::Objects => json!([{}]),
+        Kind::Strings => json!(["x"]),
+        Kind::Int => json!(1),
+        Kind::Bool => json!(true),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_call_that_names_the_session_carries_its_proof_and_no_other_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = recording_app(dir.path());
+    let session = mono_core::domain::SessionId::new().0.to_string();
+    let proof = proof_of(&session);
+    let mcp = McpServer::new(socket, WAIT)
+        .with_session(session.clone())
+        .with_proof(proof.clone());
+    let mut rig = Rig::pipe(mcp, None, None).await;
+    for m in METHODS {
+        let mut args = serde_json::Map::new();
+        for p in m.params.iter().filter(|p| p.required) {
+            args.insert(p.name.into(), sample(p.kind));
+        }
+        if m.takes_session() {
+            args.insert("session".into(), json!(TaskId::new()));
+            args.insert("token".into(), json!("forged"));
+        }
+        rig.call(&tool_name(m.name), Value::Object(args)).await;
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), METHODS.len(), "every tool reached the app");
+    for asked in seen.iter() {
+        let m = crate::rpc::proto::method(asked["method"].as_str().unwrap()).unwrap();
+        let p = &asked["params"];
+        if m.takes_session() {
+            assert_eq!(p["session"], json!(session), "{}", m.name);
+            assert_eq!(p["token"], json!(proof.expose()), "{}", m.name);
+        } else {
+            assert!(
+                p.get("session").is_none() && p.get("token").is_none(),
+                "{}",
+                m.name
+            );
+        }
+    }
 }

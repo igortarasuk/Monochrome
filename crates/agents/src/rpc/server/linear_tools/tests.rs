@@ -103,14 +103,18 @@ async fn only_the_planner_session_may_send_a_week_plan() {
         p
     };
     for who in [None, Some(plain), Some(reviewer)] {
-        let err = plan(&state, &ask(who)).await.unwrap_err();
+        let mut p = ask(who);
+        let who = super::super::caller::proven("linear.plan", &mut p);
+        let err = plan(&state, who, &p).await.unwrap_err();
         assert!(
             err.message.ends_with(NOT_THE_PLANNER),
             "{who:?}: {}",
             err.message
         );
     }
-    let passed = plan(&state, &ask(Some(planning))).await.unwrap_err();
+    let mut p = ask(Some(planning));
+    let who = super::super::caller::proven("linear.plan", &mut p);
+    let passed = plan(&state, who, &p).await.unwrap_err();
     assert!(
         !passed.message.ends_with(NOT_THE_PLANNER),
         "{}",

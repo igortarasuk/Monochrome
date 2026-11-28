@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use mono_core::domain::{Repo, RepoId, SessionId, TaskId};
 use mono_core::embed::{Embedder, Role};
 use mono_core::memory::{Audience, Draft, Evidence, Kind, Link, Record, RecordId, Source};
-use mono_core::redact::{Ctx, Rules, redact_text};
+use mono_core::redact::{Ctx, Redacted, Rules};
 use mono_core::store::{Store, memory, notes, repos, sessions, tasks, workstreams};
 use mono_git::run::Git;
 use serde::Serialize;
@@ -215,11 +215,9 @@ pub(crate) fn draft(
         session: Some(c.session),
         kind: c.kind,
         source,
-        text: redact_text(
-            &rules
-                .home()
-                .mask(&rules.apply(&c.text, &Ctx::archive()).text),
-        ),
+        text: rules
+            .home()
+            .mask(&rules.apply(&c.text, &Ctx::archive()).text),
         links: c
             .paths
             .iter()
@@ -243,9 +241,9 @@ fn file_note(
     now: OffsetDateTime,
 ) -> Result<(), ToolError> {
     let n = notes::NewNote {
-        title: String::new(),
-        body: draft.text.clone(),
-        kind: draft.kind.as_str().to_owned(),
+        title: Redacted::default(),
+        body: Redacted::new(&draft.text),
+        kind: Redacted::new(draft.kind.as_str()),
         source: notes::Source::Agent,
         session: draft.session,
         event: draft.session.map(|s| format!("{}#{event}", s.0)),
@@ -315,7 +313,7 @@ pub fn task_note(
         session,
         kind: Kind::Note,
         source: Source::Agent,
-        text: redact_text(&text),
+        text,
         links: Vec::new(),
         evidence: vec![Evidence {
             event: format!(

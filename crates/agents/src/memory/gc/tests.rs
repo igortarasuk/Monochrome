@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use mono_core::domain::{Repo, RepoId, RepoMeta, Session as Row};
 use mono_core::memory::{Draft, Kind};
+use mono_core::redact::Redacted;
 use mono_core::store::repos;
 use time::macros::datetime;
 
@@ -473,9 +474,9 @@ fn log_turn(log: &crate::harness::delta::EventLog, s: SessionId, message: &str, 
     let next = || LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let at = OffsetDateTime::now_utc();
     let said = crate::harness::claude::marked_message(message, &[]);
-    log.write(s, next(), &said, at);
+    log.write(s, next(), &Redacted::new(&said), at);
     for line in out.lines() {
-        log.write(s, next(), line, at);
+        log.write(s, next(), &Redacted::new(line), at);
     }
     log.flush();
 }

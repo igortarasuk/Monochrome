@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 use super::codec::{Result, ts_col, ts_text, uuid_col, uuid_text};
 use crate::domain::SessionId;
 use crate::memory::{Hlc, RecordId};
+use crate::redact::Redacted;
 
 pub mod lines;
 
@@ -14,7 +15,7 @@ pub struct NewEvent {
     pub parent: Option<RecordId>,
     pub kind: String,
     pub at: OffsetDateTime,
-    pub body: String,
+    pub body: Redacted,
     pub request_id: Option<String>,
 }
 

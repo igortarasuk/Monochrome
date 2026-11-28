@@ -26,6 +26,7 @@ fn view_with(m: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     );
     v.model = m;
     (v, rt)
@@ -281,6 +282,7 @@ fn wired(
         Some(dir.join("m.db")),
         Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::wiring::AgentWiring::default(),
     )
     .with_lint(cache.clone(), Arc::new(AtomicBool::new(false)))
     .with_lint_runner(runner.clone())

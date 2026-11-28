@@ -105,7 +105,7 @@ fn models(host: &str) -> Result<Vec<String>, String> {
 }
 
 impl EmbedView {
-    pub(crate) fn new(pool: Pool) -> Self {
+    pub(crate) fn new(pool: Pool, vectors: Option<mono_agents::embed::index::IndexHandle>) -> Self {
         Self {
             pool,
             saved: Embedding::default(),
@@ -114,7 +114,7 @@ impl EmbedView {
             shown: false,
             notice: None,
             asked: 0,
-            vectors: crate::wiring::current().vectors,
+            vectors,
             progress: None,
             pulling: None,
             ticks: 0,

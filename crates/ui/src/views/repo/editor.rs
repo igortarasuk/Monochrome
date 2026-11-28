@@ -27,9 +27,7 @@ pub(crate) fn find_program(
         let p = PathBuf::from(name);
         return (p.is_absolute() && is_exec(&p)).then_some(p);
     }
-    std::env::split_paths(path_var?)
-        .map(|d| d.join(name))
-        .find(|p| p.is_absolute() && is_exec(p))
+    mono_core::process::find_where(path_var?, name, is_exec)
 }
 
 pub(crate) fn dir_argv(
@@ -54,12 +52,6 @@ pub(crate) fn dir_argv(
     Ok((binary, full))
 }
 
-pub(crate) fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
 pub(crate) fn start_dir(
     command: &str,
     dir: &Path,
@@ -71,7 +63,7 @@ pub(crate) fn start_dir(
     ),
     String,
 > {
-    let (binary, args) = dir_argv(command, dir, path_var, &is_executable)?;
+    let (binary, args) = dir_argv(command, dir, path_var, &mono_core::process::is_executable)?;
     let shown = format!("{} {}", binary.display(), args.join(" "));
     let reaper =
         mono_core::process::spawn_detached(&binary, &args).map_err(|e| format!("{shown}: {e}"))?;
@@ -173,13 +165,6 @@ mod tests {
         assert_eq!(find_program("b", Some(OsStr::new("/x")), &exec), None);
         assert_eq!(find_program("rel/a", None, &exec), None);
         assert_eq!(find_program("a", Some(OsStr::new("rel")), &exec), None);
-    }
-
-    #[test]
-    fn executable_check_reads_metadata() {
-        assert!(is_executable(Path::new("/bin/sh")));
-        assert!(!is_executable(Path::new("/")));
-        assert!(!is_executable(Path::new("/no/such/file")));
     }
 
     #[test]

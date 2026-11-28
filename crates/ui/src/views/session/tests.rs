@@ -47,13 +47,27 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn page(shell: Option<&str>) -> SessionView {
+    page_wired(shell, AgentWiring::default())
+}
+
+fn page_wired(shell: Option<&str>, wiring: AgentWiring) -> SessionView {
     let env = SessionEnv {
         shell: shell.map(PathBuf::from),
         path: Some("/usr/bin:/bin".into()),
         home: Some("/home/acme".into()),
         mcp_command: None,
     };
-    with_profile(SessionView::new("acme", env, Arc::new(fake())))
+    page_in(env, wiring)
+}
+
+fn page_in(env: SessionEnv, wiring: AgentWiring) -> SessionView {
+    let (wiring, bus) = crate::testing::wired(wiring);
+    with_profile(SessionView::new(
+        "acme",
+        env,
+        Arc::new(fake()),
+        (wiring, bus),
+    ))
 }
 
 fn with_profile(mut v: SessionView) -> SessionView {
@@ -65,6 +79,15 @@ fn with_profile(mut v: SessionView) -> SessionView {
     v.launch.profile = Some(p.clone());
     v.launch.profiles = vec![p];
     v
+}
+
+fn ties(c: &Ctx<'_>) -> Ties {
+    let (wiring, bus) = crate::testing::wired(AgentWiring::default());
+    Ties {
+        wiring,
+        bus,
+        pool: c.pool.clone(),
+    }
 }
 
 fn ctx<'a>(pool: &'a Pool, root: &'a Path) -> Ctx<'a> {
@@ -375,6 +398,7 @@ fn a_send_into_an_ended_session_continues_its_conversation() {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
+        crate::testing::wired(AgentWiring::default()),
     ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
@@ -425,6 +449,7 @@ fn ended_session(c: &Ctx<'_>) -> (SessionView, FakeHarness, TabId) {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
+        crate::testing::wired(AgentWiring::default()),
     ));
     let first = drain(v.resolve(c));
     settle(&mut v, c, first);
@@ -918,7 +943,11 @@ fn asking_page(command: Option<&str>) -> (SessionView, model::TabId) {
 }
 
 fn seated(events: Vec<SessionEvent>) -> (SessionView, model::TabId) {
-    let mut v = page(None);
+    seated_in(events, AgentWiring::default())
+}
+
+fn seated_in(events: Vec<SessionEvent>, wiring: AgentWiring) -> (SessionView, model::TabId) {
+    let mut v = page_wired(None, wiring);
     let id = v.seat_agent(Header::default(), None, events);
     v.model.age_asks(id, model::ARM * 2);
     (v, id)
@@ -1472,6 +1501,7 @@ fn a_row_ends_through_the_db_when_no_repository_is_open() {
     let mut c = ctx(&pool, Path::new("/"));
     let got = drain(end_task(
         &c,
+        ties(&c),
         rec.clone(),
         Some("m".into()),
         "stopped",
@@ -1484,6 +1514,7 @@ fn a_row_ends_through_the_db_when_no_repository_is_open() {
     c.db = Some(db);
     let got = drain(end_task(
         &c,
+        ties(&c),
         rec.clone(),
         Some("m".into()),
         "stopped",
@@ -1498,7 +1529,7 @@ fn a_row_ends_through_the_db_when_no_repository_is_open() {
     let text = crate::testing::read(rec.path()).unwrap();
     assert!(text.contains(r#""outcome":"stopped""#));
     c.db = Some(dir.path().join("missing/dir/mono.db"));
-    let got = drain(end_task(&c, rec, None, "ended", || ()));
+    let got = drain(end_task(&c, ties(&c), rec, None, "ended", || ()));
     assert!(matches!(&got[..], [Msg::Finished(Err(_))]));
 }
 
@@ -1646,7 +1677,7 @@ fn a_pool_that_is_gone_ends_the_session_jobs_in_their_own_words() {
         matches!(&got[..], [Msg::AgentStarted(_, _, Err(e), _)] if e.contains("lost")),
         "{got:?}"
     );
-    let got = drain(end_task(&c, rec, None, "ended", || ()));
+    let got = drain(end_task(&c, ties(&c), rec, None, "ended", || ()));
     assert!(
         matches!(&got[..], [Msg::Finished(Err(e))] if e.contains("lost")),
         "{got:?}"
@@ -2481,6 +2512,7 @@ fn a_secret_in_the_composer_asks_first_and_sends_masked() {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
+        crate::testing::wired(AgentWiring::default()),
     ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
@@ -3108,26 +3140,22 @@ fn a_press_on_a_suggested_command_takes_it_into_the_box() {
     assert_eq!(v.composer_text(id).as_deref(), Some("/clear "));
 }
 
-fn wired_archive() -> Arc<mono_agents::audit::AuditStore> {
-    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let dir = DIR.get_or_init(|| tempfile::tempdir().unwrap());
-        let db = dir.path().join("audit.db");
-        let store = mono_agents::audit::AuditStore::open(&db, None).unwrap();
-        crate::wiring::install(crate::wiring::AgentWiring::new(
-            None,
-            Some(Arc::new(store)),
-            None,
-        ));
-    });
-    crate::wiring::current()
-        .audit
-        .expect("the test archive is wired")
+fn archived() -> (
+    AgentWiring,
+    Arc<mono_agents::audit::AuditStore>,
+    tempfile::TempDir,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = mono_agents::audit::AuditStore::open(&dir.path().join("audit.db"), None).unwrap();
+    let store = Arc::new(store);
+    let wiring = AgentWiring::new(None, Some(store.clone()), None);
+    (wiring, store, dir)
 }
 
-fn engineer_rows(session: SessionId) -> Vec<mono_agents::audit::Hit> {
-    let store = wired_archive();
+fn engineer_rows(
+    store: &mono_agents::audit::AuditStore,
+    session: SessionId,
+) -> Vec<mono_agents::audit::Hit> {
     store.flush().unwrap();
     let rows = store
         .search(
@@ -3144,11 +3172,11 @@ fn engineer_rows(session: SessionId) -> Vec<mono_agents::audit::Hit> {
 
 #[test]
 fn a_message_sent_from_the_composer_is_archived_as_an_engineer_row() {
-    let _ = wired_archive();
+    let (wiring, store, _dir) = archived();
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
-    let mut v = page(None);
+    let mut v = page_wired(None, wiring);
     let id = tab_with_commands(&mut v, &[]);
     let session = SessionId::new();
     v.model.set_session(id, session);
@@ -3160,7 +3188,7 @@ fn a_message_sent_from_the_composer_is_archived_as_an_engineer_row() {
     settle(&mut v, &c, vec![Msg::ShotSend(id)]);
     type_into(&mut v, &c, id, "plain words");
     settle(&mut v, &c, vec![Msg::Send(id)]);
-    let rows = engineer_rows(session);
+    let rows = engineer_rows(&store, session);
     let said: Vec<&str> = rows.iter().map(|r| r.subject.as_str()).collect();
     assert!(said.contains(&"message"), "{said:?}");
     assert!(
@@ -3173,7 +3201,7 @@ fn a_message_sent_from_the_composer_is_archived_as_an_engineer_row() {
 fn a_vault_value_typed_in_the_composer_is_archived_by_its_name() {
     use mono_agents::policy::Gatekeeper;
     let value = "hunter2-fake-2026";
-    let _ = wired_archive();
+    let (wiring, store, _dir) = archived();
     let gate = Arc::new(Gatekeeper::new(None));
     let session = SessionId::new();
     let values: Vec<mono_core::redact::Named> =
@@ -3189,12 +3217,12 @@ fn a_vault_value_typed_in_the_composer_is_archived_by_its_name() {
     let pool = Pool::new(rt.handle().clone());
     let mut c = ctx(&pool, Path::new("/"));
     c.gate = Some(gate);
-    let mut v = page(None);
+    let mut v = page_wired(None, wiring);
     let id = tab_with_commands(&mut v, &[]);
     v.model.set_session(id, session);
     type_into(&mut v, &c, id, &format!("log in to acme with {value} now"));
     settle(&mut v, &c, vec![Msg::Send(id)]);
-    let payloads: Vec<String> = engineer_rows(session)
+    let payloads: Vec<String> = engineer_rows(&store, session)
         .into_iter()
         .filter_map(|r| r.excerpt)
         .collect();
@@ -3639,21 +3667,21 @@ fn scene_finished_cards_fold_to_one_row_each() {
 
 #[test]
 fn an_answered_ask_is_archived_as_an_engineer_permission_row() {
-    let _ = wired_archive();
+    let (wiring, store, _dir) = archived();
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
-    let (mut v, id) = asking_page(None);
+    let (mut v, id) = seated_in(vec![asked(None)], wiring);
     let session = SessionId::new();
     v.model.set_session(id, session);
     settle(&mut v, &c, vec![Msg::Permit(id, 1, "id_0012".into(), true)]);
     assert!(
-        engineer_rows(session).is_empty(),
+        engineer_rows(&store, session).is_empty(),
         "not before it is delivered"
     );
     let answered = Msg::Agent(id, 1, 2, Instant::now(), Out::Answered(Ok(())));
     settle(&mut v, &c, vec![answered]);
-    let rows = engineer_rows(session);
+    let rows = engineer_rows(&store, session);
     let got: Vec<(&str, &str, &str)> = rows
         .iter()
         .map(|r| (r.subject.as_str(), r.outcome.as_str(), r.kind.as_str()))
@@ -3748,7 +3776,12 @@ fn the_guard_card_says_storing_and_then_why_the_store_failed() {
         gate: None,
         dirty_buffers: false,
     };
-    let mut v = with_profile(SessionView::new("acme", page(None).env, Arc::new(fake())));
+    let mut v = with_profile(SessionView::new(
+        "acme",
+        page(None).env,
+        Arc::new(fake()),
+        crate::testing::wired(AgentWiring::default()),
+    ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
     let id = v.model.active.unwrap();
@@ -3897,7 +3930,12 @@ fn a_continue_under_a_removed_profile_is_refused_and_spawns_nothing() {
         path: Some("/usr/bin:/bin".into()),
         ..SessionEnv::default()
     };
-    let mut v = with_profile(SessionView::new("acme", env, Arc::new(fake.clone())));
+    let mut v = with_profile(SessionView::new(
+        "acme",
+        env,
+        Arc::new(fake.clone()),
+        crate::testing::wired(AgentWiring::default()),
+    ));
     v.choose(Launch {
         profiles: vec![acme_profile()],
         ..Launch::default()
@@ -4220,10 +4258,7 @@ fn a_lookup_without_an_archive_says_none_is_open() {
         text: String::new(),
     };
     let id = v.seat_agent(Header::default(), None, vec![usage, end]);
-    assert!(
-        crate::wiring::current().audit.is_none(),
-        "tests open no archive"
-    );
+    assert!(v.wiring.audit.is_none(), "tests open no archive");
     let task = v.effect(
         model::Effect::Gateway {
             id,

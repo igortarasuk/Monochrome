@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::sync::Arc;
 
 use mono_core::domain::RepoId;
@@ -50,7 +51,7 @@ fn doc(repo: RepoId, rows: Vec<MemoryRow>) -> Arc<MemoryDoc> {
 
 fn shown(rows: Vec<MemoryRow>) -> (MemoryView, tokio::runtime::Runtime, RepoId) {
     let (pool, rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let fx = v.model.update(M::Opened);
@@ -120,7 +121,7 @@ fn a_row_says_who_wrote_it_and_what_it_offers() {
 #[test]
 fn the_page_says_what_it_waits_for() {
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     assert!(sees(&v, "No projects yet."));
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
@@ -329,14 +330,14 @@ fn restructure_runs_for_the_shown_project() {
     );
     assert!(v.model.menu.is_none(), "the menu closes on its act");
     let (pool, _rt) = pool();
-    let mut none = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut none = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     assert!(none.model.update(M::Restructure).is_empty(), "no project");
 }
 
 #[test]
 fn picking_a_project_resets_and_reads_it() {
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let (a, b) = (RepoId::new(), RepoId::new());
     v.set_projects(vec![(b, "beta".into()), (a, "acme".into())], Some(b));
     assert_eq!(v.model.repo(), Some(b));
@@ -382,7 +383,7 @@ fn list_and_detail_never_overlap_wide_or_stacked() {
 #[test]
 fn the_page_runs_its_jobs_in_the_pool_and_reports_back() {
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let read = drain(v.open());
@@ -427,7 +428,7 @@ fn with_no_record_picked_the_detail_shows_the_passes_and_undo_runs_once() {
     use super::pass::{UNDO, Word, lines, summary};
     use super::view::PASSES_TITLE;
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let _ = v.model.update(M::Opened);
@@ -543,7 +544,7 @@ fn the_journal_shows_a_replacement_old_then_new_under_its_head() {
     use super::model::PassRow;
     use super::pass::{Word, lines, summary};
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let _ = v.model.update(M::Opened);
@@ -614,7 +615,7 @@ fn each_added_or_replacing_line_of_a_pass_shares_its_record_and_removals_do_not(
     assert_eq!(p.line_share(1).map(|s| s.id.clone()), Some(id(2)), "~ line");
     assert!(p.line_share(2).is_none(), "AL1: − is not shared");
     let (pool, _rt) = pool();
-    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = MemoryView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let _ = v.model.update(M::Opened);

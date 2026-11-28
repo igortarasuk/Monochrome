@@ -3,6 +3,7 @@ use time::OffsetDateTime;
 
 use super::codec::{Result, opt, opt_uuid_col, ts_col, ts_text, uuid_col, uuid_text};
 use crate::domain::{MonoId, RepoId, SessionId};
+use crate::redact::Redacted;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Run {
@@ -40,7 +41,7 @@ pub fn request(conn: &Connection, r: &Run) -> Result<i64> {
             params![
                 uuid_text(r.mono.0),
                 r.repo.map(|x| uuid_text(x.0)),
-                r.prompt,
+                Redacted::new(&r.prompt),
                 r.parent.map(|x| uuid_text(x.0)),
                 r.schedule,
                 ts_text(r.requested_at)?
@@ -73,7 +74,7 @@ pub fn attach(conn: &Connection, id: i64, session: SessionId) -> Result<bool> {
     )? > 0)
 }
 
-pub fn fail(conn: &Connection, id: i64, why: &str, at: OffsetDateTime) -> Result<bool> {
+pub fn fail(conn: &Connection, id: i64, why: &Redacted, at: OffsetDateTime) -> Result<bool> {
     Ok(conn.execute(
         "UPDATE mono_run SET error = ?2, failed_at = ?3 \
          WHERE id = ?1 AND session IS NULL AND error IS NULL",

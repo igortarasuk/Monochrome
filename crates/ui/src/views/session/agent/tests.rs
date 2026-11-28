@@ -82,6 +82,7 @@ fn spec(h: &FakeHarness, repo: Arc<jobs::Session>, dir: Option<PathBuf>) -> Agen
         checkout: Checkout::Current,
         from_default: false,
         gate: None,
+        ties: crate::testing::idle_ties(),
         main_busy: None,
         live: Vec::new(),
         resume: None,
@@ -445,7 +446,7 @@ fn ending_a_row_the_store_cannot_write_is_an_error_text() {
     let store = Store::open_in_memory().unwrap();
     let rec = Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap();
     store.conn().execute_batch("DROP TABLE session").unwrap();
-    assert!(end_row(&store, &rec, None, "ended").is_err());
+    assert!(end_row(&store, &rec, None, "ended", &crate::testing::idle_ties()).is_err());
 }
 
 #[test]
@@ -1189,9 +1190,11 @@ fn a_session_of_an_enrolled_profile_is_handed_to_sync_and_its_end_too() {
     assert_eq!(leases[0].session, rec.id().0.to_string());
     assert_eq!(leases[0].owner_pid, i64::from(std::process::id()));
     assert!(!leases[0].ended);
-    jobs::with_store(&repo, |s| end_row(s, &rec, None, "done"))
-        .unwrap()
-        .unwrap();
+    jobs::with_store(&repo, |s| {
+        end_row(s, &rec, None, "done", &crate::testing::idle_ties())
+    })
+    .unwrap()
+    .unwrap();
     assert!(q.status().unwrap().leases[0].ended);
 }
 

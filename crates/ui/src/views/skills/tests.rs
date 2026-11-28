@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
@@ -55,7 +56,7 @@ fn doc(repo: RepoId, rows: Vec<SkillRow>) -> Arc<SkillsDoc> {
 
 fn shown(rows: Vec<SkillRow>) -> (SkillsView, tokio::runtime::Runtime, RepoId) {
     let (pool, rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let fx = v.model.update(M::Opened);
@@ -192,7 +193,7 @@ fn body_lines_are_marked_only_in_a_diff() {
 #[test]
 fn the_page_says_what_it_waits_for() {
     let (pool, _rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     assert!(sees(&v, "No projects yet."));
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
@@ -429,7 +430,7 @@ fn stale_events_read_the_shown_repo_again() {
 #[test]
 fn picking_a_project_reads_it_and_projects_sort_by_name() {
     let (pool, _rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC, Trust::default());
     let (a, b) = (RepoId::new(), RepoId::new());
     v.set_projects(vec![(b, "beta".into()), (a, "acme".into())], Some(b));
     assert_eq!(v.model.repo(), Some(b));
@@ -582,6 +583,7 @@ impl Scratch {
             id,
             op,
             &seen,
+            &Trust::default(),
         )
     }
 }
@@ -697,6 +699,7 @@ fn a_press_on_text_the_store_no_longer_holds_does_nothing() {
             k.id,
             op,
             seen,
+            &Trust::default(),
         )
     };
     for op in [Op::Accept, Op::Reject] {

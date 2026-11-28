@@ -2,6 +2,7 @@ use time::macros::datetime;
 
 use super::*;
 use crate::domain::{Repo, RepoMeta, SessionId};
+use crate::redact::Redacted;
 use crate::store::events::{self, NewEvent};
 use crate::store::{Store, memory, repos};
 
@@ -49,7 +50,7 @@ fn a_share_takes_the_next_clock_after_every_event_and_share_of_this_device() {
         parent: None,
         kind: "user/message".into(),
         at: T0 + time::Duration::hours(1),
-        body: "{}".into(),
+        body: Redacted::new("{}"),
         request_id: None,
     };
     let ev = events::append(c, &e).unwrap().unwrap();
@@ -97,7 +98,7 @@ fn an_incoming_record_lands_once_and_a_retract_removes_only_imported_rows() {
             clock: 3,
         },
         kind: Kind::Convention,
-        text: "use rg".into(),
+        text: Redacted::new("use rg"),
         paths: vec!["Makefile".into()],
     };
     assert!(import_record(c, &inc, r, &rec).unwrap());
@@ -228,7 +229,7 @@ fn only_the_sharer_retracts_a_share_and_only_in_its_tenant() {
             clock: 3,
         },
         kind: Kind::Convention,
-        text: "use rg".into(),
+        text: Redacted::new("use rg"),
         paths: vec![],
     };
     assert!(import_record(c, &inc, r, &rec).unwrap());

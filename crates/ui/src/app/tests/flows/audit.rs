@@ -2,6 +2,7 @@ use super::*;
 use crate::views::audit::model::Msg as AuditMsg;
 use crate::views::audit::rules::Msg as RulesMsg;
 use crate::views::audit::shape::Section as AuditSection;
+use crate::wiring::Trust;
 
 fn stored(f: &Flow) -> Vec<mono_core::redact::Rule> {
     let settings = mono_core::settings::Settings::open_at(&f.fx.db()).unwrap();
@@ -86,7 +87,7 @@ fn flow_a_stored_request_shows_key_rows_full_screen_and_esc_returns() {
     store.flush().unwrap();
     f.app.pages.audit = crate::views::audit::AuditView::new(
         f.app.pool.clone(),
-        Some(store),
+        Trust::audited(Some(store)),
         Some(f.fx.db()),
         time::UtcOffset::UTC,
     );

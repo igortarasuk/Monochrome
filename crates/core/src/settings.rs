@@ -1178,7 +1178,19 @@ impl Settings {
         })
     }
 
+    /// Writes one setting. The redaction rule list is refused: it changes only through
+    /// [`edit_rules`] and [`edit_rules_marked`], which hold the write lock around the read.
     pub fn write(&self, scope: &Scope, setting: Setting, value: &Parsed) -> Result<()> {
+        if setting == Setting::AuditRules {
+            return Err(Error::Invalid(format!(
+                "{} is changed through edit_rules",
+                setting.name()
+            )));
+        }
+        self.write_unlocked(scope, setting, value)
+    }
+
+    fn write_unlocked(&self, scope: &Scope, setting: Setting, value: &Parsed) -> Result<()> {
         setting.check_scope(scope)?;
         apply(self.store().conn(), scope, setting, &value.0)?;
         self.notify(setting.name(), scope);

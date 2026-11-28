@@ -10,6 +10,11 @@ use crate::store::{Store, repos};
 const BLOB_A: &str = "8ab686eafeb1f44702738c8b0f24f2567c36da6d";
 const BLOB_B: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
+fn remask(conn: &Connection, rules: &crate::redact::Rules) -> usize {
+    let done = crate::store::remask::all(conn, rules).unwrap();
+    done.rows("memory") + done.rows("memory_evidence")
+}
+
 fn store() -> (Store, RepoId) {
     let s = Store::open_in_memory().unwrap();
     let repo = Repo {
@@ -420,17 +425,13 @@ fn remask_rewrites_text_and_evidence_and_the_index_forgets() {
     };
     assert_eq!(found("hunter2"), 1);
     let rules = crate::store::notes::tests::rules_with("hunter2-acme");
-    assert_eq!(
-        remask(s.conn(), &rules).unwrap(),
-        2,
-        "the record and its excerpt"
-    );
+    assert_eq!(remask(s.conn(), &rules), 2, "the record and its excerpt");
     assert_eq!(found("hunter2"), 0);
     let rec = get(s.conn(), &ids[0]).unwrap().unwrap();
     assert!(!rec.text.contains("hunter2"), "{}", rec.text);
     let ev = evidence(s.conn(), &ids[0]).unwrap();
     assert!(!ev[0].excerpt.contains("hunter2"), "{}", ev[0].excerpt);
-    assert_eq!(remask(s.conn(), &rules).unwrap(), 0);
+    assert_eq!(remask(s.conn(), &rules), 0);
 }
 
 #[test]
@@ -460,8 +461,15 @@ fn an_evidence_only_remask_still_scrubs_the_wal_and_restores_secure_delete() {
     }];
     insert(s.conn(), repo, AT, std::slice::from_ref(&d)).unwrap();
     let rules = crate::store::notes::tests::rules_with(value);
-    let counts = crate::store::notes::remask_all(s.conn(), &rules).unwrap();
-    assert_eq!(counts, (0, 1));
+    let done = crate::store::remask::all(s.conn(), &rules).unwrap();
+    assert_eq!(
+        (
+            done.rows("memory"),
+            done.rows("memory_evidence"),
+            done.total()
+        ),
+        (0, 1, 1)
+    );
     let secure: bool = s
         .conn()
         .query_row("PRAGMA secure_delete", [], |r| r.get(0))

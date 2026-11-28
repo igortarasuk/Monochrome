@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::sync::Arc;
 
 use iced::Task;
@@ -55,7 +56,7 @@ fn captured_page() -> (AuditView, tokio::runtime::Runtime, tempfile::TempDir) {
         .unwrap();
     let v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        Some(store),
+        Trust::audited(Some(store)),
         None,
         time::UtcOffset::UTC,
     );
@@ -163,7 +164,7 @@ fn an_empty_archive_says_there_is_no_session_yet() {
         .unwrap();
     let mut v = AuditView::new(
         Pool::new(rt.handle().clone()),
-        Some(store),
+        Trust::audited(Some(store)),
         None,
         time::UtcOffset::UTC,
     );

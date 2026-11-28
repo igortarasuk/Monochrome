@@ -208,7 +208,7 @@ const MIDNIGHT_ARGS: [&str; 3] = ["-d", "tomorrow 00:00", "+%Y-%m-%dT%H:%M:%S%:z
 const MIDNIGHT_ARGS: [&str; 5] = ["-v+1d", "-v0H", "-v0M", "-v0S", "+%Y-%m-%dT%H:%M:%S%z"];
 
 fn local_midnight(search_path: Option<&OsStr>) -> Result<String, String> {
-    let date = editor::find_program("date", search_path, &editor::is_executable)
+    let date = editor::find_program("date", search_path, &mono_core::process::is_executable)
         .ok_or("`date` not found on PATH: cannot tell local midnight")?;
     midnight_from(date)
 }
@@ -246,7 +246,7 @@ pub(crate) fn open_folder(
     dir: &Path,
     path_var: Option<&OsStr>,
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
-    let binary = editor::find_program(editor::OPENER, path_var, &editor::is_executable)
+    let binary = editor::find_program(editor::OPENER, path_var, &mono_core::process::is_executable)
         .ok_or(format!("`{}` not found on PATH", editor::OPENER))?;
     mono_core::process::spawn_detached(&binary, &[dir.display().to_string()])
         .map_err(|e| format!("{}: {e}", binary.display()))

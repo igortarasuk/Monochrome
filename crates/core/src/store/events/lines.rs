@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use super::{NewEvent, after, append, last_line, logged_sessions, set_tail, tail};
 use crate::domain::SessionId;
 use crate::memory::RecordId;
-use crate::redact::Home;
+use crate::redact::{Home, Redacted};
 use crate::store::{Result, Store, sessions};
 
 pub const MESSAGE: &str = "user/message";
@@ -100,7 +100,7 @@ pub fn log_line(
     causes: &mut Causes,
     home: &Home,
     (session, line): (SessionId, u64),
-    text: &str,
+    text: &Redacted,
     at: OffsetDateTime,
 ) -> Result<()> {
     let s = shape(text);
@@ -113,7 +113,7 @@ pub fn log_line(
         parent: parent_of(causes, &s),
         kind: s.kind.clone(),
         at,
-        body: home.mask(text.trim_end_matches(['\n', '\r'])),
+        body: text.under(home),
         request_id: s.request_id.clone(),
     };
     if let Some(id) = append(store.conn(), &new)? {
@@ -154,7 +154,14 @@ pub fn backfill(store: &Store, home: &Home, at: OffsetDateTime) -> Result<Backfi
             if last.is_some_and(|l| n <= l) {
                 continue;
             }
-            log_line(store, &mut causes, home, (session, n), line, at)?;
+            log_line(
+                store,
+                &mut causes,
+                home,
+                (session, n),
+                &Redacted::from_archive(line),
+                at,
+            )?;
         }
         let added = after(conn, session, None)?.len() - before;
         set_tail(conn, session, size)?;

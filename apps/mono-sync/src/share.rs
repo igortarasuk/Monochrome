@@ -7,7 +7,7 @@ use base64::Engine as _;
 use mono_core::audit::Trail;
 use mono_core::domain::{Repo, RepoId, SessionId, Skill, SkillId};
 use mono_core::memory::{Audience, Kind, RecordId};
-use mono_core::redact::{Ctx, Rules};
+use mono_core::redact::{Ctx, Redacted, Rules};
 use mono_core::store::shares::{self, InRecord, Incoming, Out, RemoteSession};
 use mono_core::store::teams::{self, Of};
 use mono_core::store::{Store, memory, notes, repos, sessions, skill_review, skills, vectors};
@@ -828,7 +828,7 @@ pub fn import(
                     let r = InRecord {
                         id,
                         kind,
-                        text: p.content.to_owned(),
+                        text: Redacted::new(p.content),
                         paths,
                     };
                     let new = shares::import_record(conn, &inc, repo, &r)?;
@@ -866,7 +866,11 @@ pub fn import(
                     } else {
                         field("title")
                     };
-                    let n = (note_kind, title, p.content);
+                    let n = (
+                        &Redacted::new(note_kind),
+                        &Redacted::new(title),
+                        &Redacted::new(p.content),
+                    );
                     let new = shares::import_note(conn, &inc, repo, n)?;
                     if new
                         && kind == "note"

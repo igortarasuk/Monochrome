@@ -17,6 +17,7 @@ pub mod monos;
 pub mod notes;
 pub mod planning;
 pub mod profiles;
+pub mod remask;
 pub mod repo_mode;
 pub mod repos;
 pub mod review_comments;

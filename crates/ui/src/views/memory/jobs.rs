@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mono_agents::memory::{gc, ingest};
+use mono_agents::policy::Gatekeeper;
 use mono_core::domain::{Repo, RepoId};
 use mono_core::memory::{Audience, Record, RecordId};
 use mono_core::redact::{Match, Named, Rule, Rules};
@@ -15,6 +16,7 @@ use super::model::{MemoryDoc, MemoryRow, Op, PassRow, PassShare};
 use crate::views::board::jobs::{git_for, open};
 use crate::views::secrets::model::stamp;
 use crate::views::share::{self, Mark};
+use crate::wiring::Trust;
 
 const READ_MAX: usize = 1_000;
 
@@ -150,6 +152,7 @@ pub(crate) fn run(
     (repo, who): (RepoId, &Profiled),
     id: &RecordId,
     op: Op,
+    trust: &Trust,
 ) -> Result<String, String> {
     let store = open(db)?;
     repo_of(&store, repo)?;
@@ -167,7 +170,7 @@ pub(crate) fn run(
         Op::KeepPersonal => {
             let live = live_shares(&store, id)?;
             let kept = memory::set_audience(c, id, Audience::Personal).map_err(line)?;
-            if kept && share::retract(db, (repo, who), &live)? > 0 {
+            if kept && share::retract(db, (repo, who), &live, trust)? > 0 {
                 return Ok("kept personal and taken back from the tenant".into());
             }
             done(kept, "kept personal")
@@ -177,7 +180,7 @@ pub(crate) fn run(
             if !set {
                 return done(false, "");
             }
-            match share::publish_team(db)? {
+            match share::publish_team(db, trust)? {
                 0 => Ok("marked for the team; it goes when sync can mask it".into()),
                 _ => Ok("published to the team".into()),
             }
@@ -185,7 +188,7 @@ pub(crate) fn run(
         Op::Delete => {
             let live = live_shares(&store, id)?;
             let gone = memory::delete(c, id).map_err(line)?;
-            if gone && share::retract(db, (repo, who), &live)? > 0 {
+            if gone && share::retract(db, (repo, who), &live, trust)? > 0 {
                 return Ok("deleted here and in the tenant".into());
             }
             done(gone, "deleted")
@@ -202,13 +205,17 @@ fn live_shares(store: &Store, id: &RecordId) -> Result<Vec<RecordId>, String> {
         .collect())
 }
 
-pub(crate) fn share_rules(db: Option<&Path>, repo: RepoId) -> Result<Rules, String> {
+pub(crate) fn share_rules(
+    db: Option<&Path>,
+    repo: RepoId,
+    gate: Option<&Gatekeeper>,
+) -> Result<Rules, String> {
     let settings = db
         .and_then(crate::views::repo::jobs::open_settings_at)
         .ok_or_else(|| "share refused: the settings are not open".to_owned())?;
     let audit = SessionAudit::load(&settings, &Scope::Repo(repo))
         .map_err(|e| format!("share refused: the redaction rules are refused: {e}"))?;
-    let vault = crate::wiring::current().gate.and_then(|g| g.vault());
+    let vault = gate.and_then(Gatekeeper::vault);
     let values = match vault {
         Some(v) => Some(
             v.values_for_remask()

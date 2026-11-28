@@ -70,24 +70,6 @@ fn pick_prefers_a_live_request_then_the_newest() {
 }
 
 #[test]
-fn find_in_returns_only_executable_files_by_absolute_path() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let run = dir.path().join("glab");
-    std::fs::write(&run, "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let plain = dir.path().join("gh");
-    std::fs::write(&plain, "x").unwrap();
-    std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let path = std::env::join_paths([dir.path()]).unwrap();
-    assert_eq!(find_in(&path, "glab"), Some(run));
-    assert_eq!(find_in(&path, "gh"), None);
-    assert_eq!(find_in(&path, "nothing"), None);
-    let relative = std::env::join_paths(["relative/bin"]).unwrap();
-    assert_eq!(find_in(&relative, "glab"), None);
-}
-
-#[test]
 fn describe_prefers_the_json_error_message_of_the_whole_captured_stderr() {
     let failed = ProcessError::Failed {
         program: "glab".into(),
@@ -202,7 +184,7 @@ fn locating_skips_a_relative_entry_and_goes_on_to_the_next() {
     let dir = tempfile::tempdir().unwrap();
     let want = executable(dir.path(), "glab");
     let path = std::env::join_paths([Path::new("."), Path::new("bin"), dir.path()]).unwrap();
-    assert_eq!(find_in(&path, "glab"), Some(want));
+    assert_eq!(mono_core::process::find_on_path(&path, "glab"), Some(want));
     let found = ToolRunner::locate(Forge::GitLab, &path).unwrap();
     assert_eq!(found.tool, "glab");
 }

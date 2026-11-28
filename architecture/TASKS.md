@@ -7,25 +7,21 @@ PROGRESS.md.
 
 | # | Task | Size | Area |
 | --- | --- | --- | --- |
-| 9 | `wiring.rs` statics become values passed through `Config` | M | ui |
 | 11 | `LocalZone` replaces the fixed `UtcOffset` read at boot | M | core, ui |
-| 12 | Diff and show readers get an output cap and a "too large" outcome | M | git, ui |
-| 13 | Session driver writes to the agent's stdin from a writer thread (deadlock on large sends while streaming) | M | agents |
-| 14 | Session proof on the remaining rpc routes that take a session (`session.start` first) | M | agents |
 | 15 | Clean open buffers of ignored files are re-checked against disk on each snapshot | S | ui |
 | 16 | Refresher key includes the git binary | S | ui |
 | 20 | mono-sync splits into a client library and the server along the line in decision 0006. It removes no dependency from the GUI (the client needs the same TLS and PKI crates); the gain is compile time and coupling only | L | sync, ui |
-| 21 | One redaction choke point for store writes; `remask_all` covers every table that holds text | M | core |
 | 26 | `crates/ui/build.rs` runs git to stamp the version; decide whether the rule covers build scripts | S | build |
 | 27 | `share::NOTE_MINE` is compared as text in `ui/views/share.rs::shut_line`: `Preview::team_denied` becomes a typed field in mono-sync. (Forge stderr matches in `agents/forge*` read external tool output and stay.) | S | sync, ui |
 | 28 | `mono_ui::repo` is public only for two integration test files (`tests/repo_jobs.rs`, `tests/repo_mr.rs`); they move into the crate and the re-export goes | M | ui |
-| 29 | `wiring::publish_team` spawns a bare thread; it joins the pool when the wiring statics go (with 9) | S | ui |
-| 30 | `Settings::write(AuditRules)` is a public path that skips the rules write lock taken by `edit_rules` | S | core |
 | 31 | Cooperative stop flag for long pool jobs (decision 0004 describes the hook) | S | ui |
-| 32 | Three copies of "is this an executable on PATH" (`agents/forge::find_in`, `git/run::is_executable`, `ui/views/repo/editor::is_executable`) become one in `mono_core::process` | S | core, git, agents, ui |
-| 33 | `App` still has about 55 fields; the four sequence/gate pairs for saved widths and the window profile become one value | S | ui |
 | 34 | `lint::GitRunner` runs linters, not git: rename, now that it wraps a `Program` | S | agents, ui |
 | 35 | Items left `pub(crate)` by the splits (`transcript::layout::wrap`, row constants) are narrowed | S | ui |
+| 36 | `ops::delete_branch` reports failure when the ref is gone but removing the `branch.<name>` config section timed out; the second step should not decide the outcome | S | git |
+| 37 | One oversized file hides the whole diff: mark only that file as too large (`FileDiff.too_large`, sizes from `cat-file --batch-check`) and show the rest | M | git, ui |
+| 38 | `skill.propose` and `note.write` read an `audience` parameter the rpc protocol table does not declare, so a model that passes it gets "unknown parameter" | S | agents |
+| 39 | Four review comment columns (`hunk`, `anchor*`) are stored unmasked because they are compared with live diff text; mask both sides | M | core, ui |
+| 40 | Two timing tests fail under load (`a_timeout_kills_the_whole_process_group`, `a_grandchild_holding_the_terminal_does_not_hold_the_session_open`): bounds tied to wall time | S | agents |
 
 ## Needs confirmation
 
@@ -42,3 +38,4 @@ Product or protocol decisions. Nothing here is started without an answer.
 | Linters | They run repository-controlled configuration with the app's environment. Scrub the environment, sandbox, or opt-in per repository? |
 | Stale git locks | Remove a stale `index.lock` after a killed command, or leave it to the user? |
 | Pages that cover the workspace | Board, Calendar, Search, Audit and Secrets hide the workspace and take its keys; Skills, Memory, Notes, Monos and Infra do not. Deliberate, or should all pages behave the same? |
+| Re-mask after update | Text stored unmasked before this change (task titles, skill bodies, imported notes and others) is masked only when the engineer runs re-mask in Audit. Run it once automatically after the update? |

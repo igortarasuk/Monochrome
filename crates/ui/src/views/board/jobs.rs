@@ -4,6 +4,7 @@ use std::sync::Arc;
 use mono_agents::linear::client::Client;
 use mono_agents::linear::{connect, sync};
 use mono_core::domain::{RepoId, SkillId, Stage, Task, TaskId, TaskSource, WorkstreamId};
+use mono_core::redact::Redacted;
 use mono_core::store::{Store, repos, tasks, workstreams};
 use mono_git::run::Git;
 use mono_git::service::workstreams::create_branch_for_task;
@@ -50,7 +51,7 @@ fn task(store: &Store, id: TaskId) -> Result<Task, String> {
 
 pub(crate) fn save_purpose(db: Option<&Path>, id: TaskId, text: &str) -> Result<(), String> {
     let store = open(db)?;
-    if tasks::set_purpose(store.conn(), id, text).map_err(line)? {
+    if tasks::set_purpose(store.conn(), id, &Redacted::new(text)).map_err(line)? {
         Ok(())
     } else {
         Err("the task is gone".into())

@@ -60,9 +60,7 @@ impl Git {
     #[allow(clippy::disallowed_methods, reason = "boot-time read")]
     pub fn locate() -> Result<Self, GitError> {
         let path = std::env::var_os("PATH").ok_or(GitError::NotFound)?;
-        std::env::split_paths(&path)
-            .map(|d| d.join("git"))
-            .find(|p| is_executable(p))
+        mono_core::process::find_on_path(&path, "git")
             .map(|p| Self::new(p.canonicalize().unwrap_or(p)))
             .ok_or(GitError::NotFound)
     }
@@ -85,7 +83,7 @@ impl Git {
         if !path.is_file() {
             return bad("does not exist or is not a file");
         }
-        if !is_executable(path) {
+        if !mono_core::process::is_executable(path) {
             return bad("is not executable");
         }
         Ok(Self::new(path.to_owned()))
@@ -210,12 +208,6 @@ const INHERITED_REPO: [&str; 8] = [
 
 pub fn redact(s: &str) -> String {
     mono_core::redact::mask_urls(s)
-}
-
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(test)]

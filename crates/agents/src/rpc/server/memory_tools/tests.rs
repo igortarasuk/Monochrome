@@ -19,7 +19,7 @@ fn tool_failures_map_to_their_rpc_codes() {
 #[allow(clippy::disallowed_methods, reason = "tokio::test macro")]
 #[tokio::test(flavor = "multi_thread")]
 async fn memory_search_over_rpc_uses_the_embedder_the_server_was_given() {
-    use mono_core::domain::{Repo, RepoId, RepoMeta, Session};
+    use mono_core::domain::{Repo, RepoId, RepoMeta, Session, SessionId};
     use mono_core::embed::Fake;
     use mono_core::memory::{Draft, Kind, Source};
     use mono_core::store::{Store, memory, repos, sessions};
@@ -92,10 +92,11 @@ async fn memory_search_over_rpc_uses_the_embedder_the_server_was_given() {
     let mut p = Map::new();
     p.insert("session".into(), Value::String(session.id.0.to_string()));
     p.insert("query".into(), Value::String("rg".into()));
-    let off = search(&state, &p).await.unwrap();
+    let who = super::super::caller::proven("memory.search", &mut p);
+    let off = search(&state, who, &p).await.unwrap();
     assert_eq!(off, Value::Array(vec![]), "no embedder, words only");
     shared.set(Some(Arc::new(fake)));
-    let on = search(&state, &p).await.unwrap();
+    let on = search(&state, who, &p).await.unwrap();
     let texts: Vec<&str> = on
         .as_array()
         .unwrap()

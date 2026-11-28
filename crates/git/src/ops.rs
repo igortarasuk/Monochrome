@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::limit::{self, TooLarge};
 use crate::parse::ParseError;
 use crate::parse::blame::{BlameLine, parse_blame};
 use crate::parse::stash::{Stash, parse_stash_list, stash_ref};
@@ -125,6 +126,8 @@ pub enum Error {
     ConfirmRequired,
     #[error(transparent)]
     Git(#[from] GitError),
+    #[error(transparent)]
+    TooLarge(#[from] TooLarge),
     #[error(transparent)]
     State(#[from] SnapshotError),
     #[error(transparent)]
@@ -735,8 +738,6 @@ pub(crate) fn check_branch(git: &Git, repo: &Path, name: &str) -> Result<()> {
         })
 }
 
-pub const BLAME_LIMIT: usize = 16 << 20;
-
 pub fn blame(git: &Git, repo: &Path, rel_path: &str, timeout: Duration) -> Result<Vec<BlameLine>> {
     if rel_path.is_empty() || rel_path.contains('\0') {
         return invalid("path", "empty or contains a NUL byte");
@@ -748,10 +749,7 @@ pub fn blame(git: &Git, repo: &Path, rel_path: &str, timeout: Duration) -> Resul
         "--",
         rel_path,
     ];
-    let out = git.run_any(repo, &argv, timeout, Some(BLAME_LIMIT))?;
-    if !out.status.success() {
-        return Err(crate::run::failure(&out, &argv).into());
-    }
+    let out = limit::run::<Error>(git, repo, &argv, timeout, ("the blame", limit::BLAME))?;
     Ok(parse_blame(&out.stdout)?)
 }
 

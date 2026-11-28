@@ -52,7 +52,7 @@ fn linter_use(tool: Tool) -> &'static str {
 }
 
 fn binary(path_env: &OsStr, group: &'static str, name: &str, what: &'static str) -> Check {
-    let state = match crate::forge::find_in(path_env, name) {
+    let state = match mono_core::process::find_on_path(path_env, name) {
         Some(at) => State::Ok(at.display().to_string()),
         None => State::Missing("not on PATH".to_owned()),
     };

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use mono_core::domain::{RepoId, Skill, SkillId};
 use mono_core::identity::key;
+use mono_core::redact::Redacted;
 use mono_core::store::{Store, notes, profiles, skills};
 use mono_git::identity;
 use mono_git::run::Git;
@@ -161,7 +162,7 @@ fn take(
             },
             None => true,
         };
-        if as_note && import_note(store, r, &shown, text, now).map_err(|e| fail(&e))? {
+        if as_note && import_note(store, r, &shown, &text, now).map_err(|e| fail(&e))? {
             out.notes.push(shown);
         }
     }
@@ -185,7 +186,7 @@ fn import_skill(
     let conn = store.conn();
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
     if let Some(have) = skills::get_by_name_as(conn, Some(r.repo), &who, name)? {
-        return Ok(if have.body == body {
+        return Ok(if have.body == *Redacted::new(body) {
             Imported::Same
         } else {
             Imported::Clash
@@ -207,18 +208,19 @@ fn import_note(
     store: &Store,
     r: &Retire<'_>,
     title: &str,
-    body: String,
+    body: &str,
     now: OffsetDateTime,
 ) -> mono_core::store::Result<bool> {
+    let (title, body) = (Redacted::new(title), Redacted::new(body));
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
     let filed = notes::list_as(store.conn(), r.repo, &who, &notes::Filter::default())?;
-    if filed.iter().any(|n| n.title == title && n.body == body) {
+    if filed.iter().any(|n| n.title == *title && n.body == *body) {
         return Ok(false);
     }
     let n = notes::NewNote {
-        title: title.to_owned(),
+        title,
         body,
-        kind: "note".into(),
+        kind: Redacted::new("note"),
         source: notes::Source::Engineer,
         session: None,
         event: None,

@@ -2,6 +2,7 @@ use time::macros::datetime;
 
 use super::*;
 use crate::memory::{Draft, Evidence, Kind, Source};
+use crate::redact::Redacted;
 use crate::store::Store;
 
 const T0: OffsetDateTime = datetime!(2026-11-14 09:00:00 UTC);
@@ -13,7 +14,7 @@ fn new(session: SessionId, kind: &str, at: OffsetDateTime) -> NewEvent {
         parent: None,
         kind: kind.into(),
         at,
-        body: format!("{{\"type\":\"{kind}\"}}"),
+        body: Redacted::new(&format!("{{\"type\":\"{kind}\"}}")),
         request_id: None,
     }
 }

@@ -168,15 +168,16 @@ fn a_run_starts_in_its_project_or_fails_with_the_reason_recorded() {
         s.with_store(|st| mono_runs::request(st.conn(), &r))
             .unwrap()
     };
-    let h = prepare_run(&s, ask(Some(beta))).unwrap().unwrap();
+    let bus = mono_core::events::Bus::new();
+    let h = prepare_run(&s, ask(Some(beta)), &bus).unwrap().unwrap();
     assert_eq!(h.repo, beta);
     assert_eq!(h.start.run.as_ref().unwrap().prompt, "are all proxies up?");
     m.projects = Vec::new();
     save(&s, &m).unwrap();
-    let mut rx = crate::wiring::test_bus().subscribe();
+    let mut rx = bus.subscribe();
     let lost = ask(None);
     assert!(
-        prepare_run(&s, lost)
+        prepare_run(&s, lost, &bus)
             .unwrap_err()
             .contains("has no project")
     );
@@ -185,16 +186,16 @@ fn a_run_starts_in_its_project_or_fails_with_the_reason_recorded() {
         .unwrap()
         .unwrap();
     assert!(row.error.unwrap().contains("has no project"));
-    assert!(crate::wiring::heard(&mut rx, |e| matches!(
+    assert!(crate::testing::heard(&mut rx, |e| matches!(
         e,
         mono_core::events::Event::MonoRun(id) if *id == lost
     )));
     assert_eq!(
-        prepare_run(&s, lost),
+        prepare_run(&s, lost, &bus),
         Ok(None),
         "a failed run starts nothing"
     );
-    assert!(prepare_run(&s, lost + 100).is_err());
+    assert!(prepare_run(&s, lost + 100, &bus).is_err());
 }
 
 #[test]
