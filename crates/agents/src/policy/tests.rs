@@ -118,3 +118,43 @@ fn a_step_without_a_session_or_exit_code_is_archived_as_unknown_and_error() {
     assert_eq!(d.hit.session, UNKNOWN_SESSION);
     assert_eq!(d.hit.outcome, "error");
 }
+
+#[test]
+fn the_log_mask_knows_the_rules_and_vault_values_of_every_session_started() {
+    use mono_core::redact::{Action as R, Surface, builtin_rules};
+    let dir = tempfile::tempdir().unwrap();
+    let (g, _) = keeper(dir.path());
+    let source = g.log_source();
+    assert!(
+        source().is_none(),
+        "no session yet: the built-in rules apply"
+    );
+    let line = "used acme-token-s3cr3t/x, acme-rotated-t0k3n/y and zz-own-9f2";
+    let value = |text: &str| zeroize::Zeroizing::new(text.to_owned());
+    let mut rules = builtin_rules();
+    rules.insert(0, literal("own", "zz-own-9f2", R::Mask));
+    let values = vec![("deploy".to_owned(), value("acme-token-s3cr3t/x"))];
+    g.set_rules("s-1", rules, values, Vec::new()).unwrap();
+    let first = source().expect("rules after a session");
+    let seen = first.mask(line, Surface::Archive);
+    assert!(seen.contains("acme-rotated-t0k3n/y"), "{}", seen.as_str());
+    assert!(!seen.contains("acme-token-s3cr3t/x") && !seen.contains("zz-own-9f2"));
+    let values = vec![("rotated".to_owned(), value("acme-rotated-t0k3n/y"))];
+    g.set_rules("s-2", builtin_rules(), values, Vec::new())
+        .unwrap();
+    g.unregister("s-1");
+    g.unregister("s-2");
+    let now = source().expect("kept after the sessions end");
+    let seen = now.mask(line, Surface::Archive);
+    for secret in ["acme-token-s3cr3t/x", "acme-rotated-t0k3n/y", "zz-own-9f2"] {
+        assert!(
+            !seen.contains(secret),
+            "{secret} is masked: {}",
+            seen.as_str()
+        );
+    }
+    assert!(
+        !Arc::ptr_eq(&first, &now),
+        "rules are rebuilt when a session brings new ones"
+    );
+}

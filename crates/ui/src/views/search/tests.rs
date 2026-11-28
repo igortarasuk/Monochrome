@@ -633,7 +633,7 @@ fn the_sessions_job_reads_the_store_and_needs_one() {
 #[test]
 fn listing_a_missing_work_tree_is_an_error_not_a_panic() {
     let root = PathBuf::from("/nonexistent/no-such-work-tree");
-    assert!(jobs::list(None, &root).is_err());
+    assert!(jobs::list(None, &crate::testing::git_search(), &root).is_err());
 }
 
 fn view() -> (SearchView, tokio::runtime::Runtime) {

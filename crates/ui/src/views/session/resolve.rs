@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use mono_core::redact::redact_text;
+use mono_core::redact::Redacted;
 use mono_git::state::{HeadState, Snapshot};
 
 pub(crate) fn branch_of(head: &HeadState) -> Option<String> {
@@ -34,17 +34,22 @@ fn op_line(head: &HeadState) -> Option<String> {
     })
 }
 
+/// Refs, branch names and paths the agent acts on: precise masking, so a hash stays whole.
+fn named(text: &str) -> Redacted {
+    Redacted::precise(text)
+}
+
 pub(super) fn block(s: &Snapshot) -> Option<String> {
     let op = op_line(&s.head)?;
     let mut out = String::from("## Resolve\n");
-    let _ = writeln!(out, "- in progress: {}", redact_text(&op));
-    let _ = writeln!(out, "- head: {}", redact_text(&head_words(&s.head)));
+    let _ = writeln!(out, "- in progress: {}", named(&op));
+    let _ = writeln!(out, "- head: {}", named(&head_words(&s.head)));
     out.push_str("- conflicted files:");
     if s.conflicted.is_empty() {
         out.push_str(" none");
     }
     for c in &s.conflicted {
-        let _ = write!(out, "\n  - {} ({})", redact_text(&c.path), c.kind.label());
+        let _ = write!(out, "\n  - {} ({})", named(&c.path), c.kind.label());
     }
     out.push_str(
         "\n- resolve each file and stage it; continue, skip and abort \
@@ -184,5 +189,36 @@ mod tests {
         );
         assert_eq!(block(&off), None);
         assert_eq!(head_words(&HeadState::Bisecting), "no branch");
+    }
+
+    #[test]
+    fn a_hash_in_the_target_branch_or_path_reaches_the_agent_whole() {
+        let onto = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+        let branch = "fix/rollout_20241105a_mainnet_validators";
+        let path = "deploy/geth-mainnet-7c9d8f6b5-abcde/values.yaml";
+        let head = HeadState::Rebasing {
+            onto: onto.into(),
+            head_name: Some(format!("refs/heads/{branch}")),
+            step: None,
+            total: None,
+        };
+        let s = snap(
+            head,
+            vec![Conflict {
+                path: path.into(),
+                kind: ConflictKind::BothModified,
+            }],
+        );
+        let b = block(&s).unwrap();
+        for whole in [onto, branch, path] {
+            assert!(b.contains(whole), "{whole}: {b}");
+        }
+        let leaked = snap(
+            HeadState::Merging {
+                into: "TOKEN=abc123fake".into(),
+            },
+            vec![],
+        );
+        assert!(!block(&leaked).unwrap().contains("abc123fake"));
     }
 }

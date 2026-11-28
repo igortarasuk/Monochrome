@@ -192,7 +192,7 @@ fn a_pool_that_is_gone_ends_every_job_with_its_own_words() {
         None,
         Pool::new(dead),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     let seen = pump(&mut fresh, |v| v.boot());
     assert!(
@@ -289,6 +289,31 @@ fn a_real_repository_runs_every_effect() {
 }
 
 #[test]
+fn a_log_or_diff_read_superseded_between_its_steps_returns_nothing() {
+    let dir = crate::testing::temp_repo();
+    let (v, _rt) = real_view(dir.path());
+    let s = v.session.clone().unwrap();
+    let head = v.model.log.get().unwrap().commits[0].id.clone();
+    let key = DiffKey::Commit(head);
+    let scope = mono_git::read::RefScope::Standard;
+    let lane = crate::pool::Lane::default();
+    lane.enter(1);
+    let token = lane.token(1);
+    assert!(matches!(jobs::log(&s, scope, &token), Some(Ok(_))));
+    assert!(matches!(jobs::diff(&s, &key, &token), Some(Ok(_))));
+    lane.enter(2);
+    assert!(
+        jobs::log(&s, scope, &token).is_none(),
+        "a newer log was asked for"
+    );
+    assert!(
+        jobs::diff(&s, &key, &token).is_none(),
+        "a newer diff was asked for"
+    );
+    assert!(matches!(jobs::log(&s, scope, &lane.token(2)), Some(Ok(_))));
+}
+
+#[test]
 fn find_and_a_disk_check_run_in_the_pool_of_a_real_repository() {
     let dir = crate::testing::temp_repo();
     let (mut v, _rt) = real_view(dir.path());
@@ -374,7 +399,7 @@ fn a_real_file_is_edited_saved_marked_against_head_and_its_layout_restored() {
         Some(dir.path().join("m.db")),
         v.pool.clone(),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     pump(&mut again, |v| v.boot());
     assert_eq!(again.model.tabs.layout().groups().len(), 2);

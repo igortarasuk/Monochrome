@@ -6,8 +6,9 @@ use time::macros::datetime;
 use super::*;
 use crate::domain::{
     Author, CommentPart, CommentSide, InfraKind, InfraNode, InfraNodeId, Mono, MonoId, Provenance,
-    Repo, RepoId, RepoMeta, ReviewCommentId, Secret, SecretAction, SecretApproval, SecretAudit,
-    SecretDelivery, SecretId, Session, SessionId, Skill, SkillId, Stage, Task, TaskId, TaskSource,
+    Repo, RepoId, RepoMeta, ReviewComment, ReviewCommentId, Secret, SecretAction, SecretApproval,
+    SecretAudit, SecretDelivery, SecretId, Session, SessionId, Skill, SkillId, Stage, Task, TaskId,
+    TaskSource,
 };
 use crate::memory::{Draft, Evidence, Kind, RecordId, Source};
 use crate::redact::{Redacted, builtin_rules};
@@ -149,12 +150,10 @@ const NOT_FREE_TEXT: &[(&str, &str)] = &[
 
 /// Text columns that hold free text and are not masked yet. Frozen: it may only shrink.
 const NOT_YET: &[(&str, &str)] = &[
-    // matched against the live diff; masking the copy needs the same masking on the live side
-    ("review_comment", "hunk anchor anchor_before anchor_after"),
     // the sync envelope; its text is masked before it is built, the rest is key material
     ("share", "body"),
 ];
-const NOT_YET_COUNT: usize = 5;
+const NOT_YET_COUNT: usize = 1;
 
 /// The columns masked for the precise surface, each with one word for the consumer that needs its
 /// text whole: `prompt` (handed to an agent), `branch` (turned into a branch name), `command`
@@ -169,7 +168,10 @@ const PRECISE: &[(&str, &str)] = &[
     ),
     ("secret", "note:shown"),
     ("planning_time_entries", "note:shown"),
-    ("review_comment", "body:prompt"),
+    (
+        "review_comment",
+        "body:prompt hunk:compared anchor:compared anchor_before:compared anchor_after:compared",
+    ),
     ("skill", "body:prompt"),
     ("skill_review", "proposal:skill"),
     ("mono", "soul:prompt"),
@@ -579,25 +581,22 @@ fn probes() -> Vec<(&'static str, Probe)> {
             .unwrap();
         }),
         ("review_comment.body", |f, t| {
-            let c = review_comments::add(
-                f.c(),
-                &review_comments::New {
-                    session: f.session,
-                    path: "a.rs".into(),
-                    side: CommentSide::New,
-                    line: 1,
-                    part: CommentPart::Range,
-                    hunk: "@@".into(),
-                    anchor: "x".into(),
-                    anchor_before: None,
-                    anchor_after: None,
-                    body: t.into(),
-                    at: AT,
-                },
-            )
-            .unwrap();
+            let c = comment(f, ("@@", "x", None, None), t);
             review_comments::edit(f.c(), ReviewCommentId(c.id.0), &Redacted::precise(t), AT)
                 .unwrap();
+        }),
+        ("review_comment.hunk", |f, t| {
+            let c = comment(f, (t, "x", None, None), "b");
+            review_comments::reanchor(f.c(), ReviewCommentId(c.id.0), 2, t, false).unwrap();
+        }),
+        ("review_comment.anchor", |f, t| {
+            comment(f, ("@@", t, None, None), "b");
+        }),
+        ("review_comment.anchor_before", |f, t| {
+            comment(f, ("@@", "x", Some(t), None), "b");
+        }),
+        ("review_comment.anchor_after", |f, t| {
+            comment(f, ("@@", "x", None, Some(t)), "b");
         }),
         ("memory.text", |f, t| {
             memory::insert(f.c(), f.repo, AT, &[f.draft(t, "")]).unwrap();
@@ -737,6 +736,30 @@ fn new_note(title: &str, body: &str) -> notes::NewNote {
     }
 }
 
+fn comment(
+    f: &Fx,
+    (hunk, anchor, before, after): (&str, &str, Option<&str>, Option<&str>),
+    body: &str,
+) -> ReviewComment {
+    review_comments::add(
+        f.c(),
+        &review_comments::New {
+            session: f.session,
+            path: "a.rs".into(),
+            side: CommentSide::New,
+            line: 1,
+            part: CommentPart::Range,
+            hunk: hunk.into(),
+            anchor: anchor.into(),
+            anchor_before: before.map(Into::into),
+            anchor_after: after.map(Into::into),
+            body: body.into(),
+            at: AT,
+        },
+    )
+    .unwrap()
+}
+
 fn stored(conn: &Connection, key: &str) -> String {
     let (table, column) = key.split_once('.').unwrap();
     conn.query_row(
@@ -815,6 +838,60 @@ fn a_precise_column_keeps_hashes_ids_and_names_and_masks_secrets_written_or_adde
         .filter(|k| !NO_WRITER.contains(&k.as_str()))
         .count();
     assert_eq!(seen, written, "every written precise column");
+}
+
+const B64: &str = "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MGFiY2RlZkdISUpL";
+const MID_LINE: &str = "Xk9mQ2vL8";
+
+fn key_hex() -> String {
+    "c0ffee12".repeat(8)
+}
+
+fn crypto_secrets() -> String {
+    let phrase = format!("{} about", ["abandon"; 11].join(" "));
+    format!(
+        "cast send --private-key 0x{hex} SIGNING_KEY={B64} MNEMONIC=\"{phrase}\" Staging db, \
+         password: {MID_LINE}",
+        hex = key_hex()
+    )
+}
+
+const PUBLIC_NAMES: [&str; 9] = [
+    "cache_key=user:42",
+    "the key: restart the node",
+    "tokenId: 42",
+    "seed: 42",
+    "auth: true",
+    "secret: ${VAR}",
+    "password_file: /etc/x",
+    "session: 7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "public_key: 0x04",
+];
+
+#[test]
+fn a_precise_column_masks_keys_mnemonics_and_mid_line_passwords_and_keeps_public_names() {
+    let precise = keyed(on(|c| c.2 == Precise));
+    for (key, probe) in probes() {
+        if !precise.contains(key) {
+            continue;
+        }
+        let f = Fx::new();
+        let public = format!("{}{}", PUBLIC_NAMES.join(" | "), key_hex().repeat(2));
+        probe(
+            &f,
+            &format!("{} {} | {public}", operational(), crypto_secrets()),
+        );
+        let text = stored(f.c(), key);
+        for whole in [TX, SHA, UUID, ADDRESS, POD, IDENT] {
+            assert!(text.contains(whole), "{key} lost {whole}: {text}");
+        }
+        for whole in PUBLIC_NAMES {
+            assert!(text.contains(whole), "{key} lost {whole}: {text}");
+        }
+        for secret in [B64, "abandon", MID_LINE, &format!("0x{}", key_hex())] {
+            assert!(!text.contains(secret), "{key} stores {secret}: {text}");
+        }
+    }
 }
 
 #[test]

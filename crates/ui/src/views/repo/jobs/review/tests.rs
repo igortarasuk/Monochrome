@@ -555,6 +555,83 @@ fn comments_are_written_placed_on_each_read_and_moved_ones_written_back() {
 }
 
 #[test]
+fn a_comment_on_a_line_with_a_key_is_stored_masked_and_still_finds_its_line() {
+    use crate::views::repo::model::{Place, hunk_text};
+    use mono_core::domain::{CommentPart, CommentSide};
+    const KEY: &str = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+    let p = Pair::new();
+    let w = watch(&p.s, &p.wt).unwrap();
+    let line = format!("let k = \"{KEY}\";");
+    put(p.wt.join("a.txt"), format!("one\n{line}\nthree\nfour\n"));
+    let doc = p.doc(&w);
+    let file = doc
+        .diff
+        .files
+        .iter()
+        .position(|f| f.path() == "a.txt")
+        .unwrap();
+    let on = |n: u32, anchor: &str, before: &str, after: &str| review_comments::New {
+        session: p.id,
+        path: "a.txt".into(),
+        side: CommentSide::New,
+        line: n,
+        part: CommentPart::Unstaged,
+        hunk: hunk_text(&doc.diff.files[file].hunks[0]),
+        anchor: anchor.into(),
+        anchor_before: Some(before.into()),
+        anchor_after: Some(after.into()),
+        body: "rotate this".into(),
+        at: time::OffsetDateTime::UNIX_EPOCH,
+    };
+    comment(
+        &p.s,
+        p.id,
+        CommentAct::Add(Box::new(on(2, &line, "one", "three"))),
+        &doc,
+    )
+    .unwrap();
+    let cards = comment(
+        &p.s,
+        p.id,
+        CommentAct::Add(Box::new(on(3, "three", &line, "four"))),
+        &doc,
+    )
+    .unwrap();
+    assert!(
+        cards.iter().all(|c| matches!(c.at, Place::Row(_))),
+        "{cards:?}"
+    );
+    let kept = stored(&p);
+    assert!(!kept[0].anchor.contains("FAKEfake"), "{}", kept[0].anchor);
+    assert!(kept[0].anchor.starts_with("let k = "), "{}", kept[0].anchor);
+    assert_eq!(
+        kept[1].anchor, "three",
+        "an ordinary line is stored as it was"
+    );
+    let (first, second) = (kept[0].clone(), kept[1].clone());
+    let again = p.doc(&w);
+    assert!(again.comments.iter().all(|c| !c.comment.outdated));
+    assert_eq!(
+        again.comments[0].comment.line, 2,
+        "found by the masked text"
+    );
+    assert_eq!(
+        stored(&p),
+        vec![first, second],
+        "nothing moved, nothing written"
+    );
+    let changed = with_store(&p.s, |st| {
+        mono_core::store::remask::all(st.conn(), mono_core::redact::Rules::builtin())
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(changed.rows("review_comment"), 0, "already masked");
+    let after = p.doc(&w);
+    assert!(after.comments.iter().all(|c| !c.comment.outdated));
+    assert_eq!(after.comments[0].comment.line, 2);
+}
+
+#[test]
 fn a_staged_hunk_is_unstaged_in_the_worktrees_own_index() {
     let p = Pair::new();
     let w = watch(&p.s, &p.wt).unwrap();

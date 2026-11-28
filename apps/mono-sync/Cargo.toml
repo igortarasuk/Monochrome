@@ -1,5 +1,5 @@
 [package]
-name = "mono-sync"
+name = "mono-sync-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -30,19 +30,14 @@ rustls.workspace = true
 tokio-rustls.workspace = true
 rcgen.workspace = true
 x509-parser.workspace = true
-nix.workspace = true
-ssh-key.workspace = true
-signature = { version = "=2.2.0", default-features = false, features = ["std"] }
-chacha20poly1305.workspace = true
-hkdf.workspace = true
-base64.workspace = true
-zeroize.workspace = true
 mono-core.workspace = true
-mono-git.workspace = true
+mono-sync.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+base64.workspace = true
 mono-git = { workspace = true, features = ["test-support"] }
+mono-sync = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

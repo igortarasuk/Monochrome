@@ -96,7 +96,16 @@ fn a_start_whose_git_settings_are_unreadable_says_so() {
         super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
-    let e = start(&db, &Bus::new(), runners, cache, &key, rt.handle()).err();
+    let e = start(
+        &db,
+        OsStr::new(""),
+        &Bus::new(),
+        runners,
+        cache,
+        &key,
+        rt.handle(),
+    )
+    .err();
     assert!(e.is_some_and(|e| e.contains("git settings")));
 }
 
@@ -111,7 +120,17 @@ fn a_start_that_cannot_open_the_database_says_so() {
         super::super::wanted(&super::super::Period::every(60), true, vec![RepoId::new()]).unwrap();
     let runners = no_tools();
     let cache = Arc::new(PipelineCache::new());
-    let e = start(dir.path(), &Bus::new(), runners, cache, &key, rt.handle()).err();
+    let search = crate::testing::git_search();
+    let e = start(
+        dir.path(),
+        &search,
+        &Bus::new(),
+        runners,
+        cache,
+        &key,
+        rt.handle(),
+    )
+    .err();
     assert!(e.is_some_and(|e| !e.is_empty()));
 }
 

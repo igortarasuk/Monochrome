@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use mono_core::domain::{Stage, Task, TaskId, TaskSource};
-use mono_core::store::{Store, settings, tasks};
+use mono_core::settings::issue_labels;
+use mono_core::store::{Store, tasks};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -9,8 +10,6 @@ use super::client::{self, Client};
 use super::map::{CANCELED_TAG, Issue, Nodes, StateType, is_review, labels_of, merge, stage_of};
 
 const MAX_PAGES: usize = 50;
-
-const LABELS_SCOPE: &str = "linear:labels";
 
 const PULL_QUERY: &str = "query($after: String) { viewer { assignedIssues(first: 50, \
 after: $after, orderBy: updatedAt, filter: { or: [ { state: { type: { nin: [\"completed\",\"canceled\"] } } }, \
@@ -170,7 +169,7 @@ fn is_canceled(task: &Task) -> bool {
 }
 
 fn previous_labels(store: &Store, identifier: &str) -> Result<Vec<String>> {
-    let text = settings::get_text(store.conn(), LABELS_SCOPE, identifier)?;
+    let text = issue_labels::read(store.conn(), identifier)?;
     Ok(text
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default())
@@ -227,7 +226,11 @@ pub fn pull(store: &Store, client: &Client) -> Result<PullReport> {
             .filter(|p| local_ids.contains(p));
         let parent = linked.or(kept).filter(|p| !canceled.contains(p));
         let previous = previous_labels(store, &issue.identifier)?;
-        let task = tasks::as_stored(&merge(existing, issue, id, parent, &previous));
+        let mut task = tasks::as_stored(&merge(existing, issue, id, parent, &previous));
+        if let Some(old) = existing {
+            keep_masked(&mut task.title, &old.title);
+            keep_masked(&mut task.purpose, &old.purpose);
+        }
         finals.push((task, existing));
         label_rows.push((&issue.identifier, previous, labels_of(issue)));
     }
@@ -287,9 +290,8 @@ pub fn pull(store: &Store, client: &Client) -> Result<PullReport> {
     }
     for (identifier, previous, current) in label_rows {
         if previous != current {
-            settings::set_text(
+            issue_labels::write(
                 &tx,
-                LABELS_SCOPE,
                 identifier,
                 &serde_json::to_string(&current).map_err(mono_core::store::Error::from)?,
             )?;
@@ -297,6 +299,64 @@ pub fn pull(store: &Store, client: &Client) -> Result<PullReport> {
     }
     tx.commit().map_err(mono_core::store::Error::from)?;
     Ok(report)
+}
+
+/// A pull masks with the built-in rules only; `remask::all` also masks vault values. A stored text
+/// that is the remote one with more of it masked is kept, so a pull does not put a vault value
+/// back.
+fn keep_masked(remote: &mut String, stored: &str) {
+    if *remote != stored && masks_further(stored, remote) {
+        stored.clone_into(remote);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Glyph {
+    Char(char),
+    One,
+    Any,
+}
+
+/// Whether `stored` is `remote` with spans masked: each run of `*` whose length is a mask class
+/// multiple (8) stands for one or more characters.
+fn masks_further(stored: &str, remote: &str) -> bool {
+    let mut pattern = Vec::new();
+    let chars: Vec<char> = stored.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let run = chars[i..].iter().take_while(|c| **c == '*').count();
+        if run > 0 && run % 8 == 0 {
+            pattern.extend([Glyph::One, Glyph::Any]);
+            i += run;
+        } else {
+            pattern.push(Glyph::Char(chars[i]));
+            i += 1;
+        }
+    }
+    pattern.contains(&Glyph::Any) && glob(&pattern, &remote.chars().collect::<Vec<_>>())
+}
+
+fn glob(pattern: &[Glyph], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    let mut back: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(Glyph::Any) => {
+                back = Some((p, t));
+                p += 1;
+            }
+            Some(Glyph::One) => (p, t) = (p + 1, t + 1),
+            Some(Glyph::Char(c)) if *c == text[t] => (p, t) = (p + 1, t + 1),
+            _ => match back {
+                Some((bp, bt)) => {
+                    back = Some((bp, bt + 1));
+                    (p, t) = (bp + 1, bt + 1);
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|g| *g == Glyph::Any)
 }
 
 fn pick_state(states: &[WorkflowState], stage: Stage) -> Option<&WorkflowState> {

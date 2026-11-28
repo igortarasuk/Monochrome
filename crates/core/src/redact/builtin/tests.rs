@@ -1,4 +1,5 @@
-use super::assign::{ENTROPY_BITS, ENTROPY_MIN, Tier, random, tier};
+use super::assign::{ENTROPY_BITS, ENTROPY_MIN, random, tier};
+use super::named::Tier;
 use super::*;
 use crate::redact::{Ctx, Rules, builtin_rules, class, with_builtins};
 

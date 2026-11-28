@@ -5,6 +5,7 @@ mod general;
 mod linear;
 mod notify;
 mod repos;
+mod state;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -38,7 +39,10 @@ pub use linear::{
     LinearSettings, PLANNER as LINEAR_PLANNER, REFRESH_DEFAULT as LINEAR_REFRESH_DEFAULT,
 };
 pub use notify::NotifySettings;
+#[cfg(any(test, feature = "test-support"))]
+pub use repos::plant_shelf;
 pub use repos::{GroupMeta, RepositorySettings, Shelf};
+pub use state::{State, issue_labels};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
@@ -1298,6 +1302,14 @@ fn apply(
         }
     }
     Ok(())
+}
+
+/// For tests of how a reader treats a row that stopped parsing: a typed write would refuse it.
+#[cfg(any(test, feature = "test-support"))]
+impl Setting {
+    pub fn plant(self, conn: &rusqlite::Connection, text: &str) -> store::Result<()> {
+        store::settings::set_text(conn, &Scope::Global.text(), self.name(), text)
+    }
 }
 
 #[cfg(test)]

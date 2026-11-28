@@ -45,6 +45,7 @@ workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 mono-git = { workspace = true, features = ["test-support"] }
+mono-core = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["event"] }

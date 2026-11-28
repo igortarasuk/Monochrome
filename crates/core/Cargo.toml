@@ -43,6 +43,9 @@ tree-sitter-jinja2 = "0.0.16"
 tree-sitter-sequel = "0.3"
 tree-sitter-dockerfile-updated = "0.2"
 
+[features]
+test-support = []
+
 [dev-dependencies]
 tempfile.workspace = true
 tree-sitter-highlight = "0.27"

@@ -1,18 +1,8 @@
 pub mod allow;
-pub mod cert;
+pub mod ca;
 pub mod cli;
-pub mod client;
-pub mod control;
-pub mod daemon;
-pub mod keys;
-pub mod local;
-pub mod logkey;
-pub mod logsync;
-pub mod pki;
-pub mod proto;
-pub mod queue;
 pub mod server;
-pub mod share;
 pub mod store;
-pub mod teams;
-pub mod tenant;
+
+#[cfg(test)]
+mod tests;

@@ -18,7 +18,7 @@ use iced::Task;
 use super::jobs::Session;
 use super::model::{self, Effect, ErrorCard};
 use super::{Msg, RepoView, job};
-use crate::pool::{Lane, Pool};
+use crate::pool::{Lane, Pool, Stale};
 
 pub(super) use lint::LintWiring;
 
@@ -61,7 +61,7 @@ impl<'a> Jobs<'a> {
         &self,
         lane: &Lane,
         key: u64,
-        f: impl FnOnce() -> T + Send + 'static,
+        f: impl FnOnce(&Stale) -> Option<T> + Send + 'static,
         done: impl FnOnce(Option<T>) -> Msg + Send + 'static,
     ) -> Task<Msg> {
         self.pool.task_in(lane, key, f, done)
@@ -82,11 +82,11 @@ impl<'a> Jobs<'a> {
         &self,
         lane: &Lane,
         key: u64,
-        f: impl FnOnce(&Session) -> T + Send + 'static,
+        f: impl FnOnce(&Session, &Stale) -> Option<T> + Send + 'static,
         done: impl FnOnce(Option<T>) -> Msg + Send + 'static,
     ) -> Task<Msg> {
         match self.session.cloned() {
-            Some(s) => self.in_lane(lane, key, move || f(&s), done),
+            Some(s) => self.in_lane(lane, key, move |stale| f(&s, stale), done),
             None => Task::none(),
         }
     }

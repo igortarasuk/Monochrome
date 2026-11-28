@@ -642,12 +642,7 @@ impl RepoModel {
         match end {
             OpEnd::Done | OpEnd::Skipped(_) => {
                 self.pop_close();
-                let make = |(branch, task)| Effect::Attach {
-                    #[cfg(test)]
-                    generation: p.generation,
-                    branch,
-                    task,
-                };
+                let make = |(branch, task)| Effect::Attach { branch, task };
                 attach.map(make).into_iter().collect()
             }
             OpEnd::Failed(card) => {

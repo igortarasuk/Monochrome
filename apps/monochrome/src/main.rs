@@ -16,6 +16,7 @@ use mono_agents::proxy::{Hub, Resolve};
 use mono_agents::rpc::client::Client;
 use mono_agents::rpc::server::{Config, Limits, LinearAccess, Server};
 use mono_agents::vault::{EntryKeyring, Keyring, LazyVault, Vault};
+use mono_core::environment::Launch;
 use mono_core::events::Bus;
 use mono_core::settings::{AuditSettings, GeneralSettings, LogLevel, SessionAudit, Settings};
 use mono_core::store::instance::{self, Swept};
@@ -390,14 +391,10 @@ fn home_mask(home: Option<&std::ffi::OsStr>) -> mono_core::redact::Home {
         .unwrap_or_default()
 }
 
-fn broker_config(
-    path: Option<OsString>,
-    home: Option<OsString>,
-    runtime: Option<&std::ffi::OsStr>,
-) -> broker::Config {
-    let text = |v: Option<OsString>| v.and_then(|v| v.into_string().ok());
-    let mut env = vec![("PATH".to_owned(), text(path).unwrap_or_default())];
-    let home = text(home).filter(|h| Path::new(h).is_absolute());
+fn broker_config(launch: &Launch) -> broker::Config {
+    let text = |v: &Option<OsString>| v.clone().and_then(|v| v.into_string().ok());
+    let mut env = vec![("PATH".to_owned(), text(&launch.path).unwrap_or_default())];
+    let home = text(&launch.home).filter(|h| Path::new(h).is_absolute());
     if let Some(h) = &home {
         env.push(("HOME".to_owned(), h.clone()));
     }
@@ -406,7 +403,7 @@ fn broker_config(
         env,
         cwd: home.map_or_else(|| PathBuf::from("/"), PathBuf::from),
         limits: broker::Limits::default(),
-        secret_dir: broker::secret_dir(runtime),
+        secret_dir: broker::secret_dir(launch.runtime_dir.as_deref(), &launch.temp_dir),
     }
 }
 
@@ -654,6 +651,7 @@ fn run() -> anyhow::Result<()> {
         env.launch.data_home.clone(),
         env.launch.home.clone(),
     );
+    let log_mask = mono_core::logging::LiveMask::default();
     let boot = if matches!(command, Command::App(_)) {
         let boot = read_boot(db.as_deref());
         let dir = logfile::dir(env.state_home.take(), env.launch.home.clone());
@@ -664,7 +662,7 @@ fn run() -> anyhow::Result<()> {
                 time::OffsetDateTime::now_utc,
             ))
         });
-        logfile::init_app(file, boot.level, env.rust_log.as_deref());
+        logfile::init_app(file, boot.level, env.rust_log.as_deref(), &log_mask);
         boot
     } else {
         logfile::init_helper(env.rust_log.as_deref());
@@ -684,7 +682,7 @@ fn run() -> anyhow::Result<()> {
     if let Some(e) = &boot.error {
         tracing::warn!("{e}");
     }
-    let runtime_dir = env.runtime_dir.take();
+    let runtime_dir = env.launch.runtime_dir.clone();
     let socket = socket_path(runtime_dir.clone());
     let injected = env.socket.take();
     let session_env = env
@@ -722,8 +720,8 @@ fn run() -> anyhow::Result<()> {
             }
             let proxies = proxy_runtime();
             let approvals = approvals();
-            let (path, home) = (env.launch.path.clone(), env.launch.home.clone());
-            let config = broker_config(path, home.clone(), runtime_dir.as_deref());
+            let home = env.launch.home.clone();
+            let config = broker_config(&env.launch);
             match broker::sweep_secret_files(&config.secret_dir) {
                 0 => {}
                 n => tracing::info!(n, "stale secret files of a crashed run removed"),
@@ -749,6 +747,7 @@ fn run() -> anyhow::Result<()> {
                 None => gate,
             };
             let gate = Arc::new(gate);
+            log_mask.install(gate.log_source());
             if let Some(a) = audit.clone() {
                 let days = boot.audit.retention_days;
                 let spawned = std::thread::Builder::new()
@@ -783,6 +782,7 @@ fn run() -> anyhow::Result<()> {
             let linear = db.clone().map(|store| LinearAccess {
                 client: Arc::new(move || connect::client_with(&store)),
                 path_env: path_env.clone(),
+                temp_dir: env.launch.temp_dir.clone(),
                 zone: zone.clone(),
             });
             let services = Services {

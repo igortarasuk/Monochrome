@@ -522,8 +522,9 @@ async fn run(
             register,
             shelf,
         } => {
+            let search = search_path.unwrap_or_default();
             let r = pool
-                .run(move || jobs::load(db.as_deref(), &register, shelf.as_deref()))
+                .run(move || jobs::load(db.as_deref(), &search, &register, shelf.as_deref()))
                 .await;
             model::Msg::Loaded {
                 job,
@@ -533,8 +534,9 @@ async fn run(
         }
         Effect::PickFolder => model::Msg::Picked(pool.run(folder).await.flatten()).into(),
         Effect::Register(path, shelf) => {
+            let search = search_path.unwrap_or_default();
             let r = pool
-                .run(move || jobs::register(db.as_deref(), &path, shelf.as_deref()))
+                .run(move || jobs::register(db.as_deref(), &search, &path, shelf.as_deref()))
                 .await;
             model::Msg::Added(r.unwrap_or(Err("the register job died".into()))).into()
         }
@@ -1294,7 +1296,7 @@ mod tests {
             pool.clone(),
             Some(db.clone()),
             pickers(&v),
-            None,
+            Some(crate::testing::git_search()),
             LocalZone::utc(),
             fx[0].clone(),
         ));
@@ -1316,7 +1318,7 @@ mod tests {
             pool.clone(),
             Some(db.clone()),
             pickers(&v),
-            None,
+            Some(crate::testing::git_search()),
             LocalZone::utc(),
             fx[0].clone(),
         ));
@@ -1328,7 +1330,7 @@ mod tests {
             pool.clone(),
             Some(db),
             pickers(&v),
-            None,
+            Some(crate::testing::git_search()),
             LocalZone::utc(),
             fx[0].clone(),
         ));

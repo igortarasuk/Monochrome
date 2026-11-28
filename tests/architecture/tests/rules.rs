@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const README: &str = "architecture/README.md";
-
 const EDGES: &[(&str, &[&str])] = &[
     ("mono-core", &[]),
     ("mono-git", &["mono-core"]),
     ("mono-agents", &["mono-core", "mono-git"]),
-    ("mono-ui", &["mono-core", "mono-git", "mono-agents"]),
+    (
+        "mono-ui",
+        &["mono-core", "mono-git", "mono-agents", "mono-sync"],
+    ),
     (
         "monochrome",
         &[
@@ -22,10 +23,11 @@ const EDGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("mono-sync", &["mono-core", "mono-git"]),
+    ("mono-sync-server", &["mono-core", "mono-sync"]),
     ("mono-architecture", &[]),
 ];
 
-const FROZEN_EDGES: &[(&str, &str)] = &[("mono-ui", "mono-sync")];
+const FROZEN_EDGES: &[(&str, &str)] = &[];
 
 const LINTS_MISSING: &[&str] = &[];
 
@@ -42,7 +44,7 @@ const PROCESS_HOME: &str = "crates/core/src/process.rs";
 /// cleared environment with `arg0`, an interactive login shell on the terminal, a daemon that
 /// outlives the parent.
 const FROZEN_PROCESS_SPAWNS: &[(&str, usize)] = &[
-    ("apps/mono-sync/src/daemon.rs", 1),
+    ("crates/sync/src/daemon.rs", 1),
     ("apps/monochrome/src/login_path.rs", 1),
     ("apps/monochrome/src/main.rs", 1),
     ("crates/agents/src/broker/child.rs", 1),
@@ -78,15 +80,9 @@ const ENVIRONMENT_READS: &[&str] = &[
 
 /// Reads below the boot modules that no boot value reaches yet, shrink-only.
 const FROZEN_ENVIRONMENT_READS: &[(&str, usize)] = &[
-    // `Git::locate`: the callers of `git_from` in seven UI job modules and three mono-sync
-    // functions have no `PATH` to pass; `Git::locate_in` is the form that takes one.
+    // `Git::locate`: no production caller is left (task 41); mono-sync takes the boot `PATH` in
+    // its daemon `Options`, the UI the launch `PATH`, both through `Git::locate_in`.
     ("crates/git/src/run.rs", 1),
-    // the secret file's fallback directory when there is no runtime directory
-    ("crates/agents/src/broker/file.rs", 1),
-    // the working directory of the one-shot classifier child
-    ("crates/agents/src/linear/classify.rs", 1),
-    // the Plasma notification settings file, read from the notification bridge's own thread
-    ("crates/ui/src/notify/linux.rs", 1),
 ];
 
 /// Settings rows kept by hand: keys that are not a `Setting`, so they have no typed accessor.
@@ -103,17 +99,7 @@ const SETTINGS_ROW_CALLS: &[&str] = &[
     "settings::delete(",
 ];
 
-const FROZEN_SETTINGS_ROWS: &[(&str, usize)] = &[
-    // `ui.*` layout rows with their own bounds checks
-    ("crates/ui/src/layout.rs", 2),
-    ("crates/core/src/layout/splits.rs", 2),
-    // the embedding host and model, read and written as two plain strings
-    ("crates/core/src/store/vectors.rs", 3),
-    // a refresh memo keyed by repository scope, not a setting
-    ("crates/agents/src/session_checkout.rs", 2),
-    // cached Linear labels keyed by issue identifier
-    ("crates/agents/src/linear/sync.rs", 2),
-];
+const FROZEN_SETTINGS_ROWS: &[(&str, usize)] = &[];
 
 /// The only files that build a log subscriber or a log writer.
 const LOG_HOMES: &[&str] = &[
@@ -138,7 +124,7 @@ const SQL_HOMES: &[&str] = &[
     "crates/agents/src/audit/",
     "apps/mono-sync/src/store.rs",
     "apps/mono-sync/src/store/",
-    "apps/mono-sync/src/queue.rs",
+    "crates/sync/src/queue.rs",
 ];
 
 /// Settings keep their rows in the core database and take the store's connection, so their
@@ -169,6 +155,93 @@ const FROZEN_SIZES: &[(&str, usize)] = &[
 ];
 
 const FROZEN_LINT_BYPASSES: &[(&str, usize)] = &[("apps/monochrome/src/login_path.rs", 1)];
+
+/// Items in production files that exist only for tests (`#[cfg(test)]` on a fn, field, variant,
+/// match arm, constant or `use`; a test module is not counted). Each is a test accessor or a
+/// field the tests read, never a feature: code that only tests reach is deleted with its tests.
+/// Frozen at today's count per file; it may only shrink.
+const FROZEN_TEST_GATES: &[(&str, usize)] = &[
+    ("apps/monochrome/src/logfile.rs", 1),
+    ("crates/agents/src/audit/store.rs", 2),
+    ("crates/agents/src/broker/child.rs", 1),
+    ("crates/agents/src/broker/mod.rs", 2),
+    ("crates/agents/src/context.rs", 1),
+    ("crates/agents/src/harness/transcript.rs", 1),
+    ("crates/agents/src/proxy/mod.rs", 3),
+    ("crates/agents/src/proxy/parts.rs", 1),
+    ("crates/agents/src/rpc/server/caller.rs", 2),
+    ("crates/core/src/editor/document.rs", 2),
+    ("crates/core/src/editor/file.rs", 1),
+    ("crates/core/src/editor/layout.rs", 1),
+    ("crates/core/src/editor/model.rs", 2),
+    ("crates/core/src/editor/text.rs", 1),
+    ("crates/core/src/redact/builtin.rs", 1),
+    ("crates/core/src/redact/builtin/assign.rs", 1),
+    ("crates/core/src/redact/gitleaks.rs", 2),
+    ("crates/core/src/redact/memory.rs", 1),
+    ("crates/core/src/redact/rules.rs", 1),
+    ("crates/core/src/settings.rs", 1),
+    ("crates/git/src/parse/mod.rs", 1),
+    ("crates/ui/src/app/titlebar.rs", 1),
+    ("crates/ui/src/glyphs.rs", 2),
+    ("crates/ui/src/icons.rs", 1),
+    ("crates/ui/src/icons/ui.rs", 2),
+    ("crates/ui/src/kit/avatar/mod.rs", 1),
+    ("crates/ui/src/kit/scroll.rs", 1),
+    ("crates/ui/src/palette.rs", 2),
+    ("crates/ui/src/pool.rs", 1),
+    ("crates/ui/src/refresher.rs", 4),
+    ("crates/ui/src/tabs.rs", 1),
+    ("crates/ui/src/theme.rs", 2),
+    ("crates/ui/src/theme/motion.rs", 1),
+    ("crates/ui/src/views/audit/mod.rs", 5),
+    ("crates/ui/src/views/audit/rules.rs", 1),
+    ("crates/ui/src/views/audit/shape.rs", 1),
+    ("crates/ui/src/views/board/jobs.rs", 1),
+    ("crates/ui/src/views/board/mod.rs", 1),
+    ("crates/ui/src/views/board/model.rs", 1),
+    ("crates/ui/src/views/board/model/purpose.rs", 1),
+    ("crates/ui/src/views/calendar/mod.rs", 1),
+    ("crates/ui/src/views/calendar/model.rs", 1),
+    ("crates/ui/src/views/memory/model.rs", 1),
+    ("crates/ui/src/views/monos/editor.rs", 2),
+    ("crates/ui/src/views/projects/mod.rs", 2),
+    ("crates/ui/src/views/projects/model.rs", 1),
+    ("crates/ui/src/views/repo/diff.rs", 2),
+    ("crates/ui/src/views/repo/diff_view.rs", 2),
+    ("crates/ui/src/views/repo/empty.rs", 1),
+    ("crates/ui/src/views/repo/jobs.rs", 2),
+    ("crates/ui/src/views/repo/lint_view.rs", 1),
+    ("crates/ui/src/views/repo/mod.rs", 10),
+    ("crates/ui/src/views/repo/model/blame.rs", 1),
+    ("crates/ui/src/views/repo/model/ci.rs", 1),
+    ("crates/ui/src/views/repo/model/editors.rs", 3),
+    ("crates/ui/src/views/repo/model/explorer.rs", 2),
+    ("crates/ui/src/views/repo/model/history.rs", 1),
+    ("crates/ui/src/views/repo/model/lint.rs", 2),
+    ("crates/ui/src/views/repo/model/markdown.rs", 1),
+    ("crates/ui/src/views/repo/model/mod.rs", 4),
+    ("crates/ui/src/views/repo/model/reveal.rs", 1),
+    ("crates/ui/src/views/repo/model/stash_acts.rs", 2),
+    ("crates/ui/src/views/repo/mr_view.rs", 2),
+    ("crates/ui/src/views/search/mod.rs", 1),
+    ("crates/ui/src/views/search/model.rs", 4),
+    ("crates/ui/src/views/secrets/model.rs", 1),
+    ("crates/ui/src/views/session/gate.rs", 2),
+    ("crates/ui/src/views/session/mod.rs", 5),
+    ("crates/ui/src/views/session/model.rs", 5),
+    ("crates/ui/src/views/session/select.rs", 2),
+    ("crates/ui/src/views/session/slash.rs", 1),
+    ("crates/ui/src/views/session/term.rs", 4),
+    ("crates/ui/src/views/session/transcript.rs", 2),
+    ("crates/ui/src/views/session/transcript/md.rs", 1),
+    ("crates/ui/src/views/session/view.rs", 1),
+    ("crates/ui/src/views/settings/mod.rs", 1),
+    ("crates/ui/src/views/settings/model.rs", 1),
+    ("crates/ui/src/widgets/menu.rs", 1),
+    ("crates/ui/src/widgets/virtual_list.rs", 2),
+    ("crates/ui/src/wiring.rs", 1),
+];
 
 const LINT_BYPASSES: &[&str] = &[
     "allow(unsafe_code",
@@ -284,8 +357,7 @@ const FROZEN_SPACING_COPIES: &[(&str, usize)] = &[];
 const FROZEN_HOVER_READS: &[(&str, usize)] = &[];
 
 /// Raw iced widgets a view builds with its own look instead of asking the kit. Each entry is a
-/// look that is not the kit's and awaits a design decision (architecture/INVENTORY.md, "UI
-/// design system"); none may be added.
+/// look that is not the kit's and awaits a design decision; none may be added.
 const FROZEN_RAW_CHECKBOXES: &[(&str, usize)] = &[("crates/ui/src/views/repo/branch_view.rs", 1)];
 
 const FROZEN_RAW_TEXT_INPUTS: &[(&str, usize)] = &[
@@ -313,8 +385,7 @@ impl Rule {
     fn check(&self, problems: &[String]) {
         assert!(
             problems.is_empty(),
-            "\narchitecture rule broken: {}\n  rule: {}\n  why:  {}\n  read: {README} and \
-             architecture/decisions/0001-architecture-is-checked-by-tests.md\n\n{}\n",
+            "\narchitecture rule broken: {}\n  rule: {}\n  why:  {}\n\n{}\n",
             self.name,
             self.statement,
             self.why,
@@ -729,7 +800,7 @@ fn the_environment_is_read_only_in_the_boot_modules() {
                     only in BOOT_MODULES; the rest of FROZEN_ENVIRONMENT_READS may only shrink",
         why: "a read deep below main is a hidden input: a test reaches the real PATH or HOME, and \
               two layers can disagree about the value. The binary reads once into its \
-              `Environment` and passes values down (decision 0012); `std::env::var` is also \
+              `Environment` and passes values down; `std::env::var` is also \
               disallowed by clippy, but an allow per site made that a suggestion",
     };
     let found = count_matches(
@@ -826,8 +897,14 @@ fn log_calls(text: &str) -> Vec<String> {
 
 /// A field of a log call named like a secret: `token = ..`, `?secret,` or `%password)`.
 fn names_a_secret_field(call: &str) -> Option<&'static str> {
+    names_a_field(call, SECRET_FIELDS)
+}
+
+/// The first of `names` that a log call has as a field: `name = ..`, `?name,` or `%name)`; never
+/// a word inside the message or a longer name.
+fn names_a_field(call: &str, names: &[&'static str]) -> Option<&'static str> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    SECRET_FIELDS.iter().copied().find(|name| {
+    names.iter().copied().find(|name| {
         call.match_indices(name).any(|(at, _)| {
             let before = call[..at].chars().next_back();
             let after = call[at + name.len()..].trim_start().chars().next();
@@ -861,6 +938,64 @@ fn log_calls_carry_no_field_named_like_a_secret() {
         }
     }
     rule.check(&problems);
+}
+
+/// Code that acts for an agent session runs inside `logging::session_span`, which carries the
+/// session and the repository on every line; a call there does not name them again.
+const SESSION_OWNED: &[&str] = &["crates/agents/src/harness/", "crates/agents/src/rpc/server"];
+
+/// Field names the session span owns, in any spelling a call site has used.
+const SPAN_FIELDS: &[&str] = &["session", "session_id", "sid", "repo", "repo_id"];
+
+#[test]
+fn session_code_logs_without_naming_the_session_the_span_carries() {
+    let rule = Rule {
+        name: "the session span owns the session field",
+        statement: "no `tracing::<level>!` call in crates/agents/src/harness or \
+                    crates/agents/src/rpc/server has a field named `session`, `session_id`, \
+                    `sid`, `repo` or `repo_id`",
+        why: "every line logged while acting for a session carries `session=` and `repo=` from \
+              `logging::session_span`; a call that adds its own spelling prints the id twice, \
+              and a different spelling is not found by the one filter",
+    };
+    let mut problems = Vec::new();
+    for (path, text) in production_sources() {
+        if !SESSION_OWNED.iter().any(|home| path.starts_with(home)) {
+            continue;
+        }
+        let kept = production_lines(&text).join("\n");
+        for call in log_calls(&kept) {
+            if let Some(name) = names_a_field(&call, SPAN_FIELDS) {
+                problems.push(format!(
+                    "  {path}: a log call carries `{name}`, the session span owns it: {}",
+                    call.lines().next().unwrap_or_default().trim()
+                ));
+            }
+        }
+    }
+    rule.check(&problems);
+}
+
+#[test]
+fn the_span_field_check_sees_every_spelling_and_ignores_prose() {
+    for call in [
+        "session = %id, \"x\"",
+        "?session_id, \"x\"",
+        "sid = 3, \"x\"",
+        "repo = %r, \"x\"",
+        "\"x\", session",
+    ] {
+        assert!(names_a_field(call, SPAN_FIELDS).is_some(), "{call}");
+    }
+    for call in [
+        "\"session {id} not recorded: {e}\"",
+        "path = %p, \"repo not found\"",
+        "sessions = 3, \"x\"",
+        "self.session = 3",
+        "reporter = %r, \"x\"",
+    ] {
+        assert_eq!(names_a_field(call, SPAN_FIELDS), None, "{call}");
+    }
 }
 
 #[test]
@@ -1077,8 +1212,7 @@ fn colours_are_built_only_in_the_theme() {
                     colour: no `Color::from_rgb*`, `Color::new`, `color!`, `Color { .. }` literal \
                     or six- or eight-digit hex literal; it names a `theme` token",
         why: "a colour typed into a view is a second palette: the Black look, the contrast tests \
-              in theme.rs and a later palette change cannot reach it. A new colour is a token \
-              (decisions/0010)",
+              in theme.rs and a later palette change cannot reach it. A new colour is a token",
     };
     let found = ui_outside(in_theme, builds_colour);
     rule.ratchet(&found, FROZEN_RAW_COLOURS, true, "FROZEN_RAW_COLOURS");
@@ -1246,4 +1380,73 @@ fn the_export_check_sees_modules_items_and_lists() {
     let lib = "mod hidden;\npub mod repo {\n    pub use x::y;\n}\npub use app::run;\n\
                pub use a::{B, c as D};\npub(crate) mod inner;\npub fn go() {}\npub struct S;\n";
     assert_eq!(exported_names(lib), ["repo", "run", "B", "D", "go", "S"]);
+}
+
+fn is_module(item: &str) -> bool {
+    item.split_once("mod ")
+        .is_some_and(|(before, _)| before.split_whitespace().all(|w| w.starts_with("pub")))
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The `#[cfg(test)]` attributes on items other than modules: a test module is wholly test code,
+/// and what sits inside one is not counted.
+fn test_gated_items(text: &str) -> usize {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut found, mut at) = (0, 0);
+    while at < lines.len() {
+        if lines[at].trim() != "#[cfg(test)]" {
+            at += 1;
+            continue;
+        }
+        let indent = indent_of(lines[at]);
+        let mut item = at + 1;
+        while lines
+            .get(item)
+            .is_some_and(|l| l.trim_start().starts_with("#["))
+        {
+            item += 1;
+        }
+        let head = lines.get(item).map_or("", |l| l.trim());
+        if !is_module(head) {
+            found += 1;
+            at = item;
+        } else if head.ends_with('{') {
+            at = (item + 1..lines.len())
+                .find(|&i| indent_of(lines[i]) == indent && lines[i].trim_start().starts_with('}'))
+                .unwrap_or(lines.len());
+        } else {
+            at = item;
+        }
+        at += 1;
+    }
+    found
+}
+
+#[test]
+fn production_code_is_gated_for_tests_only_where_frozen() {
+    let rule = Rule {
+        name: "no code that only tests reach",
+        statement: "production source files carry `#[cfg(test)]` only on the items counted in                     FROZEN_TEST_GATES (test modules are not items)",
+        why: "an item gated for tests is code the product cannot reach: either a test accessor,               or a feature that lost its last caller and is kept alive by its own tests. Decide:               delete the item with its tests, or wire it into the product. A test helper that               belongs to tests goes in a tests file or `testing.rs`",
+    };
+    let found: BTreeMap<String, usize> = production_sources()
+        .into_iter()
+        .map(|(path, text)| (path, test_gated_items(&text)))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    rule.ratchet(&found, FROZEN_TEST_GATES, true, "FROZEN_TEST_GATES");
+}
+
+#[test]
+fn the_test_gate_check_counts_items_and_skips_test_modules() {
+    let text = "#[cfg(test)]\nuse a::b;\nstruct S {\n    #[cfg(test)]\n    f: u8,\n}\n\
+                #[cfg(test)]\n#[allow(dead_code)]\npub(crate) fn g() {}\n\
+                #[cfg(test)]\nmod tests {\n    #[cfg(test)]\n    fn t() {}\n}\n\
+                #[cfg(test)]\npub(crate) mod fixtures;\n\
+                impl S {\n    #[cfg(test)]\n    fn h(&self) {}\n}\n";
+    assert_eq!(test_gated_items(text), 4);
+    assert_eq!(test_gated_items("fn f() {}\n"), 0);
 }

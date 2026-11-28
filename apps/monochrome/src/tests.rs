@@ -301,7 +301,7 @@ fn boot_wiring_reads_no_keyring_and_the_first_need_reads_it_once() {
         .unwrap();
     let slot = VaultSlot::default();
     let vault = lazy_vault(Some(db.clone()), keyring, WAIT, &slot);
-    let config = broker_config(None, None, None);
+    let config = broker_config(&Launch::default());
     let broker = Broker::new(vault.clone(), Arc::new(broker::DenySink), config);
     let resolve: Arc<Resolve> = Arc::new(|_| Err("no settings".into()));
     let hub = Hub::new(rt.handle().clone(), None, resolve).with_vault(vault);
@@ -487,11 +487,13 @@ fn a_failed_install_names_its_step_and_leaves_the_plain_table() {
 #[test]
 fn the_broker_gets_boot_path_and_home_and_nothing_else() {
     let run = tempfile::tempdir().unwrap();
-    let c = broker_config(
-        Some("/usr/bin:/bin".into()),
-        Some("/home/acme".into()),
-        Some(run.path().as_os_str()),
-    );
+    let c = broker_config(&Launch {
+        path: Some("/usr/bin:/bin".into()),
+        home: Some("/home/acme".into()),
+        runtime_dir: Some(run.path().as_os_str().to_owned()),
+        temp_dir: "/boot/temp".into(),
+        ..Launch::default()
+    });
     assert_eq!(c.secret_dir, run.path());
     let env: Vec<(&str, &str)> = c
         .env
@@ -507,8 +509,12 @@ fn the_broker_gets_boot_path_and_home_and_nothing_else() {
         ]
     );
     assert_eq!(c.cwd, PathBuf::from("/home/acme"));
-    let bare = broker_config(None, Some("relative".into()), None);
-    assert_eq!(bare.secret_dir, std::env::temp_dir());
+    let bare = broker_config(&Launch {
+        home: Some("relative".into()),
+        temp_dir: "/boot/temp".into(),
+        ..Launch::default()
+    });
+    assert_eq!(bare.secret_dir, PathBuf::from("/boot/temp"));
     assert_eq!(bare.env.len(), 2, "{:?}", bare.env);
     assert_eq!(bare.cwd, PathBuf::from("/"));
 }
@@ -639,11 +645,11 @@ fn boot_names_every_stored_value_it_cannot_read_and_keeps_the_defaults() {
     let s = Settings::open_at(&db).unwrap();
     drop(s);
     let store = mono_core::store::Store::open(&db).unwrap();
-    for (key, json) in [
-        ("general.log_level", "\"loud\""),
-        ("audit.retention_days", "\"many\""),
+    for (setting, json) in [
+        (mono_core::settings::Setting::LogLevel, "\"loud\""),
+        (mono_core::settings::Setting::AuditRetentionDays, "\"many\""),
     ] {
-        mono_core::store::settings::set_text(store.conn(), "global", key, json).unwrap();
+        setting.plant(store.conn(), json).unwrap();
     }
     let b = read_boot(Some(&db));
     assert_eq!(

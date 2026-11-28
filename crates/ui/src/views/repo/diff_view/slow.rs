@@ -80,9 +80,13 @@ fn diff_job(git: mono_git::run::Git, root: &Path, oid: &str) -> (DiffDoc, Durati
             &git,
             &root,
             (&key, &oid),
-            crate::views::repo::diff::LONG_LINE,
+            (
+                crate::views::repo::diff::LONG_LINE,
+                &crate::pool::Lane::default().token(0),
+            ),
         )
     }))
+    .unwrap()
     .unwrap()
     .unwrap();
     (doc, at.elapsed())
@@ -188,7 +192,7 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
         None,
         Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = m;
     crate::testing::load_fonts();

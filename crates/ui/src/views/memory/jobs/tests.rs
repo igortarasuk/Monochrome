@@ -96,7 +96,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
             Op::Pin,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap(),
         "pinned"
@@ -118,7 +118,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
             Op::Unpin,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap(),
         "unpinned"
@@ -129,7 +129,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
             Op::Delete,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap(),
         "deleted"
@@ -140,7 +140,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
             Op::Pin,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap_err(),
         "the record is gone"
@@ -152,7 +152,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
             Op::Delete,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap(),
         "deleted"
@@ -163,7 +163,7 @@ fn pin_unpin_and_delete_change_the_record() {
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
             Op::ShareTo,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .is_err()
     );
@@ -191,7 +191,7 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
             (f.repo.id, &who),
             &id,
             Op::KeepPersonal,
-            &Trust::default()
+            &crate::testing::trust()
         )
         .unwrap(),
         "kept personal"
@@ -202,7 +202,7 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
         (f.repo.id, &who),
         &id,
         Op::PublishTeam,
-        &Trust::default(),
+        &crate::testing::trust(),
     )
     .unwrap();
     assert_eq!(shown(&f), (Some(Audience::Team), Op::KeepPersonal));
@@ -230,18 +230,25 @@ fn restructure_reads_the_projects_sessions() {
         std::time::Duration::from_secs(20),
     )
     .unwrap();
-    let said = restructure(Some(f.db.as_path()), f.repo.id).unwrap();
+    let said = restructure(
+        Some(f.db.as_path()),
+        &crate::testing::git_search(),
+        f.repo.id,
+    )
+    .unwrap();
     assert_eq!(
         said,
         "restructured: 0 sessions, 0 file pairs, 0 stale changed"
     );
-    assert!(restructure(None, f.repo.id).is_err());
+    assert!(restructure(None, &crate::testing::git_search(), f.repo.id).is_err());
 }
 
 fn store_rules(f: &Fx, rules: &[mono_core::redact::Rule]) {
     let text = serde_json::to_string(&serde_json::to_string(rules).unwrap()).unwrap();
     let store = Store::open(&f.db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use mono_core::process::Program;
@@ -56,6 +56,8 @@ pub fn parse(stdout: &[u8]) -> Option<(String, Vec<String>)> {
 #[derive(Clone, Debug)]
 pub struct Claude {
     pub runner: Program,
+    /// The directory the one-shot child runs in.
+    pub cwd: PathBuf,
 }
 
 impl Claude {
@@ -83,14 +85,7 @@ impl Claude {
         ];
         let runner = self.runner.clone();
         let text = prompt(title, description, projects, tags);
-        let cwd = std::env::temp_dir();
-        match runner.run_stdin(
-            Path::new(&cwd),
-            &argv,
-            text.as_bytes(),
-            TIMEOUT,
-            Some(OUTPUT_MAX),
-        ) {
+        match runner.run_stdin(&self.cwd, &argv, text.as_bytes(), TIMEOUT, Some(OUTPUT_MAX)) {
             Ok(out) if out.status.success() => {
                 let got = parse(&out.stdout);
                 if got.is_none() {

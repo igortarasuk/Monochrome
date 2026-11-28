@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 
+use mono_core::environment::Launch;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::Value;
 
@@ -25,7 +26,13 @@ const SETTINGS_PAGE: &str = "kcm_notifications";
 static CLICKS: Mutex<VecDeque<Target>> = Mutex::new(VecDeque::new());
 static SHOWN: Mutex<Option<HashMap<u32, Target>>> = Mutex::new(None);
 static BUS: OnceLock<Option<Connection>> = OnceLock::new();
-static BADGE: OnceLock<Sender<usize>> = OnceLock::new();
+static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+
+/// What `initialize` hands the bridge: the dock badge channel and the Plasma settings file.
+struct Bridge {
+    badge: Sender<usize>,
+    plasma_rc: Option<PathBuf>,
+}
 
 fn bus() -> Option<&'static Connection> {
     BUS.get_or_init(|| Connection::session().ok()).as_ref()
@@ -36,7 +43,7 @@ fn server(bus: &Connection) -> Option<Proxy<'static>> {
 }
 
 fn plasma_rc() -> Option<PathBuf> {
-    std::env::home_dir().map(|h| h.join(".config/plasmanotifyrc"))
+    BRIDGE.get()?.plasma_rc.clone()
 }
 
 pub(crate) fn popups_off(rc: &str) -> bool {
@@ -139,15 +146,24 @@ fn badge_loop(bus: &'static Connection, counts: &Receiver<usize>) {
     }
 }
 
-pub(crate) fn initialize() -> bool {
+pub(crate) fn initialize(launch: &Launch) -> bool {
     if cfg!(test) {
         return false;
     }
-    if BADGE.get().is_some() {
+    if BRIDGE.get().is_some() {
         return true;
     }
+    let plasma_rc = launch
+        .home
+        .as_deref()
+        .filter(|h| !h.is_empty())
+        .map(|h| Path::new(h).join(".config/plasmanotifyrc"));
     let (tx, rx) = mpsc::channel();
-    if BADGE.set(tx).is_err() {
+    let bridge = Bridge {
+        badge: tx,
+        plasma_rc,
+    };
+    if BRIDGE.set(bridge).is_err() {
         return true;
     }
     let started = std::thread::Builder::new()
@@ -241,8 +257,8 @@ pub(crate) fn drain_clicks() -> Vec<Target> {
 }
 
 pub(crate) fn set_dock_badge(count: usize) {
-    if let Some(tx) = BADGE.get() {
-        let _ = tx.send(count);
+    if let Some(bridge) = BRIDGE.get() {
+        let _ = bridge.badge.send(count);
     }
 }
 

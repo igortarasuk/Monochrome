@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use mono_core::domain::{Repo, RepoId, SessionId, Stage, Task, TaskId, Workstream, WorkstreamId};
+use mono_core::settings::State;
 use mono_core::store::{Store, sessions, workstreams};
 use mono_git::base::{Memo, Notice};
 use mono_git::run::Git;
@@ -347,11 +348,10 @@ fn read_start(store: &Store, req: &Request<'_>) -> Result<Read, Refusal> {
     })
 }
 
-const MEMO_KEY: &str = "base_refresh_memo";
-
 fn load_memo(store: &Store, repo: RepoId) -> Memo {
     let scope = mono_core::settings::Scope::Repo(repo).text();
-    mono_core::store::settings::get_text(store.conn(), &scope, MEMO_KEY)
+    State::BaseRefreshMemo
+        .read(store.conn(), &scope)
         .ok()
         .flatten()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -363,7 +363,8 @@ fn save_memo(store: &Store, repo: RepoId, memo: &Memo) {
     let saved = serde_json::to_string(memo)
         .map_err(mono_core::err::text)
         .and_then(|json| {
-            mono_core::store::settings::set_text(store.conn(), &scope, MEMO_KEY, &json)
+            State::BaseRefreshMemo
+                .write(store.conn(), &scope, &json)
                 .map_err(mono_core::err::text)
         });
     if let Err(e) = saved {

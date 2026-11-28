@@ -22,6 +22,15 @@ a minor release can contain breaking changes.
 
 ### Fixed
 
+- Secrets in task and session titles, prompts, review comments, skills and infrastructure notes
+  are masked again where only the dropped heuristics used to catch them: `--private-key 0x…` and
+  other secret flags followed by a space, keys such as `SIGNING_KEY`, `VALIDATOR_KEY`, `MNEMONIC`,
+  `AccountKey` or `secret_id`, a BIP-39 mnemonic under such a name, `password: …` in the middle of
+  a line, and PGP private key blocks; hashes, ids, addresses and `cache_key`-style names stay whole.
+- Two tasks whose titles differ only by a long token (a 64-hex transaction hash, a UUID, a long
+  identifier) no longer get the same branch name: an over-long word is cut to its head instead of
+  dropped, and a name that had to cut the title ends in a short digest of it. Names of titles that
+  fit in 60 characters are unchanged; a task whose title was cut gets a new proposed name.
 - A tab strip with more tabs than fit no longer jitters left and right after a tab opens.
 - Times are shown in the offset they had at that moment, not today's: a summer audit event no
   longer appears an hour off in winter, and "today", "7 days", the calendar day and "mute until

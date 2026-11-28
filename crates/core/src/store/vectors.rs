@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 use super::codec::{Error, Result, ts_text, uuid_text};
 use crate::domain::RepoId;
 use crate::embed::cosine;
+use crate::settings::State;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -290,18 +291,15 @@ pub fn note_item(conn: &Connection, event: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-pub const HOST_KEY: &str = "memory.embed_host";
-pub const MODEL_KEY: &str = "memory.embed_model";
-const GLOBAL: &str = "global";
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Embedding {
     pub host: Option<String>,
     pub model: Option<String>,
 }
 
-fn text_of(conn: &Connection, key: &str) -> Result<Option<String>> {
-    Ok(super::settings::get_text(conn, GLOBAL, key)?
+fn text_of(conn: &Connection, state: State) -> Result<Option<String>> {
+    Ok(state
+        .read_global(conn)?
         .and_then(|j| serde_json::from_str::<String>(&j).ok())
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty()))
@@ -309,17 +307,17 @@ fn text_of(conn: &Connection, key: &str) -> Result<Option<String>> {
 
 pub fn embedding(conn: &Connection) -> Result<Embedding> {
     Ok(Embedding {
-        host: text_of(conn, HOST_KEY)?,
-        model: text_of(conn, MODEL_KEY)?,
+        host: text_of(conn, State::EmbedHost)?,
+        model: text_of(conn, State::EmbedModel)?,
     })
 }
 
 pub fn set_embedding(conn: &Connection, e: &Embedding) -> Result<()> {
-    for (key, value) in [(HOST_KEY, &e.host), (MODEL_KEY, &e.model)] {
+    for (state, value) in [(State::EmbedHost, &e.host), (State::EmbedModel, &e.model)] {
         match value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-            Some(v) => super::settings::set_text(conn, GLOBAL, key, &serde_json::to_string(v)?)?,
+            Some(v) => state.write_global(conn, &serde_json::to_string(v)?)?,
             None => {
-                super::settings::delete(conn, GLOBAL, key)?;
+                state.clear_global(conn)?;
             }
         }
     }

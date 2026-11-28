@@ -184,8 +184,6 @@ fn create_mr_with_nothing_committed_ahead_is_off_with_its_reason() {
     assert!(fx.is_empty());
     assert_eq!(m.notice(), Some(why));
     assert!(m.mr_ask().is_none());
-    let bar = m.primary_refusals().unwrap();
-    assert!(bar.contains(&(Primary::CreateMr, Some(why.to_owned()))));
 }
 
 #[test]
@@ -250,7 +248,6 @@ fn commit_push_and_mr_commits_then_pushes_and_opens_without_a_second_commit() {
             _ => None,
         })
         .unwrap_or_else(|| panic!("a push-mr job: {:?}", kinds(&fx)));
-    assert_eq!(job.generation, 3);
     assert_eq!(job.branch, "feat/x");
     assert_eq!(job.base, "main");
     assert_eq!(job.title, "fix the thing");

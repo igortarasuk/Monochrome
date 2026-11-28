@@ -257,20 +257,22 @@ fn a_layout_round_trips_through_the_settings_and_a_bad_one_is_dropped() {
         r#"{"root":{"Split":{"id":1,"axis":"Row","ratio":1.5,"first":{"Leaf":{"id":0,"tabs":[],"active":0}},"second":{"Leaf":{"id":2,"tabs":[],"active":0}}}},"focus":0,"next_id":3}"#,
         r#"{"root":{"Split":{"id":0,"axis":"Row","ratio":0.5,"first":{"Leaf":{"id":0,"tabs":[],"active":0}},"second":{"Leaf":{"id":2,"tabs":[],"active":0}}}},"focus":0,"next_id":3}"#,
     ];
-    crate::store::settings::set_text(
-        conn,
-        "repo-4",
-        KEY,
-        r#"{"root":{"Leaf":{"id":0,"tabs":["a","b"],"active":7}},"focus":0,"next_id":1}"#,
-    )
-    .unwrap();
+    crate::settings::State::Splits
+        .write(
+            conn,
+            "repo-4",
+            r#"{"root":{"Leaf":{"id":0,"tabs":["a","b"],"active":7}},"focus":0,"next_id":1}"#,
+        )
+        .unwrap();
     let clamped = load::<String>(&store, "repo-4").unwrap();
     assert_eq!(
         clamped.focused().active_tab().map(String::as_str),
         Some("b")
     );
     for text in bad {
-        crate::store::settings::set_text(conn, "repo-3", KEY, text).unwrap();
+        crate::settings::State::Splits
+            .write(conn, "repo-3", text)
+            .unwrap();
         assert_eq!(load::<String>(&store, "repo-3"), None, "{text}");
     }
 }

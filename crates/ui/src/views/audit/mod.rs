@@ -72,6 +72,7 @@ pub(crate) struct AuditView {
     db: Option<PathBuf>,
     zone: LocalZone,
     gate: Option<Arc<Gatekeeper>>,
+    git_path: std::ffi::OsString,
     pub(crate) model: AuditModel,
     stream: VirtualList,
     panes: [VirtualList; 5],
@@ -96,6 +97,7 @@ impl AuditView {
             db,
             zone,
             gate: trust.gate,
+            git_path: trust.git_path,
             model: AuditModel::default(),
             stream: VirtualList::token(STREAM, Look::row2),
             panes: PANE_LISTS.map(|id| VirtualList::rows(id).tracking_width()),
@@ -291,8 +293,9 @@ impl AuditView {
                 at,
             } => {
                 let db = self.db.clone();
+                let git_path = self.git_path.clone();
                 self.pool.task(
-                    move || jobs::commit(db.as_deref(), &root, path.as_deref(), &at),
+                    move || jobs::commit(db.as_deref(), &git_path, &root, path.as_deref(), &at),
                     move |r| {
                         Msg::Model(M::Committed {
                             generation,

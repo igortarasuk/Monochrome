@@ -155,7 +155,7 @@ fn the_tab_shows_rendering_then_the_document_and_its_notice() {
         None,
         crate::pool::Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     let rel = "a.md";
@@ -224,7 +224,7 @@ fn previewed() -> (RepoView, tokio::runtime::Runtime, model::PreviewJob) {
         None,
         crate::pool::Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     v.model.update(model::Msg::OpenAt("a.md".into(), 1));

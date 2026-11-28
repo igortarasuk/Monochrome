@@ -1,4 +1,6 @@
 mod assign;
+mod mnemonic;
+mod named;
 mod pass_arg;
 mod password;
 #[cfg(test)]
@@ -84,8 +86,8 @@ pub(crate) fn all_ids() -> Vec<String> {
 fn source(id: &str) -> Option<&'static str> {
     Some(match id {
         "pk-block" => concat!(
-            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[ \t]*\r?\n?",
-            r"((?s:.*?))\r?\n?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)"
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[ \t]*\r?\n?",
+            r"((?s:.*?))\r?\n?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)"
         ),
         "aws-key" => r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
         "github" => r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,})",
@@ -132,7 +134,7 @@ pub(crate) fn find(id: &str, text: &str, surface: Surface) -> Vec<(usize, usize)
     }
     match id {
         "assign" => assign::assigned(text, surface),
-        "pass-arg" => pass_arg::find(text),
+        "pass-arg" => pass_arg::find(text, surface),
         "url-userinfo" => userinfo(text, precise),
         "auth-header" => auth_header(text, surface),
         "netrc" => netrc(text),

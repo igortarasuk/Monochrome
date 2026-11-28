@@ -187,7 +187,7 @@ fn import_skill(
     let conn = store.conn();
     let who = profiles::Profiled::Only(r.profile.map(str::to_owned));
     if let Some(have) = skills::get_by_name_as(conn, Some(r.repo), &who, name)? {
-        return Ok(if have.body == *Redacted::archive(body) {
+        return Ok(if have.body == *Redacted::precise(body) {
             Imported::Same
         } else {
             Imported::Clash

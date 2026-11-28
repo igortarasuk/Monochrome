@@ -74,13 +74,15 @@ impl App {
             self.runners.clone(),
             self.pool.0.clone(),
         );
+        let search = self.agents.launch.search_path();
         let mut tasks = Vec::new();
         if let Some((seq, key)) = mr {
             let (db, bus, runners, handle) =
                 (db.clone(), bus.clone(), runners.clone(), handle.clone());
+            let search = search.clone();
             tasks.push(Task::perform(
                 self.pool
-                    .run(move || refresher::start(&db, bus, runners, &key, &handle)),
+                    .run(move || refresher::start(&db, &search, bus, runners, &key, &handle)),
                 move |r| {
                     Message::RefresherStarted(seq, r.unwrap_or(Err("the start job died".into())))
                 },
@@ -90,7 +92,7 @@ impl App {
             let cache = self.pipeline_cache.clone();
             tasks.push(Task::perform(
                 self.pool.run(move || {
-                    refresher::pipeline::start(&db, &bus, runners, cache, &key, &handle)
+                    refresher::pipeline::start(&db, &search, &bus, runners, cache, &key, &handle)
                 }),
                 move |r| {
                     let died = Err("the start job died".into());

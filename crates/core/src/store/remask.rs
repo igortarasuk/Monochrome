@@ -68,7 +68,16 @@ pub(crate) const MASKED: &[Masked] = &[
         &[("argv", Argv, Archive), ("reason", Plain, Archive)],
     ),
     plain("planning_time_entries", &[("note", Plain, Precise)]),
-    plain("review_comment", &[("body", Plain, Precise)]),
+    plain(
+        "review_comment",
+        &[
+            ("body", Plain, Precise),
+            ("hunk", Plain, Precise),
+            ("anchor", Plain, Precise),
+            ("anchor_before", Plain, Precise),
+            ("anchor_after", Plain, Precise),
+        ],
+    ),
     Masked {
         table: "memory",
         columns: &[("text", Plain, Archive)],

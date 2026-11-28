@@ -3452,6 +3452,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mono-sync-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "mono-core",
+ "mono-git",
+ "mono-sync",
+ "rcgen",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "uuid",
+ "x509-parser",
+]
+
+[[package]]
 name = "mono-ui"
 version = "0.1.0"
 dependencies = [
@@ -3473,6 +3501,7 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "png 0.18.1",
  "pulldown-cmark",
+ "rcgen",
  "rfd",
  "rusqlite",
  "serde",

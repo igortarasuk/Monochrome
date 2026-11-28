@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -108,7 +109,7 @@ fn marks(store: &Store) -> Result<HashMap<String, Mark>, String> {
 pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
-    zone: &LocalZone,
+    (zone, git_path): (&LocalZone, &OsStr),
 ) -> Result<Arc<SkillsDoc>, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
@@ -127,7 +128,7 @@ pub(crate) fn load(
         .into_iter()
         .map(|v| (v.skill, v))
         .collect();
-    let git = git_for(db).ok();
+    let git = git_for(db, git_path).ok();
     let head = git
         .as_ref()
         .and_then(|g| skills::head_blobs(g, &r, &all).ok())
@@ -168,7 +169,7 @@ pub(crate) fn run(
 ) -> Result<String, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
-    let git = git_for(db)?;
+    let git = git_for(db, &trust.git_path)?;
     let live: Vec<_> = if op == Op::Delete {
         shares::live_out(store.conn(), "skill", &id.0.to_string())
             .map_err(line)?

@@ -293,13 +293,6 @@ pub(crate) fn merge_statuses(old: &[(Tool, ToolStatus)], end: &LintEnd) -> Vec<(
 }
 
 #[derive(Debug, Default)]
-struct FileLint {
-    marks: Vec<LineMark>,
-    #[cfg(test)]
-    counts: LintCounts,
-}
-
-#[derive(Debug, Default)]
 pub(super) struct Lint {
     running: bool,
     again: Option<(bool, LintScope)>,
@@ -308,11 +301,9 @@ pub(super) struct Lint {
     stale_all: Option<u64>,
     found: Option<(u64, Arc<Vec<Diagnostic>>)>,
     statuses: (u64, Vec<(Tool, ToolStatus)>),
-    files: HashMap<String, FileLint>,
+    files: HashMap<String, Vec<LineMark>>,
     totals: LintCounts,
     rows: Vec<ProblemRow>,
-    #[cfg(test)]
-    folded: bool,
     scanned: bool,
 }
 
@@ -329,15 +320,7 @@ impl Lint {
         }
         self.files = by_file
             .into_iter()
-            .map(|(rel, list)| {
-                let marks = line_marks(&list);
-                let file = FileLint {
-                    marks,
-                    #[cfg(test)]
-                    counts: LintCounts::of(list.iter().copied()),
-                };
-                (rel, file)
-            })
+            .map(|(rel, list)| (rel, line_marks(&list)))
             .collect();
         self.totals = LintCounts::of(found);
         self.rows = problem_rows(found, &self.statuses.1);
@@ -346,7 +329,7 @@ impl Lint {
 
 impl RepoModel {
     pub(crate) fn lint_marks(&self, rel: &str) -> &[LineMark] {
-        self.lint.files.get(rel).map_or(&[], |f| f.marks.as_slice())
+        self.lint.files.get(rel).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn lint_marks_shown(&self, rel: &str) -> &[LineMark] {
@@ -369,14 +352,6 @@ impl RepoModel {
         Some((mark.severity, mark.text.lines().next().unwrap_or_default()))
     }
 
-    #[cfg(test)]
-    pub(crate) fn lint_counts(&self, rel: &str) -> LintCounts {
-        self.lint
-            .files
-            .get(rel)
-            .map_or_else(Default::default, |f| f.counts)
-    }
-
     pub(crate) fn lint_totals(&self) -> LintCounts {
         self.lint.totals
     }
@@ -397,11 +372,6 @@ impl RepoModel {
 
     pub(crate) fn problems_generation(&self) -> u64 {
         self.lint.found.as_ref().map_or(0, |(g, _)| *g)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn problems_open(&self) -> bool {
-        !self.lint.folded
     }
 
     pub(crate) fn lint_running(&self) -> bool {
@@ -496,11 +466,6 @@ impl RepoModel {
                 self.lint.rebuild();
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn toggle_problems(&mut self) {
-        self.lint.folded = !self.lint.folded;
     }
 
     pub(super) fn open_problem(

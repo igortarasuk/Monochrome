@@ -25,8 +25,6 @@ pub(crate) struct MrAsk {
 
 #[derive(Clone, Debug)]
 pub(crate) struct MrJob {
-    #[cfg(test)]
-    pub generation: u64,
     pub branch: String,
     pub policy: Policy,
     pub base: String,
@@ -262,8 +260,6 @@ impl RepoModel {
             finished: false,
         });
         vec![Effect::PushMr(Box::new(MrJob {
-            #[cfg(test)]
-            generation,
             branch: ask.branch,
             policy,
             base: ask.base.trim().to_owned(),
@@ -585,7 +581,6 @@ mod tests {
         m.update(Msg::MrBase(" release ".into()));
         let fx = answer(&mut m, 1, true);
         let j = job(&fx);
-        assert_eq!(j.generation, 1);
         assert_eq!(j.branch, "feat/x");
         assert_eq!((j.title.as_str(), j.base.as_str()), ("fix it", "release"));
         assert_eq!(

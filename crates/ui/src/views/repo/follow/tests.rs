@@ -27,7 +27,7 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)
@@ -810,7 +810,7 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     v.session = Some(s);
@@ -1123,7 +1123,7 @@ fn a_session_opened_from_the_list_shows_its_own_folder_after_it_committed() {
         None,
         Pool::new(rt.handle().clone()),
         Bus::new(),
-        crate::wiring::AgentWiring::default(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     v.session = Some(s);

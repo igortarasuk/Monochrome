@@ -23,6 +23,13 @@ impl Caller {
     pub(super) fn session(self) -> Option<SessionId> {
         self.session
     }
+
+    /// The span a call acts in: the proven session's, or none for an engineer's helper.
+    pub(super) fn span(self) -> tracing::Span {
+        self.session.map_or_else(tracing::Span::none, |id| {
+            mono_core::logging::session_span(id.0, None::<&str>)
+        })
+    }
 }
 
 #[cfg(test)]

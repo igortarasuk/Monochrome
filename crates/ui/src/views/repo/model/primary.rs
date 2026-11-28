@@ -38,11 +38,6 @@ impl Primary {
             Primary::CreateMr => "Create MR",
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn on_bar(self) -> bool {
-        self != Primary::Push
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,18 +92,6 @@ pub(crate) fn refusal(act: Primary, snapshot: &Snapshot, policy: &Policy) -> Opt
 }
 
 impl RepoModel {
-    #[cfg(test)]
-    pub(crate) fn primary_refusals(&self) -> Option<Vec<(Primary, Option<String>)>> {
-        let snap = self.snapshot.as_ref()?;
-        Some(
-            Primary::ALL
-                .iter()
-                .filter(|p| p.on_bar())
-                .map(|p| (*p, self.act_refusal(*p, snap)))
-                .collect(),
-        )
-    }
-
     pub(super) fn act_refusal(&self, act: Primary, snap: &Snapshot) -> Option<String> {
         refusal(act, snap, &self.policy()).or_else(|| {
             (act == Primary::CreateMr)
@@ -257,13 +240,9 @@ mod tests {
     }
 
     #[test]
-    fn titles_ops_and_the_bar() {
-        let bar: Vec<&str> = Primary::ALL
-            .iter()
-            .filter(|p| p.on_bar())
-            .map(|p| p.title())
-            .collect();
-        assert_eq!(bar, ["Fetch", "Pull", "Create MR"]);
+    fn titles_and_ops() {
+        let titles: Vec<&str> = Primary::ALL.iter().map(|p| p.title()).collect();
+        assert_eq!(titles, ["Fetch", "Pull", "Push", "Create MR"]);
         let ops: Vec<Op> = Primary::ALL.iter().map(|p| p.op()).collect();
         assert_eq!(ops, [Op::Fetch, Op::Pull, Op::Push, Op::CreateMr]);
     }
@@ -577,12 +556,13 @@ mod tests {
 
     #[test]
     fn refusals_for_the_bar_and_the_default_branch_warning() {
-        assert!(RepoModel::default().primary_refusals().is_none());
         let m = model(on("feat"), policy(false));
-        let r = m.primary_refusals().unwrap();
-        assert_eq!(r.len(), 3);
-        assert_eq!(r[0], (Primary::Fetch, None));
-        assert!(r[2].1.is_none(), "create MR is offered on a branch");
+        let snap = m.snapshot.as_ref().unwrap();
+        assert_eq!(m.act_refusal(Primary::Fetch, snap), None);
+        assert!(
+            m.act_refusal(Primary::CreateMr, snap).is_none(),
+            "create MR is offered on a branch"
+        );
         assert_eq!(m.warning(), None);
         let rebasing_main = HeadState::Rebasing {
             onto: "c0ffee".into(),

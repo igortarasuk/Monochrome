@@ -3,12 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use mono_core::store::migration::{self, Ladder, Step};
+use mono_sync::proto::{Reason, Row, personal};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-
-use crate::proto::{Reason, Row};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -135,7 +134,7 @@ fn directory(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 fn open(path: &Path, ladder: &Ladder) -> Result<Connection> {
-    crate::queue::private_db(path)?;
+    mono_sync::queue::private_db(path)?;
     let mut conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
@@ -227,10 +226,6 @@ fn has_devices(c: &Connection, user: &str) -> Result<bool> {
     )
     .optional()?
     .is_some())
-}
-
-pub fn personal(user: &str) -> String {
-    format!("personal:{user}")
 }
 
 impl Directory {
@@ -610,7 +605,7 @@ impl std::fmt::Debug for SqliteLogs {
 
 impl SqliteLogs {
     pub fn new(dir: &Path) -> Result<Self> {
-        crate::queue::private_dir(dir)?;
+        mono_sync::queue::private_dir(dir)?;
         Ok(Self {
             dir: dir.to_owned(),
             open: Mutex::new(BTreeMap::new()),
@@ -700,7 +695,6 @@ impl TenantLog for SqliteLogs {
 }
 
 mod members;
-pub use members::{Member, MemberDevice, Target};
 
 #[cfg(test)]
 mod tests;

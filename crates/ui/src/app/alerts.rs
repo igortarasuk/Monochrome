@@ -125,7 +125,7 @@ impl App {
         let mut tasks = Vec::new();
         if !self.alerts.ready {
             self.alerts.ready = true;
-            if notify::initialize() {
+            if notify::initialize(&self.agents.launch) {
                 notify::set_dock_badge(0);
                 tasks.push(ask_permission(&self.pool, false));
             }

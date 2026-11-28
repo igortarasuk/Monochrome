@@ -957,7 +957,7 @@ fn sync_keys() -> mono_sync::control::Keys {
 
 fn sync_snap(app: &mut App, status: mono_sync::queue::Status) {
     use crate::views::settings::sync::{Msg as S, Snap};
-    use mono_sync::store::{Member, MemberDevice};
+    use mono_sync::proto::{Member, MemberDevice};
     let snap = Snap {
         dir: "/tmp/sync".into(),
         enrolled: true,
@@ -1010,16 +1010,15 @@ fn mem_sync_ca(good: bool) -> App {
     black(&mut app);
     settings_with(&mut app, ids[0], "Sync");
     let now = time::OffsetDateTime::now_utc();
-    let ca = mono_sync::pki::Ca::generate_for(
+    let ca = crate::testing::ca::Ca::generate_for(
         "mono-sync CA",
         &["sync.local".into(), "10.0.0.5".into()],
         now,
-    )
-    .unwrap();
+    );
     let pem = if good {
         ca.pem().to_owned()
     } else {
-        ca.server(&["sync.local".into()], now).unwrap().cert_pem
+        ca.server_pem(&["sync.local".into()], now)
     };
     let sync = &mut app.settings.sync;
     sync.snap = Some(Ok(Arc::new(Snap::default())));

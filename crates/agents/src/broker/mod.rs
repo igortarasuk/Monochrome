@@ -60,8 +60,8 @@ pub struct Config {
     pub secret_dir: PathBuf,
 }
 
-pub fn secret_dir(runtime: Option<&std::ffi::OsStr>) -> PathBuf {
-    file::base(runtime)
+pub fn secret_dir(runtime: Option<&std::ffi::OsStr>, temp: &Path) -> PathBuf {
+    file::base(runtime, temp)
 }
 
 pub fn sweep_secret_files(secret_dir: &Path) -> usize {

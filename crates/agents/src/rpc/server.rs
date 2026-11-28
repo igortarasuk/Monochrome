@@ -25,6 +25,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
+use tracing::Instrument as _;
 
 use super::proto::{self, MAX_LINE, PROTOCOL, RpcError};
 use crate::audit::{AuditStore, Filters};
@@ -477,13 +478,17 @@ async fn dispatch(
     let Some(route) = route(spec.name) else {
         return Err(RpcError::not_implemented(spec.name));
     };
-    match route {
-        Route::SecretReveal => reveal(state, caller, &params).await,
-        Route::SecretRun => secret_run(state, caller, &params, gone)
-            .await
-            .map(Answer::Json),
-        _ => routed(state, route, caller, params).await.map(Answer::Json),
-    }
+    let span = caller.span();
+    let work = async {
+        match route {
+            Route::SecretReveal => reveal(state, caller, &params).await,
+            Route::SecretRun => secret_run(state, caller, &params, gone)
+                .await
+                .map(Answer::Json),
+            _ => routed(state, route, caller, params).await.map(Answer::Json),
+        }
+    };
+    work.instrument(span).await
 }
 
 async fn secret_run(
@@ -510,12 +515,12 @@ async fn reveal(
     let name: String = field(p, "name")?;
     let into: Option<String> = field(p, "into")?;
     let (broker, caller) = secret_caller(state, who).await?;
-    let shown = tokio::task::spawn_blocking(move || {
+    let shown = tokio::task::spawn_blocking(mono_core::logging::inherit(move || {
         let value = broker
             .reveal_into(&name, &caller, into.as_deref())
             .map_err(broker_error)?;
         Ok::<_, RpcError>(Answer::Revealed { name, value })
-    })
+    }))
     .await
     .map_err(panicked)??;
     Ok(shown)
@@ -686,12 +691,12 @@ async fn secret_caller(
         .clone()
         .ok_or_else(|| RpcError::internal("the secret broker is not running"))?;
     let store = state.store.clone();
-    let caller = tokio::task::spawn_blocking(move || {
+    let caller = tokio::task::spawn_blocking(mono_core::logging::inherit(move || {
         resolve_caller(
             &store.lock().unwrap_or_else(PoisonError::into_inner),
             who.session(),
         )
-    })
+    }))
     .await
     .map_err(panicked)??;
     Ok((broker, caller))
@@ -758,7 +763,9 @@ where
     F: FnOnce() -> Result<T, RpcError> + Send + 'static,
     T: Send + 'static,
 {
-    let out = tokio::task::spawn_blocking(f).await.map_err(panicked)??;
+    let out = tokio::task::spawn_blocking(mono_core::logging::inherit(f))
+        .await
+        .map_err(panicked)??;
     serde_json::to_value(out).map_err(internal)
 }
 

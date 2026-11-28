@@ -595,7 +595,10 @@ impl Scratch {
         let d = jobs::load(
             Some(&self.db),
             (self.repo.id, &mono_core::store::profiles::Profiled::Any),
-            &mono_core::zone::LocalZone::utc(),
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            ),
         )
         .unwrap();
         let seen = d.row(id).map(|r| r.seen.clone()).unwrap_or_default();
@@ -605,7 +608,7 @@ impl Scratch {
             id,
             op,
             &seen,
-            &Trust::default(),
+            &crate::testing::trust(),
         )
     }
 }
@@ -617,7 +620,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
     let d = jobs::load(
         Some(&s.db),
         (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-        &mono_core::zone::LocalZone::utc(),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     assert_eq!(d.repo, s.repo.id);
@@ -628,7 +634,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
     let err = jobs::load(
         Some(&s.db),
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
-        &mono_core::zone::LocalZone::utc(),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap_err();
     assert_eq!(err, "the project is gone");
@@ -636,7 +645,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
         jobs::load(
             None,
             (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-            &mono_core::zone::LocalZone::utc()
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            )
         )
         .is_err()
     );
@@ -661,7 +673,10 @@ fn accepting_a_draft_reviews_it_and_materialise_writes_the_file() {
     let d = jobs::load(
         Some(&s.db),
         (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-        &mono_core::zone::LocalZone::utc(),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     let r = d.row(k.id).unwrap();
@@ -721,7 +736,7 @@ fn a_press_on_text_the_store_no_longer_holds_does_nothing() {
             k.id,
             op,
             seen,
-            &Trust::default(),
+            &crate::testing::trust(),
         )
     };
     for op in [Op::Accept, Op::Reject] {
@@ -782,13 +797,18 @@ fn a_draft_from_the_board_is_reviewed_goes_stale_and_comes_back_regenerated() {
         stage: Stage::Merged,
     };
     workstreams::insert(store.conn(), &ws).unwrap();
-    let (repo, id) = crate::views::board::jobs::make_skill(Some(&s.db), ws.id).unwrap();
+    let (repo, id) =
+        crate::views::board::jobs::make_skill(Some(&s.db), &crate::testing::git_search(), ws.id)
+            .unwrap();
     assert_eq!(repo, s.repo.id);
     let load = || {
         jobs::load(
             Some(&s.db),
             (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-            &mono_core::zone::LocalZone::utc(),
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            ),
         )
         .unwrap()
     };
@@ -843,7 +863,10 @@ fn the_page_lists_only_the_window_profiles_skills_and_exports_under_it() {
     let d = jobs::load(
         Some(&s.db),
         (s.repo.id, &as_work),
-        &mono_core::zone::LocalZone::utc(),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     assert!(
@@ -853,7 +876,10 @@ fn the_page_lists_only_the_window_profiles_skills_and_exports_under_it() {
     let any = jobs::load(
         Some(&s.db),
         (s.repo.id, &Profiled::Any),
-        &mono_core::zone::LocalZone::utc(),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     assert!(any.row(work.id).is_some() && any.row(home.id).is_some());

@@ -1,3 +1,4 @@
+pub(crate) mod ca;
 pub(crate) mod geometry;
 
 use iced::Task;
@@ -44,7 +45,7 @@ pub(crate) fn idle_ties() -> crate::wiring::Ties {
     let pool = crate::pool::Pool::new(rt.handle().clone());
     std::mem::forget(rt);
     crate::wiring::Ties {
-        wiring: crate::wiring::AgentWiring::default(),
+        wiring: wiring(),
         bus: mono_core::events::Bus::new(),
         pool,
     }
@@ -142,6 +143,32 @@ pub(crate) fn editor_model(rel: &str, text: &str) -> mono_core::editor::EditorMo
     m
 }
 
+/// A search path that holds git, for the jobs that look it up instead of reading `PATH`.
+pub(crate) fn git_search() -> std::ffi::OsString {
+    let git = mono_git::run::Git::locate().expect("git on PATH");
+    git.binary
+        .parent()
+        .expect("a directory")
+        .as_os_str()
+        .to_owned()
+}
+
+/// A wiring whose launch finds git, for the views whose jobs look it up.
+pub(crate) fn wiring() -> crate::wiring::AgentWiring {
+    crate::wiring::AgentWiring::default().with_launch(mono_core::environment::Launch {
+        path: Some(git_search()),
+        ..Default::default()
+    })
+}
+
+/// A `Trust` whose jobs find git.
+pub(crate) fn trust() -> crate::wiring::Trust {
+    crate::wiring::Trust {
+        git_path: git_search(),
+        ..crate::wiring::Trust::default()
+    }
+}
+
 pub(crate) fn isolated_git(home: &std::path::Path) -> mono_git::run::Git {
     let mut git = mono_git::run::Git::locate()
         .expect("git on PATH")
@@ -231,8 +258,11 @@ pub(crate) fn pick_below<M>(ui: &mut iced_test::Simulator<'_, M>, at: iced::Poin
 
 pub(crate) fn corrupt_settings(path: &std::path::Path) {
     let store = mono_core::store::Store::open(path).unwrap();
-    for (key, json) in [("git.binary", "5"), ("general.theme", "\"neon\"")] {
-        mono_core::store::settings::set_text(store.conn(), "global", key, json).unwrap();
+    for (setting, json) in [
+        (mono_core::settings::Setting::GitBinary, "5"),
+        (mono_core::settings::Setting::Theme, "\"neon\""),
+    ] {
+        setting.plant(store.conn(), json).unwrap();
     }
 }
 

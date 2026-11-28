@@ -169,9 +169,13 @@ impl MemoryView {
                     done,
                 )
             }
-            Effect::Restructure { repo } => self
-                .pool
-                .task(move || jobs::restructure(db.as_deref(), repo), done),
+            Effect::Restructure { repo } => {
+                let git_path = self.trust.git_path.clone();
+                self.pool.task(
+                    move || jobs::restructure(db.as_deref(), &git_path, repo),
+                    done,
+                )
+            }
             Effect::Undo { repo, pass } => self
                 .pool
                 .task(move || jobs::undo(db.as_deref(), repo, pass), done),

@@ -176,7 +176,9 @@ fn start_writer(
     let held = group.clone();
     std::thread::Builder::new()
         .name("harness-writer".into())
-        .spawn(move || write_queued(pipe, &queued, &held, undelivered))
+        .spawn(mono_core::logging::inherit(move || {
+            write_queued(pipe, &queued, &held, undelivered);
+        }))
         .map_err(|e| format!("cannot start the writer thread: {:?}", e.kind()))?;
     Ok(Stdin {
         queue,

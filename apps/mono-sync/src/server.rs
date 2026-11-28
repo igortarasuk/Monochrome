@@ -8,6 +8,12 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use mono_sync::client::provider;
+use mono_sync::pki;
+use mono_sync::proto::{
+    self, Enroll, Enrolled, InviteAsk, JoinAsk, LeaseAsk, Leased, Pull, Pulled, Push, Pushed,
+    Reason, Refusal, RevokeAsk, TenantAsk, Whoami,
+};
 use rustls::RootCertStore;
 use rustls::server::WebPkiClientVerifier;
 use serde::Serialize;
@@ -18,11 +24,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-use crate::pki::{self, Ca};
-use crate::proto::{
-    self, Enroll, Enrolled, InviteAsk, JoinAsk, LeaseAsk, Leased, Pull, Pulled, Push, Pushed,
-    Reason, Refusal, RevokeAsk, TenantAsk, Whoami,
-};
+use crate::ca::{self, Ca};
 use crate::store::{Device, Directory, Lease, LeaseError, SqliteLogs, StoreError, TenantLog};
 
 pub const DIRECTORY: &str = "server.db";
@@ -92,10 +94,6 @@ impl Running {
     }
 }
 
-pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
-
 fn tls(state: &State, hosts: &[String], now: OffsetDateTime) -> anyhow::Result<TlsAcceptor> {
     let leaf = state.ca.server(hosts, now)?;
     let mut roots = RootCertStore::empty();
@@ -156,7 +154,7 @@ async fn serve(acceptor: TlsAcceptor, state: Arc<State>, tcp: tokio::net::TcpStr
         .1
         .peer_certificates()
         .and_then(|c| c.first())
-        .and_then(pki::common_name);
+        .and_then(ca::common_name);
     let svc = service_fn(move |req| {
         let (state, device) = (state.clone(), device.clone());
         async move { Ok::<_, std::convert::Infallible>(handle(state, device, req).await) }
@@ -348,7 +346,7 @@ fn authed(state: &State, device: Option<&str>) -> Result<Device, Refuse> {
 
 fn enroll(state: &State, e: &Enroll) -> Result<Reply, Refuse> {
     let now = OffsetDateTime::now_utc();
-    pki::check_request(&e.csr_pem).map_err(|_| {
+    ca::check_request(&e.csr_pem).map_err(|_| {
         refuse(
             StatusCode::BAD_REQUEST,
             "the certificate request is not valid",

@@ -16,11 +16,11 @@ pub(crate) struct SecretFile {
     _held: File,
 }
 
-pub(crate) fn base(runtime: Option<&std::ffi::OsStr>) -> PathBuf {
+pub(crate) fn base(runtime: Option<&std::ffi::OsStr>, temp: &Path) -> PathBuf {
     runtime
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_dir())
-        .unwrap_or_else(std::env::temp_dir)
+        .unwrap_or_else(|| temp.to_owned())
 }
 
 impl SecretFile {
@@ -167,9 +167,10 @@ mod tests {
     #[test]
     fn the_base_is_the_runtime_dir_when_it_is_one() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(base(Some(tmp.path().as_os_str())), tmp.path());
-        assert_eq!(base(Some("relative".as_ref())), std::env::temp_dir());
-        assert_eq!(base(None), std::env::temp_dir());
+        let boot = Path::new("/boot/temp");
+        assert_eq!(base(Some(tmp.path().as_os_str()), boot), tmp.path());
+        assert_eq!(base(Some("relative".as_ref()), boot), boot);
+        assert_eq!(base(None, boot), boot);
         assert!(SecretFile::create(&tmp.path().join("missing"), "x").is_err());
     }
 

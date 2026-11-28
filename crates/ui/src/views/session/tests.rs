@@ -47,7 +47,7 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn page(shell: Option<&str>) -> SessionView {
-    page_wired(shell, AgentWiring::default())
+    page_wired(shell, crate::testing::wiring())
 }
 
 fn page_wired(shell: Option<&str>, wiring: AgentWiring) -> SessionView {
@@ -82,7 +82,7 @@ fn with_profile(mut v: SessionView) -> SessionView {
 }
 
 fn ties(c: &Ctx<'_>) -> Ties {
-    let (wiring, bus) = crate::testing::wired(AgentWiring::default());
+    let (wiring, bus) = crate::testing::wired(crate::testing::wiring());
     Ties {
         wiring,
         bus,
@@ -398,7 +398,7 @@ fn a_send_into_an_ended_session_continues_its_conversation() {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
-        crate::testing::wired(AgentWiring::default()),
+        crate::testing::wired(crate::testing::wiring()),
     ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
@@ -449,7 +449,7 @@ fn ended_session(c: &Ctx<'_>) -> (SessionView, FakeHarness, TabId) {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
-        crate::testing::wired(AgentWiring::default()),
+        crate::testing::wired(crate::testing::wiring()),
     ));
     let first = drain(v.resolve(c));
     settle(&mut v, c, first);
@@ -943,7 +943,7 @@ fn asking_page(command: Option<&str>) -> (SessionView, model::TabId) {
 }
 
 fn seated(events: Vec<SessionEvent>) -> (SessionView, model::TabId) {
-    seated_in(events, AgentWiring::default())
+    seated_in(events, crate::testing::wiring())
 }
 
 fn seated_in(events: Vec<SessionEvent>, wiring: AgentWiring) -> (SessionView, model::TabId) {
@@ -2512,7 +2512,7 @@ fn a_secret_in_the_composer_asks_first_and_sends_masked() {
         "acme",
         page(None).env,
         Arc::new(h.clone()),
-        crate::testing::wired(AgentWiring::default()),
+        crate::testing::wired(crate::testing::wiring()),
     ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
@@ -3780,7 +3780,7 @@ fn the_guard_card_says_storing_and_then_why_the_store_failed() {
         "acme",
         page(None).env,
         Arc::new(fake()),
-        crate::testing::wired(AgentWiring::default()),
+        crate::testing::wired(crate::testing::wiring()),
     ));
     let first = drain(v.resolve(&c));
     settle(&mut v, &c, first);
@@ -3934,7 +3934,7 @@ fn a_continue_under_a_removed_profile_is_refused_and_spawns_nothing() {
         "acme",
         env,
         Arc::new(fake.clone()),
-        crate::testing::wired(AgentWiring::default()),
+        crate::testing::wired(crate::testing::wiring()),
     ));
     v.choose(Launch {
         profiles: vec![acme_profile()],

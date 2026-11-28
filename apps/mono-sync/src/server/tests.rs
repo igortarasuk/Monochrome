@@ -6,9 +6,9 @@ use std::path::Path;
 use time::Duration;
 
 use super::*;
-use crate::client::{self, Client, ClientError, Endpoint, Identity};
-use crate::proto::Row;
-use crate::store::personal;
+use mono_sync::client::{self, Client, ClientError, Endpoint, Identity};
+use mono_sync::proto::Row;
+use mono_sync::proto::personal;
 
 async fn up(dir: &Path) -> Running {
     start(Config {
@@ -154,9 +154,9 @@ async fn call_enroll(
     r: &Running,
     code: &str,
     csr: &str,
-) -> Result<crate::proto::Enrolled, ClientError> {
+) -> Result<mono_sync::proto::Enrolled, ClientError> {
     use http_body_util::BodyExt as _;
-    let ask = crate::proto::Enroll {
+    let ask = mono_sync::proto::Enroll {
         code: code.into(),
         actor: "x".into(),
         csr_pem: csr.into(),
@@ -239,7 +239,7 @@ async fn a_certificate_from_another_authority_fails_the_handshake() {
     let data = tempfile::tempdir().unwrap();
     let r = up(data.path()).await;
     let now = OffsetDateTime::now_utc();
-    let stranger = pki::Ca::generate("stranger", now).unwrap();
+    let stranger = Ca::generate("stranger", now).unwrap();
     let request = pki::device_request().unwrap();
     let forged = Identity {
         device: "forged".into(),
@@ -399,7 +399,7 @@ async fn start_with_ca(data: &Path, ca_hosts: &[&str], hosts: &[&str]) -> Runnin
     let now = OffsetDateTime::now_utc();
     if !ca_hosts.is_empty() {
         let own: Vec<String> = ca_hosts.iter().map(|h| (*h).to_owned()).collect();
-        crate::pki::Ca::open_or_create_for(data, ("Monochrome sync CA", &own), now).unwrap();
+        crate::ca::Ca::open_or_create_for(data, ("Monochrome sync CA", &own), now).unwrap();
     }
     start(Config {
         data: data.to_owned(),
@@ -425,7 +425,7 @@ async fn handshake_named(r: &Running, name: &str) -> std::io::Result<()> {
 async fn a_new_ca_is_limited_to_the_servers_hosts_and_a_name_outside_fails_the_client_check() {
     let own = tempfile::tempdir().unwrap();
     let r = start_with_ca(own.path(), &[], &["localhost", "127.0.0.1"]).await;
-    let info = crate::cert::inspect(&r.ca_pem, OffsetDateTime::now_utc());
+    let info = mono_sync::cert::inspect(&r.ca_pem, OffsetDateTime::now_utc());
     assert!(info.constrained && info.usable(), "{:?}", info.problems);
     assert_eq!(info.permitted_dns, ["localhost"]);
     assert_eq!(info.permitted_ips, ["127.0.0.1/32"]);

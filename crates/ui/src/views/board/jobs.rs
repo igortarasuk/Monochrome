@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -86,9 +87,9 @@ pub(crate) fn create_task(
     Ok(t.id)
 }
 
-pub(crate) fn git_for(db: Option<&Path>) -> Result<Git, String> {
+pub(crate) fn git_for(db: Option<&Path>, path: &OsStr) -> Result<Git, String> {
     let settings = db.and_then(crate::views::repo::jobs::open_settings_at);
-    crate::views::repo::jobs::git_from(settings.as_ref())
+    crate::views::repo::jobs::git_from(settings.as_ref(), path)
         .map_err(|c| format!("{}: {}", c.title, c.detail))
 }
 
@@ -109,9 +110,13 @@ pub(crate) fn create_workstream(
     Ok(w.branch)
 }
 
-pub(crate) fn make_skill(db: Option<&Path>, ws: WorkstreamId) -> Result<(RepoId, SkillId), String> {
+pub(crate) fn make_skill(
+    db: Option<&Path>,
+    git_path: &OsStr,
+    ws: WorkstreamId,
+) -> Result<(RepoId, SkillId), String> {
     let store = open(db)?;
-    let git = git_for(db)?;
+    let git = git_for(db, git_path)?;
     let dir = db.and_then(Path::parent);
     let id = mono_agents::skills::make_skill(&git, &store, dir, ws).map_err(line)?;
     let w = workstreams::get(store.conn(), ws)

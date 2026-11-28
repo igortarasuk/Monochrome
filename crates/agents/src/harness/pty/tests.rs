@@ -309,3 +309,30 @@ fn the_writer_stops_when_the_child_is_gone_though_a_grandchild_holds_its_input()
     let mut child = s.child;
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn the_writer_thread_joins_the_session_that_started_it() {
+    let seen = mono_core::logging::capture::install();
+    let dir = tempfile::tempdir().unwrap();
+    let bin = script(dir.path(), "exec 0<&-; echo up; sleep 60");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let told = Box::new(move |_| {
+        tracing::warn!("told on the writer thread");
+        tx.send(()).unwrap();
+    });
+    let span = mono_core::logging::session_span("s-1", Some("r-1"));
+    let s = span
+        .in_scope(|| super::start(&bin, &[], dir.path(), BIN.as_ref(), &[], told))
+        .unwrap();
+    let mut reader = s.reader;
+    let mut first = [0u8; 3];
+    reader.read_exact(&mut first).unwrap();
+    s.pty.queue_line("hello").unwrap();
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(s.pty.kill_group());
+    let text = seen.text();
+    assert!(
+        text.contains("WARN session=s-1 repo=r-1 ") && text.contains("told on the writer thread"),
+        "{text}"
+    );
+}

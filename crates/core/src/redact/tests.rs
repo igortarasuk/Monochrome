@@ -865,6 +865,24 @@ fn operational_lines() -> Vec<String> {
         "move global-config-for-mainnet-nodes-7c9d8f6b5 aside".to_owned(),
         "the PR Zx9#mK2vQ7wL fixed it".to_owned(),
         "clone ssh://git@example.com/acme/node.git".to_owned(),
+        "cache_key=user:42".to_owned(),
+        format!("public_key: 0x04{}", hex64().repeat(2)),
+        format!("validator pubkey={TX}"),
+        "the key: restart the node".to_owned(),
+        "tokenId: 42".to_owned(),
+        format!("session: {UUID}"),
+        format!("session_id={UUID}"),
+        "seed: 42".to_owned(),
+        "password_file: /etc/x".to_owned(),
+        "auth: true".to_owned(),
+        "secret: ${VAR}".to_owned(),
+        format!("idempotency_key={UUID}"),
+        format!("object key={SHA}"),
+        format!("object_key={TX}"),
+        format!("cache_key: {TX}"),
+        format!("sort_key: {IDENT}"),
+        format!("key: {IDENT}"),
+        format!("tx hash={TX}"),
     ]
 }
 
@@ -989,5 +1007,232 @@ fn a_hex_key_in_an_api_key_header_is_masked_on_both_surfaces() {
     ] {
         assert!(!Redacted::precise(&text).contains(key), "{text}");
         assert!(!Redacted::archive(&text).contains(key), "{text}");
+    }
+}
+
+fn hex64() -> String {
+    "c0ffee12".repeat(8)
+}
+
+const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon \
+                      abandon abandon about";
+
+fn kept_on_neither(text: &str, secret: &str) {
+    for (surface, out) in [
+        ("precise", Redacted::precise(text)),
+        ("archive", Redacted::archive(text)),
+    ] {
+        assert!(!out.contains(secret), "{surface}: {text} -> {out}");
+    }
+}
+
+#[test]
+fn a_secret_flag_followed_by_a_space_is_masked_on_both_kept_surfaces() {
+    let key = format!("0x{}", hex64());
+    let api = "deadbeef".repeat(4);
+    for (text, secret) in [
+        (format!("cast send $TO --private-key {key}"), key.clone()),
+        (
+            format!("cast send --legacy --private-key {key} --rpc-url $RPC"),
+            key.clone(),
+        ),
+        (format!("tool --api-key {api} run"), api),
+        (
+            "lighthouse --keystore-password Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "tool --secret-key Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "geth --jwt-secret Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (
+            "tool -signing-key Xk9mQ2vLfake".to_owned(),
+            "Xk9mQ2vLfake".to_owned(),
+        ),
+        (format!("tool --key {key}"), key),
+        (
+            format!("cast wallet import --mnemonic \"{PHRASE}\""),
+            PHRASE.to_owned(),
+        ),
+        (
+            format!("cast wallet import x --mnemonic {PHRASE}"),
+            PHRASE.to_owned(),
+        ),
+        (
+            format!("tool --seed-phrase {PHRASE}\nnext"),
+            PHRASE.to_owned(),
+        ),
+    ] {
+        kept_on_neither(&text, &secret);
+    }
+}
+
+#[test]
+fn a_flag_value_that_is_no_secret_stays_on_the_precise_surface() {
+    for text in [
+        "lighthouse --password-file /etc/lighthouse/pass",
+        "tool --private-key-path ./keys/validator.json",
+        "cast send --private-key $PRIVATE_KEY",
+        "cast send --private-key ${PRIVATE_KEY}",
+        "tool --api-key <key>",
+        "tool --seed 42 --verbose",
+        "tool --key cache_v2",
+        "tool --keystore-password-file ~/.secrets/pass",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn a_name_that_names_a_secret_masks_its_value_on_both_kept_surfaces() {
+    let key = hex64();
+    let b64 = "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MGFiY2RlZkdISUpL";
+    for name in [
+        "SIGNING_KEY",
+        "VALIDATOR_KEY",
+        "OPERATOR_KEY",
+        "WITHDRAWAL_KEY",
+        "NODE_KEY",
+        "PRIV_KEY",
+        "PRIVKEY",
+        "ETH_KEY",
+        "WALLET_KEY",
+        "ENCRYPTION_KEY",
+        "MASTER_KEY",
+        "HMAC_KEY",
+        "DEPLOY_KEY",
+        "SSH_KEY",
+        "SESSION_KEY",
+        "AccountKey",
+        "AZURE_STORAGE_KEY",
+        "DD_APP_KEY",
+        "DD_API_KEY",
+        "KEY",
+        "SECRETS",
+        "secret_id",
+    ] {
+        for value in [key.clone(), format!("0x{key}"), b64.to_owned()] {
+            kept_on_neither(&format!("{name}={value}"), &value);
+            kept_on_neither(&format!("export {name}={value} && run"), &value);
+        }
+    }
+    for name in [
+        "SIGNING_KEY",
+        "VALIDATOR_KEY",
+        "PRIVKEY",
+        "SECRETS",
+        "secret_id",
+        "PW",
+        "KEYSTORE_PASSWORD",
+    ] {
+        kept_on_neither(&format!("{name}=Xk9mQ2vLfake"), "Xk9mQ2vLfake");
+    }
+    let sas = "https://acct.blob.core.windows.net/c?sv=2022-11-02&sig=Zm9vYmFyQmF6UXV4MTIz%2BNDU2Nzg5MGFi%3D";
+    kept_on_neither(sas, "Zm9vYmFyQmF6UXV4MTIz");
+    let azure = format!("DefaultEndpointsProtocol=https;AccountName=acct;AccountKey={b64}==;");
+    kept_on_neither(&azure, b64);
+}
+
+#[test]
+fn sixty_four_hex_under_a_secret_name_is_masked_and_an_address_under_token_is_not() {
+    let key = hex64();
+    for text in [
+        format!("PRIVATE_KEY={key}"),
+        format!("private_key: 0x{key}"),
+        format!("password = {key}"),
+    ] {
+        kept_on_neither(&text, &key);
+    }
+    let other = format!("BUILD_DIGEST={key}");
+    assert_eq!(Redacted::precise(&other).as_str(), other);
+    let token = format!("token: {ADDRESS}");
+    assert_eq!(Redacted::precise(&token).as_str(), token);
+}
+
+#[test]
+fn a_mnemonic_under_a_name_that_holds_it_is_masked_quoted_or_to_the_end_of_the_line() {
+    for text in [
+        format!("MNEMONIC=\"{PHRASE}\""),
+        format!("mnemonic: {PHRASE}"),
+        format!("seed: {PHRASE}\nport: 8545"),
+        format!("seed_phrase = '{PHRASE}'"),
+        format!(r#"{{"recovery_phrase": "{PHRASE}"}}"#),
+        format!("phrase: {PHRASE}"),
+        format!("words: {PHRASE}"),
+        format!("export MNEMONIC={PHRASE}"),
+    ] {
+        kept_on_neither(&text, "about");
+        kept_on_neither(&text, "abandon abandon");
+    }
+    let keystore = r#"{"crypto": {"ciphertext": "c0ffee12c0ffee12", "cipher": "aes-128-ctr"}}"#;
+    assert_eq!(Redacted::precise(keystore).as_str(), keystore);
+    for text in [
+        "seed: 42",
+        "the seed words are kept offline, never type them into a ticket again ok",
+        "words: we keep the phrase on paper in the safe at the office for now",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn an_explicit_secret_name_mid_line_is_masked_on_the_precise_surface_but_code_is_not() {
+    for (text, secret) in [
+        ("Staging db, password: Xk9mQ2vL8", "Xk9mQ2vL8"),
+        ("rotate it, password:Xk9mQ2vL8 then", "Xk9mQ2vL8"),
+        ("db password: Xy&9kLm2 now", "Xy&9kLm2"),
+        ("fix token = abc(1)x", "abc(1)x"),
+        ("the signing_key: Xk9mQ2vL8fake today", "Xk9mQ2vL8fake"),
+    ] {
+        kept_on_neither(text, secret);
+    }
+    for text in [
+        "fn login(password: String, token: &str)",
+        "let password = get_password();",
+        "{ secret: process.env.SECRET }",
+        "auth: true",
+        "call with token: <token>",
+        "call with token: $TOKEN",
+        "secret: ${VAR}",
+        "it was password: ****",
+        "Login broken, password: reset flow fails",
+        "password_file: /etc/x",
+    ] {
+        assert_eq!(Redacted::precise(text).as_str(), text, "{text}");
+    }
+}
+
+#[test]
+fn every_private_key_block_is_masked_on_every_surface_even_without_its_end() {
+    let body = "lQOYBGAfakefakefakeAQgAfakefake0123456789";
+    for kind in [
+        "PGP PRIVATE KEY BLOCK",
+        "ENCRYPTED PRIVATE KEY",
+        "EC PRIVATE KEY",
+        "OPENSSH PRIVATE KEY",
+        "DSA PRIVATE KEY",
+        "RSA PRIVATE KEY",
+    ] {
+        for text in [
+            format!("-----BEGIN {kind}-----\nVersion: x\n\n{body}\n-----END {kind}-----\nafter"),
+            format!("pasted:\n-----BEGIN {kind}-----\n{body}\nmore {body}"),
+        ] {
+            for ctx in [Ctx::wire(), Ctx::archive(), Ctx::precise()] {
+                let out = Rules::builtin().apply(&text, &ctx).text;
+                assert!(!out.contains(body), "{kind} {:?}: {out}", ctx.surface);
+            }
+        }
+    }
+}
+
+#[test]
+fn token_counts_are_no_secret_on_any_surface() {
+    let line = r#"{"estimated_tokens": 50, "max_tokens": 4096, "input_tokens": 12}"#;
+    for ctx in [Ctx::wire(), Ctx::archive(), Ctx::precise()] {
+        assert_eq!(Rules::builtin().apply(line, &ctx).text, line);
     }
 }

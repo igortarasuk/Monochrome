@@ -19,8 +19,8 @@ fn open(db: Option<&Path>) -> Result<Settings, String> {
     Settings::open_at(db).map_err(|e| format!("{}: {e:#}", db.display()))
 }
 
-fn git(settings: &Settings) -> Result<Git, String> {
-    git_from(Some(settings)).map_err(|e| format!("{}: {}", e.title, e.detail))
+fn git(settings: &Settings, search: &OsStr) -> Result<Git, String> {
+    git_from(Some(settings), search).map_err(|e| format!("{}: {}", e.title, e.detail))
 }
 
 fn project(r: Repo) -> Project {
@@ -40,13 +40,14 @@ fn now_unix() -> i64 {
 
 pub(crate) fn load(
     db: Option<&Path>,
+    search: &OsStr,
     register: &[PathBuf],
     shelf: Option<&str>,
 ) -> Result<Loaded, String> {
     let settings = open(db)?;
     let mut out = Loaded::default();
     if !register.is_empty() {
-        let git = git(&settings)?;
+        let git = git(&settings, search)?;
         for path in register {
             match register_with(&settings, &git, path, shelf) {
                 Ok(id) => out.registered.push(id),
@@ -82,11 +83,12 @@ pub(crate) fn load(
 
 pub(crate) fn register(
     db: Option<&Path>,
+    search: &OsStr,
     path: &Path,
     shelf: Option<&str>,
 ) -> Result<RepoId, String> {
     let settings = open(db)?;
-    let git = git(&settings)?;
+    let git = git(&settings, search)?;
     register_with(&settings, &git, path, shelf)
 }
 
@@ -243,6 +245,18 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    fn load(
+        db: Option<&Path>,
+        register: &[PathBuf],
+        shelf: Option<&str>,
+    ) -> Result<Loaded, String> {
+        super::load(db, &crate::testing::git_search(), register, shelf)
+    }
+
+    fn register(db: Option<&Path>, path: &Path, shelf: Option<&str>) -> Result<RepoId, String> {
+        super::register(db, &crate::testing::git_search(), path, shelf)
+    }
 
     #[test]
     fn a_profile_shelves_what_it_registers_and_a_delete_leaves_it_alone() {
@@ -652,11 +666,12 @@ mod tests {
 
     #[test]
     fn unreadable_group_data_or_editors_are_reported_not_hidden() {
-        use mono_core::store::{Store, settings as rows};
+        use mono_core::settings::{Setting, plant_shelf};
+        use mono_core::store::Store;
         let tmp = tempfile::tempdir().unwrap();
         let (db, _) = one_repo(tmp.path());
         let store = Store::open(&db).unwrap();
-        rows::set_text(store.conn(), "global", "general.editor", "5").unwrap();
+        Setting::Editor.plant(store.conn(), "5").unwrap();
         let l = load(Some(&db), &[], None).unwrap();
         assert!(l.editors.is_empty());
         assert!(
@@ -665,7 +680,7 @@ mod tests {
             l.errors
         );
         assert!(editors(Some(&db)).is_err());
-        rows::set_text(store.conn(), "global", "projects.shelf.", "not json").unwrap();
+        plant_shelf(store.conn(), "", "not json").unwrap();
         let l = load(Some(&db), &[], None).unwrap();
         assert!(
             l.errors.iter().any(|e| e.starts_with("projects of \"\"")),

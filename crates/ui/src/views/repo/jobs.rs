@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,7 @@ use super::diff::{self, DiffDoc, DiffKey, HunkOp};
 use super::file;
 use super::log::{self, LogDoc};
 use super::model::{self, Binding, BranchDoc, CardCtx, ErrorCard, OpEnd, Section, Tab};
+use crate::pool::Stale;
 
 pub(crate) const LOG_LIMIT: usize = 5_000;
 
@@ -96,14 +98,15 @@ pub(crate) fn open_store_at(path: &Path) -> Option<Store> {
     }
 }
 
-pub(crate) fn git_from(settings: Option<&Settings>) -> Result<Git, ErrorCard> {
+/// The git the settings name, or git on `path` (the launch `PATH`) when no settings are open.
+pub(crate) fn git_from(settings: Option<&Settings>, path: &OsStr) -> Result<Git, ErrorCard> {
     let title = "Cannot open the repository";
     let binary = match settings {
         Some(s) => GitSettings::load(s, &Scope::Global)
             .map_err(|e| ErrorCard::plain(title, format!("git settings: {e}")))?,
-        None => return Git::locate().map_err(|e| ErrorCard::git(title, &e)),
+        None => return Git::locate_in(path).map_err(|e| ErrorCard::git(title, &e)),
     };
-    binary.git().map_err(|e| ErrorCard::git(title, &e))
+    binary.git(path).map_err(|e| ErrorCard::git(title, &e))
 }
 
 pub(crate) fn open_settings_at(path: &Path) -> Option<Settings> {
@@ -303,7 +306,16 @@ pub(crate) fn commit_detail(s: &Session, id: &str) -> Result<model::DetailDoc, E
         .map_err(|e| ErrorCard::read("Cannot read the commit", &e))
 }
 
-pub(crate) fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
+/// `None` when a newer diff was asked for while this one was being read.
+pub(crate) fn diff(
+    s: &Session,
+    key: &DiffKey,
+    stale: &Stale,
+) -> Option<Result<DiffDoc, ErrorCard>> {
+    read_diff(s, key, stale).transpose()
+}
+
+fn read_diff(s: &Session, key: &DiffKey, stale: &Stale) -> Result<Option<DiffDoc>, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the diff", &e);
     match key {
         DiffKey::Path { section, path } => {
@@ -312,7 +324,7 @@ pub(crate) fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
                     let staged = *section == Section::Staged;
                     match read::diff_path(&s.git, &s.root, path, staged) {
                         Err(ReadError::TooLarge(e)) => {
-                            return Ok(diff::too_large(key.clone(), None, &e));
+                            return Ok(Some(diff::too_large(key.clone(), None, &e)));
                         }
                         read => read.map_err(fail)?,
                     }
@@ -332,11 +344,20 @@ pub(crate) fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
                     vec![f]
                 }
             };
+            if stale.now() {
+                return Ok(None);
+            }
             let op = HunkOp::for_section(*section);
-            Ok(diff::build(key.clone(), None, files, op, long_line(s)))
+            Ok(Some(diff::build(
+                key.clone(),
+                None,
+                files,
+                op,
+                long_line(s),
+            )))
         }
         DiffKey::Commit(oid) | DiffKey::CommitFile { id: oid, .. } => {
-            commit_diff(&s.git, &s.root, (key, oid), long_line(s))
+            commit_diff(&s.git, &s.root, (key, oid), (long_line(s), stale))
         }
         DiffKey::Session(_) => Err(ErrorCard::plain(
             "Cannot read the diff",
@@ -345,7 +366,10 @@ pub(crate) fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
         DiffKey::Changes => {
             let snap = s.handle.latest();
             let files = review::own_changes(&s.git, &s.root, &snap).map_err(fail)?;
-            Ok(diff::build_review(key.clone(), files, long_line(s)))
+            if stale.now() {
+                return Ok(None);
+            }
+            Ok(Some(diff::build_review(key.clone(), files, long_line(s))))
         }
     }
 }
@@ -365,26 +389,32 @@ pub(crate) fn commit_diff(
     git: &Git,
     root: &Path,
     (key, oid): (&DiffKey, &str),
-    cap: usize,
-) -> Result<DiffDoc, ErrorCard> {
+    (cap, stale): (usize, &Stale),
+) -> Result<Option<DiffDoc>, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the diff", &e);
     let mut shown = match read::show_commit(git, root, oid) {
-        Err(ReadError::TooLarge(e)) => return Ok(diff::too_large(key.clone(), None, &e)),
+        Err(ReadError::TooLarge(e)) => return Ok(Some(diff::too_large(key.clone(), None, &e))),
         read => read.map_err(fail)?,
     };
+    if stale.now() {
+        return Ok(None);
+    }
     if let DiffKey::CommitFile { path, .. } = key {
         shown.files.retain(|f| touches(f, path));
     }
     let header = read::commit_header(git, root, oid)
         .inspect_err(|e| tracing::debug!("commit header of {oid}: {e}"))
         .ok();
-    Ok(diff::build(
+    if stale.now() {
+        return Ok(None);
+    }
+    Ok(Some(diff::build(
         key.clone(),
         Some(diff::CommitCard::new(&shown.commit, header)),
         shown.files,
         HunkOp::None,
         cap,
-    ))
+    )))
 }
 
 fn touches(f: &mono_git::parse::diff::FileDiff, path: &str) -> bool {
@@ -700,15 +730,30 @@ pub(crate) fn numstat(s: &Session) -> Option<(u64, u64)> {
     Some(model::sum_numstat(&stats))
 }
 
-pub(crate) fn log(s: &Session, scope: RefScope) -> Result<LogDoc, ErrorCard> {
+/// `None` when a newer log was asked for while this one was being read.
+pub(crate) fn log(
+    s: &Session,
+    scope: RefScope,
+    stale: &Stale,
+) -> Option<Result<LogDoc, ErrorCard>> {
+    read_log(s, scope, stale).transpose()
+}
+
+fn read_log(s: &Session, scope: RefScope, stale: &Stale) -> Result<Option<LogDoc>, ErrorCard> {
     let fail = |e: ReadError| ErrorCard::read("Cannot read the log", &e);
     let m = read::log_marked(&s.git, &s.root, LOG_LIMIT, scope).map_err(fail)?;
+    if stale.now() {
+        return Ok(None);
+    }
     let remotes = read::remotes(&s.git, &s.root).map_err(fail)?;
     let default = read_policy(s).default_branch;
+    if stale.now() {
+        return Ok(None);
+    }
     let mut doc = log::build(m.commits, &default, &remotes);
     doc.mark(m.upstream.as_deref(), &m.upstream_only);
     doc.scope = scope;
-    Ok(doc)
+    Ok(Some(doc))
 }
 
 fn policy_for(repo_row: Option<&Repo>, guessed: Option<&str>, remote: Option<String>) -> Policy {
@@ -980,6 +1025,18 @@ mod tests {
     use super::*;
     use mono_core::domain::RepoId;
 
+    fn never() -> Stale {
+        crate::pool::Lane::default().token(0)
+    }
+
+    fn diff(s: &Session, key: &DiffKey) -> Result<DiffDoc, ErrorCard> {
+        super::diff(s, key, &never()).unwrap()
+    }
+
+    fn log(s: &Session, scope: RefScope) -> Result<LogDoc, ErrorCard> {
+        super::log(s, scope, &never()).unwrap()
+    }
+
     fn settings() -> Settings {
         Settings::new(Store::open_in_memory().unwrap())
     }
@@ -1009,16 +1066,23 @@ mod tests {
     #[test]
     fn git_comes_from_the_settings_binary_or_path_and_a_bad_one_is_a_card() {
         let on_path = Git::locate().unwrap().binary;
-        assert_eq!(git_from(None).unwrap().binary, on_path);
+        let search = crate::testing::git_search();
+        assert_eq!(git_from(None, &search).unwrap().binary, on_path);
+        let nowhere = git_from(None, OsStr::new("")).unwrap_err();
+        assert_eq!(nowhere.title, "Cannot open the repository");
         let s = settings();
-        assert_eq!(git_from(Some(&s)).unwrap().binary, on_path);
+        assert_eq!(git_from(Some(&s), &search).unwrap().binary, on_path);
         let mut g = GitSettings::load(&s, &Scope::Global).unwrap();
         g.binary = on_path.display().to_string();
         g.save(&s, &Scope::Global).unwrap();
-        assert_eq!(git_from(Some(&s)).unwrap().binary, on_path);
+        assert_eq!(
+            git_from(Some(&s), OsStr::new("")).unwrap().binary,
+            on_path,
+            "a configured binary needs no search path"
+        );
         g.binary = "/nonexistent/git".into();
         g.save(&s, &Scope::Global).unwrap();
-        let card = git_from(Some(&s)).unwrap_err();
+        let card = git_from(Some(&s), &search).unwrap_err();
         assert_eq!(card.title, "Cannot open the repository");
         assert!(card.detail.contains("/nonexistent/git"), "{}", card.detail);
         assert_eq!(card.argv, None);
@@ -1030,7 +1094,7 @@ mod tests {
         let db = d.path().join("bad.db");
         crate::testing::corrupt_settings(&db);
         let s = open_settings_at(&db).unwrap();
-        let card = git_from(Some(&s)).unwrap_err();
+        let card = git_from(Some(&s), OsStr::new("")).unwrap_err();
         assert!(card.detail.starts_with("git settings:"), "{}", card.detail);
         crate::testing::put(d.path().join("file"), "x");
         assert!(open_settings_at(&d.path().join("file/x.db")).is_none());
@@ -1481,15 +1545,16 @@ mod tests {
         let db = d.path().join("m.db");
         crate::testing::corrupt_settings(&db);
         let settings = open_settings_at(&db).unwrap();
-        let card = git_from(Some(&settings)).unwrap_err();
+        let card = git_from(Some(&settings), OsStr::new("")).unwrap_err();
         assert!(card.detail.starts_with("git settings: "), "{}", card.detail);
     }
 
     #[test]
     fn a_long_line_cap_that_does_not_parse_falls_back_to_the_default() {
         let store = Store::open_in_memory().unwrap();
-        let key = "diff.long_line_chars";
-        mono_core::store::settings::set_text(store.conn(), "global", key, "\"wide\"").unwrap();
+        mono_core::settings::Setting::DiffLongLineChars
+            .plant(store.conn(), "\"wide\"")
+            .unwrap();
         let dir = crate::testing::temp_repo();
         let git = crate::testing::isolated_git(&dir.path().join("home"));
         let root = dir.path().join("repo");

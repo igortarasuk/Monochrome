@@ -20,8 +20,6 @@ pub(crate) struct Environment {
     pub(crate) launch: Launch,
     pub(crate) db: Option<OsString>,
     pub(crate) state_home: Option<OsString>,
-    /// `XDG_RUNTIME_DIR`; on macOS, which has none, the private `TMPDIR`.
-    pub(crate) runtime_dir: Option<OsString>,
     /// Set by the app for an agent child (`proto::SOCKET_ENV`).
     pub(crate) socket: Option<OsString>,
     /// Set by the app for an agent child (`proto::SESSION_ENV`).
@@ -51,10 +49,11 @@ pub(crate) fn read() -> Environment {
             data_home: var("XDG_DATA_HOME"),
             shell: var("SHELL").map(PathBuf::from),
             exe: std::env::current_exe().ok(),
+            runtime_dir,
+            temp_dir: std::env::temp_dir(),
         },
         db: var(DB_ENV),
         state_home: var("XDG_STATE_HOME"),
-        runtime_dir,
         socket: var(SOCKET_ENV),
         session: var(SESSION_ENV),
         proof: text(proof::ENV).filter(|s| !s.is_empty()).map(Proof::new),

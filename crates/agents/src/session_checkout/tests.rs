@@ -1612,7 +1612,9 @@ fn the_base_memo_is_kept_per_project_and_a_bad_row_reads_empty() {
     assert_eq!(load_memo(&store, a), memo);
     assert_eq!(load_memo(&store, b), Memo::default(), "per project");
     let scope = mono_core::settings::Scope::Repo(a).text();
-    mono_core::store::settings::set_text(store.conn(), &scope, MEMO_KEY, "\"x\"").unwrap();
+    State::BaseRefreshMemo
+        .write(store.conn(), &scope, "\"x\"")
+        .unwrap();
     assert_eq!(load_memo(&store, a), Memo::default(), "an unreadable row");
 }
 

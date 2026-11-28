@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -143,18 +144,22 @@ fn notes(inbox: Option<Inbox>) -> impl Stream<Item = Shared<Note>> {
     })
 }
 
-/// What a job that shares records reaches besides the store: the gate whose vault masks values
-/// and the audit trail.
+/// What a job that shares records reaches besides the store: the gate whose vault masks values,
+/// the audit trail and the `PATH` it finds git on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Trust {
     pub(crate) gate: Option<Arc<Gatekeeper>>,
     pub(crate) audit: Option<Arc<AuditStore>>,
+    pub(crate) git_path: OsString,
 }
 
 #[cfg(test)]
 impl Trust {
     pub(crate) fn audited(audit: Option<Arc<AuditStore>>) -> Self {
-        Self { gate: None, audit }
+        Self {
+            audit,
+            ..Self::default()
+        }
     }
 }
 
@@ -163,6 +168,7 @@ impl AgentWiring {
         Trust {
             gate: self.gate.clone(),
             audit: self.audit.clone(),
+            git_path: self.launch.search_path(),
         }
     }
 

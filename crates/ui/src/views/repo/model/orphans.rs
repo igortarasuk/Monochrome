@@ -116,8 +116,6 @@ impl RepoModel {
             return Vec::new();
         }
         vec![Effect::Attach {
-            #[cfg(test)]
-            generation: menu.generation,
             branch: menu.branch,
             task,
         }]
@@ -306,7 +304,7 @@ mod tests {
         assert_eq!(kinds(&fx), ["attach"]);
         assert!(matches!(
             &fx[0],
-            Effect::Attach { generation: 1, branch, task: t } if branch == "old" && *t == task
+            Effect::Attach { branch, task: t } if branch == "old" && *t == task
         ));
     }
 

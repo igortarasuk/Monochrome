@@ -269,3 +269,29 @@ fn exports_go_to_the_data_folder_per_profile_and_project_never_into_the_project(
         .collect();
     assert_eq!(before, after, "the project is untouched");
 }
+
+#[test]
+fn a_shadow_skill_that_names_a_hash_compares_same_with_the_stored_one() {
+    let o = old_shadow();
+    let body = "Revert the merge commit 9fceb02d0ae598e95dc970b74767f19372d61af8.\n";
+    fs::write(o.shadow.join("skills/rollback.md"), body).unwrap();
+    let mine = Skill {
+        id: SkillId::new(),
+        repo: Some(o.repo.id),
+        name: "rollback".into(),
+        body: body.into(),
+        sources: vec![],
+        stale: false,
+    };
+    skills::insert(o.store.conn(), &mine).unwrap();
+    skills::set_profile(o.store.conn(), mine.id, Some(WORK)).unwrap();
+    let r = Retire {
+        data: o.data.path(),
+        git: &git(),
+        project: o.project.path(),
+        repo: o.repo.id,
+        profile: Some(WORK),
+    };
+    let done = retire(&o.store, &r, datetime!(2026-11-14 12:00 UTC)).unwrap();
+    assert_eq!(done.notes, ["infra.md"], "no clash for the same skill");
+}
