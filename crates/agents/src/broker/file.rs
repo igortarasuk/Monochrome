@@ -100,6 +100,10 @@ fn sweep_older_than(base: &Path, grace: Duration) -> usize {
 }
 
 #[cfg(target_os = "linux")]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the other platforms can fail to read it"
+)]
 fn own_uid() -> Option<u32> {
     Some(nix::sys::socket::UnixCredentials::new().uid())
 }
