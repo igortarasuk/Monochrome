@@ -119,49 +119,6 @@ fn a_code_for_one_profile_is_refused_by_another_and_stays_unspent() {
 }
 
 #[test]
-fn an_expired_lease_nobody_took_is_renewed_by_its_holder_and_a_taken_one_is_not() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = Directory::open(&dir.path().join("s.db")).unwrap();
-    let now = OffsetDateTime::now_utc();
-    let key = ("personal:alice/work", "s-1");
-    let ttl = Duration::seconds(1);
-    let first = d.acquire(key, "dev-a", now, ttl).unwrap().unwrap();
-    let later = now + Duration::seconds(30);
-    let renewed = d.renew(key, "dev-a", first.fencing, (later, ttl)).unwrap();
-    assert_eq!(
-        renewed.map(|l| (l.fencing, l.expires_at)),
-        Ok((first.fencing, later + ttl)),
-        "asleep past the ttl, nobody took it"
-    );
-    assert_eq!(
-        d.renew(key, "dev-b", first.fencing, (later, ttl)).unwrap(),
-        Err(LeaseError::Stale),
-        "another device's renew is no renew"
-    );
-    let taken = d
-        .acquire(key, "dev-b", later + Duration::seconds(5), ttl)
-        .unwrap()
-        .unwrap();
-    assert_eq!(taken.fencing, first.fencing + 1);
-    let much_later = later + Duration::seconds(60);
-    assert_eq!(
-        d.renew(key, "dev-a", first.fencing, (much_later, ttl))
-            .unwrap(),
-        Err(LeaseError::Stale),
-        "taken in the meantime"
-    );
-    d.release(key, "dev-b", taken.fencing, later + Duration::seconds(5))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        d.renew(key, "dev-b", taken.fencing, (much_later, ttl))
-            .unwrap(),
-        Err(LeaseError::Stale),
-        "a released lease stays released"
-    );
-}
-
-#[test]
 fn an_actor_stays_with_the_person_who_enrolled_it_first() {
     let dir = tempfile::tempdir().unwrap();
     let d = Directory::open(&dir.path().join("s.db")).unwrap();

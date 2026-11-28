@@ -555,9 +555,9 @@ impl Directory {
         (now, ttl): (OffsetDateTime, time::Duration),
     ) -> Result<std::result::Result<Lease, LeaseError>> {
         let c = self.conn();
-        let mut lease = match lease_in(&c, key.0, key.1)? {
-            Some(l) if !l.released && l.device == device && l.fencing == fencing => l,
-            _ => return Ok(Err(LeaseError::Stale)),
+        let mut lease = match checked(&c, key, device, fencing, now)? {
+            Ok(l) => l,
+            Err(e) => return Ok(Err(e)),
         };
         lease.expires_at = now + ttl;
         c.execute(

@@ -224,7 +224,13 @@ async fn leases(c: &Client, q: &Queue, ttl: u64) -> Result<(), DaemonError> {
         } else {
             proto::LEASE_ACQUIRE
         };
-        match c.lease(path, &ask(&l, ttl, l.fencing)).await {
+        let mut got = c.lease(path, &ask(&l, ttl, l.fencing)).await;
+        if let (Some(old), Err(ClientError::Refused { status: 409, .. })) = (l.fencing, &got)
+            && let Some(taken) = retake(c, &l, ttl, old).await?
+        {
+            got = Ok(taken);
+        }
+        match got {
             Ok(got) => {
                 l.fencing = Some(got.fencing);
                 l.expires_at = Some(got.expires_at);
@@ -245,6 +251,29 @@ async fn leases(c: &Client, q: &Queue, ttl: u64) -> Result<(), DaemonError> {
         q.set_lease(&l)?;
     }
     Ok(())
+}
+
+async fn retake(
+    c: &Client,
+    l: &Live,
+    ttl: u64,
+    old: u64,
+) -> Result<Option<proto::Leased>, ClientError> {
+    let got = match c.lease(proto::LEASE_ACQUIRE, &ask(l, ttl, None)).await {
+        Ok(got) => got,
+        Err(ClientError::Refused { status: 409, .. }) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if got.fencing == old + 1 {
+        return Ok(Some(got));
+    }
+    match c
+        .lease(proto::LEASE_RELEASE, &ask(l, ttl, Some(got.fencing)))
+        .await
+    {
+        Ok(_) | Err(ClientError::Refused { status: 409, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 type Part = (Option<String>, Vec<i64>, Vec<Row>);
@@ -349,8 +378,6 @@ async fn push(c: &Client, q: &Queue) -> Result<usize, DaemonError> {
                             .clone()
                             .and_then(|s| lives.get(&(tenant.clone(), s)).cloned());
                         if let Some(mut l) = live {
-                            q.lose(&l.tenant, &l.session)?;
-                            l.fencing = None;
                             l.expires_at = None;
                             l.problem = Some(why);
                             q.set_lease(&l)?;
