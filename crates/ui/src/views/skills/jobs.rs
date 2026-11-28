@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -8,12 +9,14 @@ use mono_core::line_diff::{DiffLine, LineKind, line_diff};
 use mono_core::store::profiles::Profiled;
 use mono_core::store::skill_review::{self, Answer, Review};
 use mono_core::store::{Store, repos, shares, skills as store_skills, tenancy, workstreams};
+use mono_core::zone::LocalZone;
 use mono_git::run::Git;
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use super::model::{Op, SkillRow, SkillsDoc, SourceRow, Status};
 use crate::views::board::jobs::{git_for, open};
 use crate::views::share::{self, Mark};
+use crate::wiring::Trust;
 
 const SHORT: usize = 8;
 
@@ -27,8 +30,8 @@ fn repo_of(store: &Store, id: RepoId) -> Result<Repo, String> {
         .ok_or_else(|| "the project is gone".to_owned())
 }
 
-pub(crate) fn local_time(t: OffsetDateTime, offset: UtcOffset) -> String {
-    let t = t.to_offset(offset);
+pub(crate) fn local_time(t: OffsetDateTime, zone: &LocalZone) -> String {
+    let t = zone.to_local(t);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}",
         t.year(),
@@ -54,7 +57,7 @@ pub(crate) fn row(
     head: &HashMap<String, Option<String>>,
     branches: &dyn Fn(&mono_core::domain::WorkstreamId) -> Option<String>,
     materialised: bool,
-    offset: UtcOffset,
+    zone: &LocalZone,
 ) -> SkillRow {
     let status = Status::of(k.stale, review.proposed);
     let lines = match (&review.proposal, status) {
@@ -82,7 +85,7 @@ pub(crate) fn row(
         materialised,
         regenerated: review
             .regenerated_at
-            .map(|t| local_time(t, offset))
+            .map(|t| local_time(t, zone))
             .unwrap_or_default(),
         sources,
         lines,
@@ -106,7 +109,7 @@ fn marks(store: &Store) -> Result<HashMap<String, Mark>, String> {
 pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
-    offset: UtcOffset,
+    (zone, git_path): (&LocalZone, &OsStr),
 ) -> Result<Arc<SkillsDoc>, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
@@ -125,7 +128,7 @@ pub(crate) fn load(
         .into_iter()
         .map(|v| (v.skill, v))
         .collect();
-    let git = git_for(db).ok();
+    let git = git_for(db, git_path).ok();
     let head = git
         .as_ref()
         .and_then(|g| skills::head_blobs(g, &r, &all).ok())
@@ -149,7 +152,7 @@ pub(crate) fn load(
                 .is_some_and(|d| skills::is_materialised(d, k));
             SkillRow {
                 mark: marks.remove(&k.id.0.to_string()).unwrap_or_default(),
-                ..row(k, &review, &head, &branches, file, offset)
+                ..row(k, &review, &head, &branches, file, zone)
             }
         })
         .collect();
@@ -162,10 +165,11 @@ pub(crate) fn run(
     id: SkillId,
     op: Op,
     seen: &str,
+    trust: &Trust,
 ) -> Result<String, String> {
     let store = open(db)?;
     let r = repo_of(&store, repo)?;
-    let git = git_for(db)?;
+    let git = git_for(db, &trust.git_path)?;
     let live: Vec<_> = if op == Op::Delete {
         shares::live_out(store.conn(), "skill", &id.0.to_string())
             .map_err(line)?
@@ -182,7 +186,7 @@ pub(crate) fn run(
         &r,
         (id, op, seen),
     )?;
-    if share::retract(db, (repo, who), &live)? > 0 {
+    if share::retract(db, (repo, who), &live, trust)? > 0 {
         return Ok(format!("{done} here and in the tenant"));
     }
     Ok(done)

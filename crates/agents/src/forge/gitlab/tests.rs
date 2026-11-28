@@ -290,9 +290,9 @@ fn repo_with_origin(url: &str) -> (tempfile::TempDir, Git) {
         .with_env("GIT_CONFIG_GLOBAL", "/dev/null");
     let dir = tempfile::tempdir().unwrap();
     let wait = std::time::Duration::from_secs(10);
-    git.run(dir.path(), &["init", "-q", "-b", "main"], wait)
+    git.raw(dir.path(), &["init", "-q", "-b", "main"], wait)
         .unwrap();
-    git.run(dir.path(), &["remote", "add", "origin", url], wait)
+    git.raw(dir.path(), &["remote", "add", "origin", url], wait)
         .unwrap();
     (dir, git)
 }

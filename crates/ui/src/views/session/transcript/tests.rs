@@ -1,6 +1,10 @@
 use mono_agents::harness::claude::parse_line;
 
+use super::layout::{call_head, capped, head_line, outcome, wrap};
 use super::*;
+use crate::icons::ui::Ui;
+use crate::views::repo::diff;
+use mono_git::parse::diff::LineKind;
 
 fn call(id: &str, name: &str, input: &str) -> SessionEvent {
     let line = format!(

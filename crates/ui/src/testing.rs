@@ -1,3 +1,4 @@
+pub(crate) mod ca;
 pub(crate) mod geometry;
 
 use iced::Task;
@@ -17,30 +18,52 @@ pub(crate) fn drain<T: Send + 'static>(t: Task<T>) -> Vec<T> {
         .collect()
 }
 
-thread_local! {
-    static BUSY: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>> =
-        const { std::cell::RefCell::new(None) };
+/// A pool whose jobs in flight are counted, so a flow can wait until nothing is running.
+pub(crate) fn counting_pool(
+    handle: tokio::runtime::Handle,
+) -> (
+    crate::pool::Pool,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let busy = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    (crate::pool::Pool::new(handle).counting(busy.clone()), busy)
 }
 
-pub(crate) struct Busy(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+/// A wiring with its own bus, as the shell hands them to a view.
+pub(crate) fn wired(
+    wiring: crate::wiring::AgentWiring,
+) -> (crate::wiring::AgentWiring, mono_core::events::Bus) {
+    (wiring, mono_core::events::Bus::new())
+}
 
-impl Drop for Busy {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+/// Ties to an empty wiring on a pool whose runtime runs no thread of its own: for specs that end
+/// sessions and have nothing to publish.
+pub(crate) fn idle_ties() -> crate::wiring::Ties {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let pool = crate::pool::Pool::new(rt.handle().clone());
+    std::mem::forget(rt);
+    crate::wiring::Ties {
+        wiring: wiring(),
+        bus: mono_core::events::Bus::new(),
+        pool,
     }
 }
 
-pub(crate) fn busy() -> Option<Busy> {
-    BUSY.with_borrow(|b| {
-        b.as_ref().map(|n| {
-            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Busy(n.clone())
-        })
-    })
-}
-
-pub(crate) fn count_busy(n: std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-    BUSY.with_borrow_mut(|b| *b = Some(n));
+/// Whether an event that `want` accepts is waiting on the receiver.
+pub(crate) fn heard(
+    rx: &mut tokio::sync::broadcast::Receiver<mono_core::events::Event>,
+    want: impl Fn(&mono_core::events::Event) -> bool,
+) -> bool {
+    use tokio::sync::broadcast::error::TryRecvError;
+    loop {
+        match rx.try_recv() {
+            Ok(e) if want(&e) => return true,
+            Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 pub(crate) fn load_fonts() {
@@ -88,7 +111,7 @@ pub(crate) fn proc_state(pid: u32) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn proc_state(pid: u32) -> Option<String> {
-    let ps = mono_git::run::Git::new("/bin/ps".into());
+    let ps = mono_core::process::Program::new("/bin/ps");
     let argv = ["-o", "stat=", "-p", &pid.to_string()];
     let out = ps.run(
         std::path::Path::new("/"),
@@ -118,6 +141,32 @@ pub(crate) fn editor_model(rel: &str, text: &str) -> mono_core::editor::EditorMo
         m.parsed(job.run());
     }
     m
+}
+
+/// A search path that holds git, for the jobs that look it up instead of reading `PATH`.
+pub(crate) fn git_search() -> std::ffi::OsString {
+    let git = mono_git::run::Git::locate().expect("git on PATH");
+    git.binary
+        .parent()
+        .expect("a directory")
+        .as_os_str()
+        .to_owned()
+}
+
+/// A wiring whose launch finds git, for the views whose jobs look it up.
+pub(crate) fn wiring() -> crate::wiring::AgentWiring {
+    crate::wiring::AgentWiring::default().with_launch(mono_core::environment::Launch {
+        path: Some(git_search()),
+        ..Default::default()
+    })
+}
+
+/// A `Trust` whose jobs find git.
+pub(crate) fn trust() -> crate::wiring::Trust {
+    crate::wiring::Trust {
+        git_path: git_search(),
+        ..crate::wiring::Trust::default()
+    }
 }
 
 pub(crate) fn isolated_git(home: &std::path::Path) -> mono_git::run::Git {
@@ -162,7 +211,7 @@ pub(crate) fn temp_repo() -> tempfile::TempDir {
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        if let Err(e) = git.run(&repo, argv, std::time::Duration::from_secs(30)) {
+        if let Err(e) = git.raw(&repo, argv, std::time::Duration::from_secs(30)) {
             panic!("{argv:?}: {e}");
         }
     };
@@ -209,8 +258,11 @@ pub(crate) fn pick_below<M>(ui: &mut iced_test::Simulator<'_, M>, at: iced::Poin
 
 pub(crate) fn corrupt_settings(path: &std::path::Path) {
     let store = mono_core::store::Store::open(path).unwrap();
-    for (key, json) in [("git.binary", "5"), ("general.theme", "\"neon\"")] {
-        mono_core::store::settings::set_text(store.conn(), "global", key, json).unwrap();
+    for (setting, json) in [
+        (mono_core::settings::Setting::GitBinary, "5"),
+        (mono_core::settings::Setting::Theme, "\"neon\""),
+    ] {
+        setting.plant(store.conn(), json).unwrap();
     }
 }
 

@@ -94,7 +94,7 @@ mod tests {
     use super::*;
 
     fn allows(include: &[&str], exclude: &[&str], path: &str) -> bool {
-        let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let own = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
         PathFilter::new(&own(include), &own(exclude)).allows(Path::new(path))
     }
 

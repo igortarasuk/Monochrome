@@ -49,8 +49,9 @@ impl GitSettings {
         Ok(())
     }
 
-    pub fn git(&self) -> std::result::Result<Git, GitError> {
-        Git::resolve(&self.binary)
+    /// The configured binary, or git on `path` (the launch `PATH`) when none is set.
+    pub fn git(&self, path: &std::ffi::OsStr) -> std::result::Result<Git, GitError> {
+        Git::resolve(&self.binary, path)
     }
 }
 
@@ -149,11 +150,16 @@ mod tests {
             binary: String::new(),
             branch_pattern: "{slug}".into(),
         };
-        assert!(g.git().unwrap().binary.is_absolute());
         let on_path = Git::locate().unwrap().binary;
+        let dir = on_path.parent().unwrap().as_os_str().to_owned();
+        assert_eq!(g.git(&dir).unwrap().binary, on_path);
+        assert!(matches!(
+            g.git(std::ffi::OsStr::new("")),
+            Err(GitError::NotFound)
+        ));
         g.binary = on_path.display().to_string();
-        assert_eq!(g.git().unwrap().binary, on_path);
+        assert_eq!(g.git(&dir).unwrap().binary, on_path);
         g.binary = "/nonexistent/git".into();
-        assert!(matches!(g.git(), Err(GitError::BadBinary { .. })));
+        assert!(matches!(g.git(&dir), Err(GitError::BadBinary { .. })));
     }
 }

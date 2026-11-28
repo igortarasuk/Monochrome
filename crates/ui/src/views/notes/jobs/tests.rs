@@ -62,7 +62,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(doc.rows.len(), 1);
@@ -85,7 +85,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &q,
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(doc.rows[0].title, "T");
@@ -96,7 +96,7 @@ fn save_adds_then_edits_and_load_reads_with_kinds() {
         db,
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap_err();
     assert_eq!(gone, "the project is gone");
@@ -111,36 +111,73 @@ fn pin_unpin_and_delete_run_and_say_so() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap()
     .rows[0]
         .id;
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Pin).unwrap(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Pin,
+            &crate::testing::trust()
+        )
+        .unwrap(),
         "pinned"
     );
     let doc = load(
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert!(doc.rows[0].pinned);
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Unpin).unwrap(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Unpin,
+            &crate::testing::trust()
+        )
+        .unwrap(),
         "unpinned"
     );
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Delete).unwrap(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Delete,
+            &crate::testing::trust()
+        )
+        .unwrap(),
         "deleted"
     );
     assert_eq!(
-        run(db, (f.repo, &Profiled::Any), id, Op::Delete).unwrap_err(),
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Delete,
+            &crate::testing::trust()
+        )
+        .unwrap_err(),
         "the note is gone"
     );
-    assert!(run(db, (f.repo, &Profiled::Any), id, Op::Copy).is_err());
+    assert!(
+        run(
+            db,
+            (f.repo, &Profiled::Any),
+            id,
+            Op::Copy,
+            &crate::testing::trust()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -154,7 +191,7 @@ fn capture_files_into_the_sessions_project_with_its_link() {
         db,
         (f.repo, &mono_core::store::profiles::Profiled::Any),
         &Query::default(),
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     let r = &doc.rows[0];
@@ -207,7 +244,7 @@ fn a_shared_note_wears_its_badge_and_delete_retracts_it_from_the_tenant() {
     let db = Some(f.db.as_path());
     save(db, f.repo, None, ("t", "b", "todo")).unwrap();
     let any = Profiled::Any;
-    let id = load(db, (f.repo, &any), &Query::default(), UtcOffset::UTC)
+    let id = load(db, (f.repo, &any), &Query::default(), &LocalZone::utc())
         .unwrap()
         .rows[0]
         .id;
@@ -219,14 +256,14 @@ fn a_shared_note_wears_its_badge_and_delete_retracts_it_from_the_tenant() {
         body: "x".into(),
     };
     shares::record_out(store.conn(), &out, OffsetDateTime::now_utc()).unwrap();
-    let row = load(db, (f.repo, &any), &Query::default(), UtcOffset::UTC)
+    let row = load(db, (f.repo, &any), &Query::default(), &LocalZone::utc())
         .unwrap()
         .rows[0]
         .clone();
     assert_eq!(row.mark.badge, Some(share::Badge::MyDevices));
     assert!(!row.mark.foreign() && row.ops().contains(&Op::Share));
     assert_eq!(
-        run(db, (f.repo, &any), id, Op::Delete).unwrap(),
+        run(db, (f.repo, &any), id, Op::Delete, &crate::testing::trust()).unwrap(),
         "deleted here and in the tenant",
         "AE1: one Delete"
     );

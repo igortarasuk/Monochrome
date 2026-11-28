@@ -57,7 +57,20 @@ fn style(l: Look) -> container::Style {
     fill(l.border())
 }
 
-fn fill(tone: u32) -> container::Style {
+/// The strong one-pixel outline on the row radius, with nothing behind it.
+pub(crate) fn outline(l: Look) -> container::Style {
+    container::Style {
+        border: iced::Border {
+            color: color(l.border_strong()),
+            width: HAIRLINE,
+            radius: l.radius_row().into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A solid rectangle in `tone`.
+pub(crate) fn fill(tone: u32) -> container::Style {
     container::Style {
         background: Some(color(tone).into()),
         ..container::Style::default()

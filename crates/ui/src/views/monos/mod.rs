@@ -7,12 +7,16 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 use mono_core::domain::MonoId;
-use time::UtcOffset;
+use mono_core::events::{Bus, Event};
+use mono_core::store::profiles::Profiled;
+use mono_core::zone::LocalZone;
 
 use self::page::{Effect, Msg, PageModel};
+use crate::pages::{Ask, Env, Host, Roster, Step};
+use crate::pool::Pool;
 use crate::theme::Look;
 use crate::views::projects::monos::MonoRow;
-use crate::views::repo::jobs::{Pool, open_settings_at};
+use crate::views::repo::jobs::open_settings_at;
 use crate::widgets::virtual_list::VirtualList;
 
 const LIST: &str = "monos-sessions";
@@ -20,17 +24,19 @@ const LIST: &str = "monos-sessions";
 pub(crate) struct MonosView {
     pool: Pool,
     db: Option<PathBuf>,
-    offset: UtcOffset,
+    bus: Bus,
+    zone: LocalZone,
     pub(crate) model: PageModel,
     list: VirtualList,
 }
 
 impl MonosView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, bus: Bus, zone: LocalZone) -> Self {
         Self {
             pool,
             db,
-            offset,
+            bus,
+            zone,
             model: PageModel::default(),
             list: VirtualList::token(LIST, Look::row2),
         }
@@ -49,13 +55,13 @@ impl MonosView {
     }
 
     pub(crate) fn run(&self, id: i64) -> Task<Msg> {
-        let db = self.db.clone();
+        let (db, bus) = (self.db.clone(), self.bus.clone());
         self.pool.task(
             move || {
                 db.as_deref()
                     .and_then(open_settings_at)
                     .ok_or_else(|| "the settings are not open".to_owned())
-                    .and_then(|s| jobs::prepare_run(&s, id))
+                    .and_then(|s| jobs::prepare_run(&s, id, &bus))
             },
             |r| match r {
                 Some(Ok(Some(h))) => Msg::Start(h),
@@ -106,7 +112,50 @@ impl MonosView {
     }
 
     pub(crate) fn view(&self, l: Look) -> Element<'_, Msg> {
-        self.model.view(l, &self.list, self.offset)
+        self.model.view(l, &self.list, &self.zone)
+    }
+}
+
+impl Host for MonosView {
+    type Msg = Msg;
+
+    fn build(env: &Env) -> Self {
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.bus.clone(),
+            env.zone.clone(),
+        )
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::Start(h) => Ask::StartMono(h).into(),
+            Msg::OpenSettings => Ask::Settings("Monos").into(),
+            m => {
+                let task = self.update(m);
+                Step::with(task, vec![Ask::MonoRows(self.rows())])
+            }
+        }
+    }
+
+    fn opened(&mut self, _at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.open().into()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        match event {
+            Event::MonoRun(id) => self.run(*id).into(),
+            _ => Step::none(),
+        }
     }
 }
 

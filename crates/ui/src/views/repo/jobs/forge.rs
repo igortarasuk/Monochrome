@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::time::Duration;
 
 use mono_agents::forge::RunnerFor;
 use mono_agents::forge::create_mr::{MrRequest, PushGate, push_and_open};
@@ -73,11 +72,11 @@ fn failed(why: String) -> OrphanData {
     }
 }
 
-pub fn push_mr(s: &Session, runners: &RunnerFor, job: &MrJob) -> MrEnd {
+pub(crate) fn push_mr(s: &Session, runners: &RunnerFor, job: &MrJob) -> MrEnd {
     push_mr_in(s, &s.checkout(), runners, job)
 }
 
-pub fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) -> MrEnd {
+pub(crate) fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) -> MrEnd {
     let title = "Create MR failed";
     if let Some(card) = head_moved(s, &at.root, &job.branch) {
         return MrEnd {
@@ -118,12 +117,7 @@ pub fn push_mr_in(s: &Session, at: &Checkout, runners: &RunnerFor, job: &MrJob) 
 }
 
 fn head_moved(s: &Session, root: &std::path::Path, branch: &str) -> Option<ErrorCard> {
-    let argv = ["symbolic-ref", "--short", "-q", "HEAD"];
-    let now = s.git.run(root, &argv, Duration::from_secs(10));
-    let now = match now {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        Err(_) => String::new(),
-    };
+    let now = mono_git::read::current_branch(&s.git, root).unwrap_or_default();
     if now == branch {
         return None;
     }
@@ -171,7 +165,7 @@ fn record_in(
     Ok(Some(ws.task))
 }
 
-pub fn attach(s: &Session, branch: &str, task: TaskId) -> Result<(), ErrorCard> {
+pub(crate) fn attach(s: &Session, branch: &str, task: TaskId) -> Result<(), ErrorCard> {
     let title = "Cannot attach the branch";
     let (Some(store), Some(row)) = (&s.store, &s.repo_row) else {
         return Err(ErrorCard::plain(
@@ -213,14 +207,14 @@ fn attach_in(store: &Store, repo: RepoId, branch: &str, task: TaskId) -> Result<
     workstreams::insert(conn, &ws).map_err(line)
 }
 
-pub fn open_url(
+pub(crate) fn open_url(
     url: &str,
     path_var: Option<&OsStr>,
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
-    use crate::views::repo::editor::{OPENER, find_program, is_executable};
-    let binary = find_program(OPENER, path_var, &is_executable)
+    use crate::views::repo::editor::{OPENER, find_program};
+    let binary = find_program(OPENER, path_var, &mono_core::process::is_executable)
         .ok_or(format!("`{OPENER}` not found on PATH"))?;
-    mono_git::run::spawn_detached(&binary, &[url.to_owned()])
+    mono_core::process::spawn_detached(&binary, &[url.to_owned()])
         .map_err(|e| format!("{}: {e}", binary.display()))
 }
 
@@ -314,7 +308,7 @@ mod tests {
         let git = Git::locate().unwrap();
         let dir = crate::testing::temp_repo();
         let root = dir.path().join("repo");
-        let run = |argv: &[&str]| git.run(&root, argv, Duration::from_secs(30)).unwrap();
+        let run = |argv: &[&str]| git.raw(&root, argv, Duration::from_secs(30)).unwrap();
         run(&["branch", "old"]);
         run(&["branch", "bound"]);
         attach_in(&store, repo, "bound", task).unwrap();
@@ -429,3 +423,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mr_tests;

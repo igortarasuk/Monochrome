@@ -3084,12 +3084,16 @@ fn board_scene_with(extra: usize) -> (App, tokio::runtime::Runtime, RepoId) {
     let doc = build(tasks, vec![], vec![repo]);
     let expanded: crate::widgets::tree::Expanded<TaskId> = [root.id].into_iter().collect();
     let laid = layout(&doc, &expanded);
-    let _ = app.update(Message::Board(board::Msg::Model(B::Loaded {
-        generation: 1,
-        seq: 0,
-        result: Ok((Arc::new(doc), Arc::new(laid))),
-    })));
-    let _ = app.update(Message::Board(board::Msg::Model(B::Select(root.id))));
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
+        B::Loaded {
+            generation: 1,
+            seq: 0,
+            result: Ok((Arc::new(doc), Arc::new(laid))),
+        },
+    ))));
+    let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
+        B::Select(root.id),
+    ))));
     (app, rt, id)
 }
 
@@ -3143,7 +3147,7 @@ fn the_board_scene_stacks_its_tree_and_detail_and_keeps_the_stage_ladder_whole()
             let pitch = w[1].y - w[0].y;
             assert!((pitch - look.row_h()).abs() < 0.5, "{cfg:?}: pitch {pitch}");
         }
-        let laid = app.board.model.layout.get().unwrap();
+        let laid = app.pages.board.model.layout.get().unwrap();
         let gutter = page.x + inset + crate::widgets::virtual_list::px(laid.lanes(), look.lane());
         assert!(laid.lanes() > 0, "the scene has an edge");
         for (n, r) in names.iter().zip(&rows) {
@@ -3230,14 +3234,14 @@ fn a_row_press_selects_the_task_on_the_board_scene() {
     assert!(
         matches!(
             msgs.as_slice(),
-            [Message::Board(board::Msg::Model(
+            [Message::Page(pages::Msg::Board(board::Msg::Model(
                 crate::views::board::model::Msg::Select(_)
-            ))]
+            )))]
         ),
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    let picked = app.board.model.selected_doc().unwrap();
+    let picked = app.pages.board.model.selected_doc().unwrap();
     assert_eq!(picked.task.title, "Sprint calendar");
     let after = frame(&app);
     let moved = board_row(&after, "Sprint calendar", stacked);
@@ -3290,7 +3294,7 @@ fn the_gutter_cells_keep_the_row_pitch_at_sixteen_pixels_and_after_a_scroll() {
     };
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Message::Board(board::Msg::Scrolled(_)))),
+            .any(|m| matches!(m, Message::Page(pages::Msg::Board(board::Msg::Scrolled(_))))),
         "{msgs:?}"
     );
     apply(&mut app, msgs);
@@ -3304,7 +3308,8 @@ fn calendar_scene() -> (App, tokio::runtime::Runtime, RepoId) {
     use mono_agents::linear::sprint::Which;
     let (mut app, rt, id) = loaded_on(WorkspaceTab::Sessions);
     let _ = app.update(Message::Run(Action::OpenPage(Page::Calendar)));
-    let mut doc = crate::views::calendar::captured::doc(time::UtcOffset::UTC).unwrap();
+    let mut doc =
+        crate::views::calendar::captured::doc(&mono_core::zone::LocalZone::utc()).unwrap();
     let first = doc.issues.iter().find(|i| i.child_count == 0).unwrap();
     let problem = mono_core::rules::hygiene::Problem {
         code: mono_core::rules::hygiene::Code::NoDue,
@@ -3322,15 +3327,19 @@ fn calendar_scene() -> (App, tokio::runtime::Runtime, RepoId) {
         ..Default::default()
     }
     .with_figures(&doc);
-    let _ = app.update(Message::Calendar(calendar::Msg::Model(C::Loaded {
-        generation: 1,
-        which: Which::Active,
-        result: Ok(doc),
-    })));
-    let _ = app.update(Message::Calendar(calendar::Msg::Model(C::HoursLoaded {
-        ask: 1,
-        result: Ok(Arc::new(hours)),
-    })));
+    let _ = app.update(Message::Page(pages::Msg::Calendar(calendar::Msg::Model(
+        C::Loaded {
+            generation: 1,
+            which: Which::Active,
+            result: Ok(doc),
+        },
+    ))));
+    let _ = app.update(Message::Page(pages::Msg::Calendar(calendar::Msg::Model(
+        C::HoursLoaded {
+            ask: 1,
+            result: Ok(Arc::new(hours)),
+        },
+    ))));
     (app, rt, id)
 }
 
@@ -3374,7 +3383,7 @@ fn the_calendar_scene_keeps_the_header_in_one_row_and_each_card_in_its_day() {
         let f = scene(app, cfg, "calendar");
         let look = app.look;
         let ph = |i| crate::testing::ph(i);
-        let fix = app.calendar.model.doc.get().unwrap().problems.len();
+        let fix = app.pages.calendar.model.doc.get().unwrap().problems.len();
         assert!(fix > 0, "the captured cycle has problems");
         let fix = format!("{fix} to fix");
         let parts = [
@@ -3518,7 +3527,7 @@ fn the_calendar_header_presses_reach_the_calendar() {
         let label = crate::testing::ph(icon);
         let msgs = clicked(&app, &label);
         assert!(
-            matches!(msgs.as_slice(), [Message::Calendar(_)]),
+            matches!(msgs.as_slice(), [Message::Page(pages::Msg::Calendar(_))]),
             "{icon:?}: {msgs:?}"
         );
     }
@@ -3527,7 +3536,7 @@ fn the_calendar_header_presses_reach_the_calendar() {
     assert!(
         matches!(
             clicked(&app, "45h / 40h").as_slice(),
-            [Message::Calendar(_)]
+            [Message::Page(pages::Msg::Calendar(_))]
         ),
         "the target tag opens its box"
     );
@@ -3543,7 +3552,7 @@ fn search_scene() -> (App, tokio::runtime::Runtime, RepoId) {
     project(&mut app, ids[0]).model = loaded();
     let _ = app.update(Message::Run(Action::OpenPage(Page::Search)));
     let send = |app: &mut App, m: S| {
-        let _ = app.update(Message::Search(search::Msg::Model(m)));
+        let _ = app.update(Message::Page(pages::Msg::Search(search::Msg::Model(m))));
     };
     send(&mut app, S::Query("a".into()));
     let gens = [1, 0];
@@ -3573,7 +3582,7 @@ fn search_scene() -> (App, tokio::runtime::Runtime, RepoId) {
         })
         .collect();
     let used = ids.iter().copied().zip(gens).collect();
-    let seq = app.search.model.files_seq();
+    let seq = app.pages.search.model.files_seq();
     let out = Box::new(FilesOut {
         hits,
         capped: false,
@@ -3601,7 +3610,7 @@ fn search_scene() -> (App, tokio::runtime::Runtime, RepoId) {
         capped: false,
         ..Found::default()
     };
-    let seq = app.search.model.sessions_seq();
+    let seq = app.pages.search.model.sessions_seq();
     let result = Ok(found);
     send(&mut app, S::Sessions { seq, result });
     (app, rt, ids[0])
@@ -3809,7 +3818,9 @@ fn a_press_on_a_search_row_and_on_a_mode_chip_reach_the_page() {
         assert!(
             matches!(
                 msgs.as_slice(),
-                [Message::Search(search::Msg::Model(S::Press(_)))]
+                [Message::Page(pages::Msg::Search(search::Msg::Model(
+                    S::Press(_)
+                )))]
             ),
             "{cfg:?}: {msgs:?}"
         );
@@ -3817,7 +3828,9 @@ fn a_press_on_a_search_row_and_on_a_mode_chip_reach_the_page() {
         assert!(
             matches!(
                 msgs.as_slice(),
-                [Message::Search(search::Msg::Model(S::Mode(Mode::Files)))]
+                [Message::Page(pages::Msg::Search(search::Msg::Model(
+                    S::Mode(Mode::Files)
+                )))]
             ),
             "{cfg:?}: {msgs:?}"
         );

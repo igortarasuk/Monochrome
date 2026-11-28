@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use super::{ParseError, Result};
+use crate::limit::TooLarge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileStatus {
@@ -41,12 +42,20 @@ pub struct Hunk {
     pub lines: Vec<Line>,
 }
 
+/// What a file shows in place of hunks when it has none to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Content {
+    Text,
+    Binary,
+    TooLarge(TooLarge),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDiff {
     pub old_path: Option<String>,
     pub new_path: Option<String>,
     pub status: FileStatus,
-    pub binary: bool,
+    pub content: Content,
     pub header: Vec<Vec<u8>>,
     pub hunks: Vec<Hunk>,
 }
@@ -57,6 +66,10 @@ impl FileDiff {
             .as_deref()
             .or(self.old_path.as_deref())
             .unwrap_or("")
+    }
+
+    pub fn is_text(&self) -> bool {
+        self.content == Content::Text
     }
 
     pub fn hunk_patch(&self, ix: usize) -> Option<Vec<u8>> {
@@ -116,7 +129,7 @@ pub fn parse_diff(input: &[u8]) -> Result<Vec<FileDiff>> {
             old_path: None,
             new_path: None,
             status: FileStatus::Modified,
-            binary: false,
+            content: Content::Text,
             header: vec![raw.to_vec()],
             hunks: Vec::new(),
         };
@@ -158,7 +171,7 @@ pub fn parse_diff(input: &[u8]) -> Result<Vec<FileDiff>> {
             } else if let Some(p) = h.strip_prefix("+++ ") {
                 plus = Some(side(p, "b/"));
             } else if h.starts_with("Binary files ") || h == "GIT binary patch" {
-                file.binary = true;
+                file.content = Content::Binary;
             }
         }
         if !matches!(
@@ -339,7 +352,7 @@ pub fn unquote(s: &str) -> String {
                         i += 1;
                     }
                 }
-                v as u8
+                v.to_le_bytes()[0]
             }
             other => other,
         });
@@ -377,6 +390,7 @@ mod tests {
 
     #[test]
     fn cached_fixture_has_every_case() {
+        use LineKind::*;
         let files = parse_diff(&fixture("diff/diff-cached.txt")).unwrap();
         let paths: Vec<&str> = files.iter().map(FileDiff::path).collect();
         assert_eq!(
@@ -401,7 +415,7 @@ mod tests {
         assert_eq!((added.hunks[0].old_start, added.hunks[0].old_lines), (0, 0));
 
         let bin = by_path(&files, "blob.bin");
-        assert!(bin.binary && bin.hunks.is_empty());
+        assert!(bin.content == Content::Binary && bin.hunks.is_empty());
         assert_eq!(bin.old_path.as_deref(), Some("blob.bin"));
         assert_eq!(bin.status, FileStatus::Modified);
 
@@ -420,7 +434,6 @@ mod tests {
         );
         assert_eq!(h.section, "i");
         let kinds: Vec<LineKind> = h.lines.iter().map(|l| l.kind).collect();
-        use LineKind::*;
         assert_eq!(kinds, [Context, Context, Context, Removed, Added, Context]);
 
         let main = by_path(&files, "main.rs");

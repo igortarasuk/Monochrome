@@ -2,6 +2,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
+const LOCAL: Duration = Duration::from_secs(30);
+
 fn git() -> Git {
     Git::locate()
         .unwrap()
@@ -28,7 +30,7 @@ impl Rig {
         let work = dir.path().join("work");
         let git = git();
         let at = |p: &Path, argv: &[&str]| {
-            git.run(p, argv, LOCAL).unwrap_or_else(|e| panic!("{e}"));
+            git.raw(p, argv, LOCAL).unwrap_or_else(|e| panic!("{e}"));
         };
         std::fs::create_dir_all(&bare).unwrap();
         at(&bare, &["init", "-q", "--bare", "-b", "main"]);
@@ -50,7 +52,7 @@ impl Rig {
     fn run(&self, argv: &[&str]) -> String {
         let o = self
             .git
-            .run(&self.work, argv, LOCAL)
+            .raw(&self.work, argv, LOCAL)
             .unwrap_or_else(|e| panic!("{e}"));
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
@@ -108,7 +110,7 @@ fn a_merged_branch_in_a_worktree_session_switches_to_a_new_one_from_the_fresh_de
     let r = merged_rig();
     let other = r.bare.parent().unwrap().join("other");
     r.git
-        .run(
+        .raw(
             r.bare.parent().unwrap(),
             &["clone", "-q", r.bare.to_str().unwrap(), "other"],
             LOCAL,
@@ -120,7 +122,7 @@ fn a_merged_branch_in_a_worktree_session_switches_to_a_new_one_from_the_fresh_de
         &["commit", "-q", "-m", "later"],
         &["push", "-q", "origin", "main"],
     ] {
-        r.git.run(&other, argv, LOCAL).unwrap();
+        r.git.raw(&other, argv, LOCAL).unwrap();
     }
     let memo = FetchMemo::new();
     let out = check(
@@ -140,7 +142,7 @@ fn a_merged_branch_in_a_worktree_session_switches_to_a_new_one_from_the_fresh_de
     );
     let tracking = r
         .git
-        .run_any(
+        .raw_any(
             &r.work,
             &["config", "--get", "branch.eng-1-next.remote"],
             LOCAL,
@@ -288,7 +290,7 @@ fn a_refused_push_of_main_moves_the_commits_to_a_branch_and_resets_main() {
     r.commit("mine", "my work");
     let tip = r.run(&["rev-parse", "HEAD"]);
     let Err(mono_git::run::GitError::Failed { stderr, .. }) =
-        r.git.run(&r.work, &["push", "origin", "HEAD"], NETWORK)
+        r.git.raw(&r.work, &["push", "origin", "HEAD"], NETWORK)
     else {
         panic!("the hook refuses the push");
     };
@@ -406,4 +408,21 @@ fn a_branch_without_commits_of_its_own_is_never_merged() {
     .unwrap();
     assert_eq!(again, Outcome::Keep, "right after a switch: not merged");
     assert!(has_own_commits(&merged_rig.git, &merged_rig.work, "feat"));
+}
+
+#[test]
+fn a_tree_is_judged_clean_from_a_subdirectory_too() {
+    let rig = Rig::new();
+    let sub = rig.work.join("nested");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("kept"), "x\n").unwrap();
+    rig.run(&["add", "-A"]);
+    rig.run(&["commit", "-q", "-m", "nested"]);
+    assert!(tree_clean(&rig.git, &rig.work));
+    assert!(
+        tree_clean(&rig.git, &sub),
+        "a subdirectory is still the repo"
+    );
+    std::fs::write(sub.join("kept"), "y\n").unwrap();
+    assert!(!tree_clean(&rig.git, &sub));
 }

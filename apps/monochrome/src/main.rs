@@ -8,16 +8,19 @@ use anyhow::Context;
 use mono_agents::approver::{Approver, Inbox};
 use mono_agents::audit::AuditStore;
 use mono_agents::broker::{self, ApprovalSink, Broker, VaultSlot};
+use mono_agents::harness::profiles::BASE_URL_ENV;
+use mono_agents::linear::connect;
 use mono_agents::ops::wrap::{self, Wrap};
 use mono_agents::policy::Gatekeeper;
 use mono_agents::proxy::{Hub, Resolve};
 use mono_agents::rpc::client::Client;
 use mono_agents::rpc::server::{Config, Limits, LinearAccess, Server};
 use mono_agents::vault::{EntryKeyring, Keyring, LazyVault, Vault};
+use mono_core::environment::Launch;
 use mono_core::events::Bus;
 use mono_core::settings::{AuditSettings, GeneralSettings, LogLevel, SessionAudit, Settings};
 use mono_core::store::instance::{self, Swept};
-use mono_core::store::secrets;
+use mono_core::store::{self, Store, secrets};
 use mono_git::run::Git;
 use serde_json::{Value, json};
 
@@ -72,33 +75,41 @@ enum Show {
     Json,
 }
 
-fn call(method: &'static str, params: Value, show: Show) -> Result<Command, String> {
-    Ok(Command::Call(Call {
+fn call(method: &'static str, params: Value, show: Show) -> Command {
+    Command::Call(Call {
         method,
         params,
         show,
-    }))
+    })
 }
 
 fn parse(args: Vec<String>) -> Result<Command, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["task", "list"] => return call("task.list", json!({}), Show::Tasks),
-        ["task", "get", id] => return call("task.get", json!({"id": id}), Show::Task),
+        ["task", "list"] => return Ok(call("task.list", json!({}), Show::Tasks)),
+        ["task", "get", id] => return Ok(call("task.get", json!({"id": id}), Show::Task)),
         ["infra", "find", query @ ..] if !query.is_empty() => {
-            return call("infra.find", json!({"query": query.join(" ")}), Show::Nodes);
+            return Ok(call(
+                "infra.find",
+                json!({"query": query.join(" ")}),
+                Show::Nodes,
+            ));
         }
-        ["git", "state", repo] => return call("git.state", json!({"repo": repo}), Show::Json),
+        ["git", "state", repo] => return Ok(call("git.state", json!({"repo": repo}), Show::Json)),
         ["quick", text @ ..] => {
-            return call("app.quick", json!({"text": text.join(" ")}), Show::Json);
+            return Ok(call(
+                "app.quick",
+                json!({"text": text.join(" ")}),
+                Show::Json,
+            ));
         }
         ["mcp"] => return Ok(Command::Mcp(None)),
         ["mcp", "--session", id] if is_uuid(id) => {
             return Ok(Command::Mcp(Some((*id).to_owned())));
         }
         ["exec-clean", "--", program, rest @ ..] if Path::new(program).is_absolute() => {
-            let argv = std::iter::once(program).chain(rest);
-            return Ok(Command::ExecClean(argv.map(|w| (*w).to_owned()).collect()));
+            let line = std::iter::once(program).chain(rest);
+            return Ok(Command::ExecClean(line.map(|w| (*w).to_owned()).collect()));
         }
         ["exec-clean", ..] => return Err(HELPER_USAGE.into()),
         ["tool-exec", rest @ ..] => {
@@ -183,13 +194,6 @@ fn session_socket(
     }
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-fn private_tmp() -> Option<OsString> {
-    cfg!(target_os = "macos")
-        .then(|| std::env::var_os("TMPDIR"))
-        .flatten()
-}
-
 fn socket_path(runtime_dir: Option<OsString>) -> Result<PathBuf, String> {
     runtime_dir
         .map(PathBuf::from)
@@ -205,7 +209,11 @@ fn run_call(socket: &Path, call: &Call) -> Result<String, String> {
     render(call.show, &result)
 }
 
-async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()> {
+async fn run_mcp(
+    socket: PathBuf,
+    session: Option<String>,
+    proof: Option<broker::proof::Proof>,
+) -> anyhow::Result<()> {
     use rmcp::ServiceExt;
     mono_agents::mcp::server::tools_match_methods().map_err(anyhow::Error::msg)?;
     let probe = socket.clone();
@@ -218,6 +226,9 @@ async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()>
     if let Some(id) = session {
         server = server.with_session(id);
     }
+    if let Some(p) = proof {
+        server = server.with_proof(p);
+    }
     server
         .serve(rmcp::transport::io::stdio())
         .await?
@@ -226,13 +237,17 @@ async fn run_mcp(socket: PathBuf, session: Option<String>) -> anyhow::Result<()>
     Ok(())
 }
 
-fn run_tool_exec(socket: Result<PathBuf, String>, w: &Wrap) -> anyhow::Result<()> {
+fn run_tool_exec(
+    socket: Result<PathBuf, String>,
+    w: &Wrap,
+    proof: Option<&broker::proof::Proof>,
+) -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt;
     if let Some(why) = wrap::refusal(w) {
         anyhow::bail!("{why}");
     }
     let socket = socket.map_err(anyhow::Error::msg)?;
-    let pairs = wrap::reveal(&socket, w).map_err(anyhow::Error::msg)?;
+    let pairs = wrap::reveal(&socket, w, proof).map_err(anyhow::Error::msg)?;
     let (program, args) = w.argv.split_first().context("no program")?;
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
@@ -290,7 +305,10 @@ fn start_rpc(
     bus: Bus,
     services: Services,
 ) -> anyhow::Result<Rpc> {
-    let db = db.context("no store path: set HOME or MONOCHROME_DB")?;
+    let db = db.context(format!(
+        "no store path: set HOME or {}",
+        store::location::DB_ENV
+    ))?;
     let store = mono_core::store::Store::open(&db)?;
     let embedder = mono_agents::embed::Shared::default();
     let server = Server::bind(Config {
@@ -373,14 +391,10 @@ fn home_mask(home: Option<&std::ffi::OsStr>) -> mono_core::redact::Home {
         .unwrap_or_default()
 }
 
-fn broker_config(
-    path: Option<OsString>,
-    home: Option<OsString>,
-    runtime: Option<&std::ffi::OsStr>,
-) -> broker::Config {
-    let text = |v: Option<OsString>| v.and_then(|v| v.into_string().ok());
-    let mut env = vec![("PATH".to_owned(), text(path).unwrap_or_default())];
-    let home = text(home).filter(|h| Path::new(h).is_absolute());
+fn broker_config(launch: &Launch) -> broker::Config {
+    let text = |v: &Option<OsString>| v.clone().and_then(|v| v.into_string().ok());
+    let mut env = vec![("PATH".to_owned(), text(&launch.path).unwrap_or_default())];
+    let home = text(&launch.home).filter(|h| Path::new(h).is_absolute());
     if let Some(h) = &home {
         env.push(("HOME".to_owned(), h.clone()));
     }
@@ -389,7 +403,7 @@ fn broker_config(
         env,
         cwd: home.map_or_else(|| PathBuf::from("/"), PathBuf::from),
         limits: broker::Limits::default(),
-        secret_dir: broker::secret_dir(runtime),
+        secret_dir: broker::secret_dir(launch.runtime_dir.as_deref(), &launch.temp_dir),
     }
 }
 
@@ -443,11 +457,11 @@ fn proxy_runtime() -> Option<tokio::runtime::Runtime> {
         .ok()
 }
 
-fn start_sync(db: Option<&Path>) {
+fn start_sync(db: Option<&Path>, exe: Option<&Path>) {
     let Some(data) = db.and_then(Path::parent) else {
         return;
     };
-    let Ok(binary) = std::env::current_exe().map(|e| e.with_file_name("mono-sync")) else {
+    let Some(binary) = exe.map(mono_sync::local::binary_beside) else {
         return;
     };
     for (dir, started) in mono_sync::local::start_all(data, &binary, db) {
@@ -467,7 +481,7 @@ fn backfill_events(db: Option<PathBuf>, home: mono_core::redact::Home) {
                 .map_err(|e| format!("{e:#}"))
                 .and_then(|s| {
                     let now = time::OffsetDateTime::now_utc();
-                    mono_agents::harness::delta::backfill(&s, &home, now)
+                    mono_core::store::events::lines::backfill(&s, &home, now)
                         .map_err(mono_core::err::text)
                 });
             match filled {
@@ -559,6 +573,26 @@ fn read_boot(db: Option<&Path>) -> Boot {
     }
 }
 
+fn store_drift(store: &Store) -> Vec<String> {
+    store
+        .drift()
+        .unwrap_or_else(|e| vec![format!("not compared: {e:#}")])
+}
+
+fn warn_on_drift(db: Option<&Path>) {
+    let Some(db) = db else {
+        return;
+    };
+    match Store::open(db) {
+        Ok(store) => {
+            for line in store_drift(&store) {
+                tracing::warn!(path = %db.display(), "store schema drift: {line}");
+            }
+        }
+        Err(e) => tracing::info!(path = %db.display(), "no store to compare: {e:#}"),
+    }
+}
+
 fn claim_store(db: Option<&Path>, now: time::OffsetDateTime) -> Option<instance::Claim> {
     let claim = match instance::claim(db?, now) {
         Ok(c) => c,
@@ -592,39 +626,46 @@ fn retain_all(audit: &AuditStore, days: u16, now: time::OffsetDateTime) -> usize
     }
 }
 
-fn or_utc<E: std::fmt::Display>(
-    read: Result<time::UtcOffset, E>,
-) -> (time::UtcOffset, Option<String>) {
-    match read {
-        Ok(offset) => (offset, None),
-        Err(e) => (
-            time::UtcOffset::UTC,
-            Some(format!("local time offset unknown, using UTC: {e}")),
-        ),
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => mono_core::logging::fatal(&e),
     }
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-fn main() -> anyhow::Result<()> {
-    let (offset, warning) = or_utc(time::UtcOffset::current_local_offset());
-    let command = parse(std::env::args().skip(1).collect()).map_err(anyhow::Error::msg)?;
-    let login = matches!(command, Command::App(_)).then(login_path::import);
-    let db = mono_ui::repo::jobs::store_path();
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the binary's main blocks on the helper's runtime"
+)]
+fn run() -> anyhow::Result<()> {
+    let mut env = environment::read();
+    let (zone, warning) = mono_core::zone::LocalZone::system();
+    let command = parse(std::mem::take(&mut env.args)).map_err(anyhow::Error::msg)?;
+    let login = matches!(command, Command::App(_))
+        .then(|| login_path::import(env.launch.shell.as_deref(), &env.launch.search_path()));
+    if let Some(login_path::Outcome::Imported { path, .. }) = &login {
+        env.launch.path = Some(path.clone());
+    }
+    let db = store::location::default_path(
+        env.db.take(),
+        env.launch.data_home.clone(),
+        env.launch.home.clone(),
+    );
+    let log_mask = mono_core::logging::LiveMask::default();
     let boot = if matches!(command, Command::App(_)) {
         let boot = read_boot(db.as_deref());
-        let dir = logfile::dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"));
+        let dir = logfile::dir(env.state_home.take(), env.launch.home.clone());
         let file = dir.map(|d| {
             Arc::new(logfile::Daily::new(
                 &d,
-                offset,
+                zone.clone(),
                 time::OffsetDateTime::now_utc,
             ))
         });
-        let env = std::env::var("RUST_LOG").ok();
-        logfile::init_app(file, boot.level, env.as_deref());
+        logfile::init_app(file, boot.level, env.rust_log.as_deref(), &log_mask);
         boot
     } else {
-        logfile::init_helper();
+        logfile::init_helper(env.rust_log.as_deref());
         Boot::default()
     };
     if let Some(warning) = warning {
@@ -632,46 +673,59 @@ fn main() -> anyhow::Result<()> {
     }
     match login {
         Some(login_path::Outcome::Failed(e)) => tracing::warn!("login shell PATH: {e}"),
-        Some(o) => tracing::info!("login shell PATH: {o:?}"),
+        Some(login_path::Outcome::Imported { added, .. }) => {
+            tracing::info!(added, "login shell PATH imported");
+        }
+        Some(login_path::Outcome::Skipped(why)) => tracing::info!("login shell PATH: {why}"),
         None => {}
     }
     if let Some(e) = &boot.error {
         tracing::warn!("{e}");
     }
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").or_else(private_tmp);
+    let runtime_dir = env.launch.runtime_dir.clone();
     let socket = socket_path(runtime_dir.clone());
-    let injected = std::env::var_os("MONOCHROME_SOCKET");
-    let session_env = std::env::var_os("MONOCHROME_SESSION")
+    let injected = env.socket.take();
+    let session_env = env
+        .session
+        .take()
         .and_then(|s| s.into_string().ok())
         .filter(|s| is_uuid(s));
+    let proof = env.proof.take();
     match command {
         Command::ExecClean(argv) => {
             let argv: Vec<OsString> = argv.into_iter().map(OsString::from).collect();
             anyhow::bail!("{}", mono_agents::harness::clean::exec(&argv))
         }
-        Command::ToolExec(w) => run_tool_exec(session_socket(injected, runtime_dir), &w),
+        Command::ToolExec(w) => {
+            run_tool_exec(session_socket(injected, runtime_dir), &w, proof.as_ref())
+        }
         Command::ToolHeaders(w) => {
             let socket = session_socket(injected, runtime_dir).map_err(anyhow::Error::msg)?;
-            let pairs = wrap::reveal(&socket, &w).map_err(anyhow::Error::msg)?;
+            let pairs = wrap::reveal(&socket, &w, proof.as_ref()).map_err(anyhow::Error::msg)?;
             std::io::stdout().write_all(wrap::headers_json(&pairs).as_bytes())?;
             Ok(())
         }
-        Command::App(paths) => {
+        Command::App(mut paths) => {
+            paths.extend(env.repo.take());
             prepare_redaction();
+            warn_on_drift(db.as_deref());
             let claim = claim_store(db.as_deref(), time::OffsetDateTime::now_utc());
             let bus = Bus::new();
             let keyring = Box::new(EntryKeyring::os());
             let vault = lazy_vault(db.clone(), keyring, KEYRING_WAIT, &VaultSlot::default());
-            let inherited = std::env::var("ANTHROPIC_BASE_URL").ok();
-            match prefill_upstream(db.as_deref(), inherited.as_deref()) {
-                Ok(true) => tracing::info!("api.upstream set from ANTHROPIC_BASE_URL"),
+            match prefill_upstream(db.as_deref(), env.upstream.as_deref()) {
+                Ok(true) => tracing::info!("api.upstream set from {BASE_URL_ENV}"),
                 Ok(false) => {}
                 Err(e) => tracing::warn!("api.upstream not prefilled: {e}"),
             }
             let proxies = proxy_runtime();
             let approvals = approvals();
-            let (path, home) = (std::env::var_os("PATH"), std::env::var_os("HOME"));
-            let config = broker_config(path.clone(), home.clone(), runtime_dir.as_deref());
+            let home = env.launch.home.clone();
+            let config = broker_config(&env.launch);
+            match broker::sweep_secret_files(&config.secret_dir) {
+                0 => {}
+                n => tracing::info!(n, "stale secret files of a crashed run removed"),
+            }
             let audit = open_audit(db.as_deref(), &bus);
             if let Some(a) = &audit {
                 backfill_audit_repos(db.clone(), a.clone());
@@ -693,6 +747,7 @@ fn main() -> anyhow::Result<()> {
                 None => gate,
             };
             let gate = Arc::new(gate);
+            log_mask.install(gate.log_source());
             if let Some(a) = audit.clone() {
                 let days = boot.audit.retention_days;
                 let spawned = std::thread::Builder::new()
@@ -707,26 +762,28 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             let profile_home =
-                mono_agents::harness::profiles::Home::from_env(std::env::var_os("HOME"));
+                mono_agents::harness::profiles::Home::from_env(env.launch.home.clone());
             match backfill_profiles(db.as_deref(), &profile_home) {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(n, "profile filled on old rows"),
                 Err(e) => tracing::warn!("profile backfill skipped: {e}"),
             }
             backfill_events(db.clone(), home_mask(home.as_deref()));
-            start_sync(db.as_deref());
+            start_sync(db.as_deref(), env.launch.exe.as_deref());
             let diagnostics = Arc::new(mono_core::diagnostics::DiagnosticsCache::new());
             let agents =
                 mono_ui::AgentWiring::new(Some(gate.clone()), audit.clone(), socket.clone().ok())
                     .with_home(profile_home)
+                    .with_launch(env.launch.clone())
                     .with_approvals(approvals.inbox)
                     .with_db(db.clone())
                     .with_diagnostics(diagnostics.clone());
-            let path_env = std::env::var_os("PATH").unwrap_or_default();
+            let path_env = env.launch.search_path();
             let linear = db.clone().map(|store| LinearAccess {
-                client: Arc::new(move || mono_ui::linear_client(&store)),
+                client: Arc::new(move || connect::client_with(&store)),
                 path_env: path_env.clone(),
-                offset,
+                temp_dir: env.launch.temp_dir.clone(),
+                zone: zone.clone(),
             });
             let services = Services {
                 broker: Some(Arc::new(broker)),
@@ -737,7 +794,7 @@ fn main() -> anyhow::Result<()> {
             };
             let rpc = socket
                 .map_err(anyhow::Error::msg)
-                .and_then(|s| start_rpc(s, db, Git::locate()?, bus.clone(), services));
+                .and_then(|s| start_rpc(s, db, Git::locate_in(&path_env)?, bus.clone(), services));
             if let Err(e) = &rpc {
                 tracing::warn!("no rpc socket: {e:#}");
             }
@@ -745,7 +802,7 @@ fn main() -> anyhow::Result<()> {
                 Ok(r) => agents.with_vectors(r.vectors.handle()),
                 Err(_) => agents,
             };
-            let ran = mono_ui::run(bus, paths, offset, agents);
+            let ran = mono_ui::run(bus, paths, zone, agents);
             let left = mono_agents::harness::delta::drain_all(Duration::from_secs(2));
             if left > 0 {
                 tracing::warn!(left, "session events not all written at exit");
@@ -775,7 +832,7 @@ fn main() -> anyhow::Result<()> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(run_mcp(socket, session.or(session_env)))
+                .block_on(run_mcp(socket, session.or(session_env), proof))
         }
         Command::Pending(word) => {
             anyhow::bail!("`{word}` is not implemented yet")
@@ -783,6 +840,7 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
+mod environment;
 mod logfile;
 mod login_path;
 

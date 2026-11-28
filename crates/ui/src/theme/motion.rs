@@ -1,35 +1,36 @@
 use std::time::Duration;
 
-pub const FAST: Duration = Duration::from_millis(120);
-pub const BASE: Duration = Duration::from_millis(180);
-pub const SLOW: Duration = Duration::from_millis(300);
-pub const AMBIENT_MIN: Duration = Duration::from_secs(30);
-pub const AMBIENT_MAX: Duration = Duration::from_secs(60);
-pub const AMBIENT_TICK: Duration = Duration::from_millis(33);
-pub const AMBIENT_STEP: Duration = Duration::from_millis(100);
+pub(crate) const FAST: Duration = Duration::from_millis(120);
+pub(crate) const BASE: Duration = Duration::from_millis(180);
+#[cfg(test)]
+pub(crate) const SLOW: Duration = Duration::from_millis(300);
+pub(crate) const AMBIENT_MIN: Duration = Duration::from_secs(30);
+pub(crate) const AMBIENT_MAX: Duration = Duration::from_secs(60);
+pub(crate) const AMBIENT_TICK: Duration = Duration::from_millis(33);
+pub(crate) const AMBIENT_STEP: Duration = Duration::from_millis(100);
 
-pub fn progress(elapsed: Duration, span: Duration) -> f32 {
+pub(crate) fn progress(elapsed: Duration, span: Duration) -> f32 {
     if span.is_zero() {
         return 1.0;
     }
     (elapsed.as_secs_f32() / span.as_secs_f32()).clamp(0.0, 1.0)
 }
 
-pub fn ease_out(t: f32) -> f32 {
+pub(crate) fn ease_out(t: f32) -> f32 {
     let u = 1.0 - t.clamp(0.0, 1.0);
     1.0 - u * u * u
 }
 
-pub fn ease_in(t: f32) -> f32 {
+pub(crate) fn ease_in(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * t
 }
 
-pub fn linear(t: f32) -> f32 {
+pub(crate) fn linear(t: f32) -> f32 {
     t.clamp(0.0, 1.0)
 }
 
-pub fn ambient(pick: f32) -> Duration {
+pub(crate) fn ambient(pick: f32) -> Duration {
     let (lo, hi) = (AMBIENT_MIN.as_secs_f32(), AMBIENT_MAX.as_secs_f32());
     Duration::from_secs_f32(lo + (hi - lo) * pick.clamp(0.0, 1.0))
 }

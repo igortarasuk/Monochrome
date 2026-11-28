@@ -20,7 +20,7 @@ use super::{Effect, ErrorCard, RepoModel, Tab, in_changes};
 const GUESS: (usize, usize) = (40, 120);
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Input {
+pub(crate) enum Input {
     Command(Command),
     Scroll { top: usize, left: usize },
     ScrollRows { top: usize, sub: usize },
@@ -35,7 +35,7 @@ pub enum Input {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FoldAct {
+pub(crate) enum FoldAct {
     Toggle(usize),
     Fold,
     Unfold,
@@ -44,21 +44,21 @@ pub enum FoldAct {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExternalAct {
+pub(crate) enum ExternalAct {
     Reload,
     Keep,
     Close,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct EditorInput {
+pub(crate) struct EditorInput {
     pub input: Input,
     pub rows: usize,
     pub cols: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EditorView {
+pub(crate) struct EditorView {
     pub top: usize,
     pub left: usize,
     pub sub: usize,
@@ -76,14 +76,14 @@ impl EditorView {
         }
     }
 
-    pub fn new(wrap: bool) -> Self {
+    pub(crate) fn new(wrap: bool) -> Self {
         Self {
             wrap,
             ..Self::default()
         }
     }
 
-    pub fn wrapping(self) -> Wrap {
+    pub(crate) fn wrapping(self) -> Wrap {
         if self.wrap {
             Wrap::Cols(self.size().1)
         } else {
@@ -91,11 +91,11 @@ impl EditorView {
         }
     }
 
-    pub fn lines(self) -> Range<usize> {
+    pub(crate) fn lines(self) -> Range<usize> {
         self.top..self.top + self.size().0
     }
 
-    pub fn shown(self, model: &EditorModel) -> Range<usize> {
+    pub(crate) fn shown(self, model: &EditorModel) -> Range<usize> {
         let rows = model.visible_rows(self.top, self.size().0);
         let end = rows.last().map_or(self.top, |l| l + 1);
         self.top..end.max(self.top)
@@ -151,14 +151,14 @@ impl EditorView {
     }
 }
 
-pub struct Handoff<T>(Arc<Mutex<Option<T>>>);
+pub(crate) struct Handoff<T>(Arc<Mutex<Option<T>>>);
 
 impl<T> Handoff<T> {
-    pub fn new(value: T) -> Self {
+    pub(crate) fn new(value: T) -> Self {
         Self(Arc::new(Mutex::new(Some(value))))
     }
 
-    pub fn take(&self) -> Option<T> {
+    pub(crate) fn take(&self) -> Option<T> {
         self.0.lock().ok()?.take()
     }
 }
@@ -175,7 +175,7 @@ impl<T> std::fmt::Debug for Handoff<T> {
     }
 }
 
-pub fn opened_msg(rel: String, r: Option<Result<Opened, ErrorCard>>) -> super::Msg {
+pub(crate) fn opened_msg(rel: String, r: Option<Result<Opened, ErrorCard>>) -> super::Msg {
     match r {
         None => super::Msg::DocLoaded(rel, Err(ErrorCard::died())),
         Some(Err(e)) => super::Msg::DocLoaded(rel, Err(e)),
@@ -190,14 +190,14 @@ pub fn opened_msg(rel: String, r: Option<Result<Opened, ErrorCard>>) -> super::M
     }
 }
 
-pub fn step_msg(rel: String, r: Option<(Piece, Option<Loader>)>) -> super::Msg {
+pub(crate) fn step_msg(rel: String, r: Option<(Piece, Option<Loader>)>) -> super::Msg {
     match r {
         Some(step) => super::Msg::DocPiece(rel, Handoff::new(step)),
         None => super::Msg::DocStepLost(rel),
     }
 }
 
-pub fn binary_notice(rel: &str, b: Binary) -> String {
+pub(crate) fn binary_notice(rel: &str, b: Binary) -> String {
     format!(
         "{rel}: {}, {}: not shown as text",
         b.kind.name(),
@@ -220,7 +220,7 @@ fn size_text(bytes: u64) -> String {
     format!("{v:.1} {}", UNITS[unit])
 }
 
-pub fn loading_text(p: Progress) -> String {
+pub(crate) fn loading_text(p: Progress) -> String {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -231,7 +231,7 @@ pub fn loading_text(p: Progress) -> String {
 }
 
 #[derive(Debug)]
-pub enum Doc {
+pub(crate) enum Doc {
     Loading {
         goto: Option<(usize, usize)>,
         base: Option<(u64, Option<String>)>,
@@ -242,29 +242,29 @@ pub enum Doc {
 }
 
 #[derive(Debug)]
-pub enum PdfDoc {
+pub(crate) enum PdfDoc {
     Opening,
     Failed(String),
     Open(PdfOpen),
 }
 
-pub const MIN_ZOOM: f32 = 0.25;
-pub const MAX_ZOOM: f32 = 4.0;
-pub const ZOOM_STEP: f32 = 1.25;
-pub const PAGE_GAP: f32 = 8.0;
+pub(crate) const MIN_ZOOM: f32 = 0.25;
+pub(crate) const MAX_ZOOM: f32 = 4.0;
+pub(crate) const ZOOM_STEP: f32 = 1.25;
+pub(crate) const PAGE_GAP: f32 = crate::theme::MAX_PAD;
 const WIDTH_STEP: f32 = 2.0;
 
 #[derive(Debug)]
-pub struct Shown {
+pub(crate) struct Shown {
     pub scale: f32,
+    #[cfg(test)]
     pub w: u32,
-    pub h: u32,
     pub handle: iced::widget::image::Handle,
     pub alloc: Option<iced::advanced::image::Allocation>,
 }
 
 #[derive(Debug)]
-pub struct PdfOpen {
+pub(crate) struct PdfOpen {
     pub sizes: Vec<crate::pdf::Size>,
     pub drawn: HashMap<usize, Shown>,
     pub coming: HashMap<usize, Shown>,
@@ -275,12 +275,12 @@ pub struct PdfOpen {
 }
 
 impl PdfOpen {
-    pub fn scale(&self, ix: usize) -> f32 {
+    pub(crate) fn scale(&self, ix: usize) -> f32 {
         let w = self.sizes.get(ix).map_or(0.0, |s| s.w);
         crate::pdf::fit(w, self.width * self.zoom)
     }
 
-    pub fn heights(&self) -> Vec<f32> {
+    pub(crate) fn heights(&self) -> Vec<f32> {
         (0..self.sizes.len())
             .map(|ix| self.sizes[ix].h * self.scale(ix) + PAGE_GAP)
             .collect()
@@ -299,7 +299,7 @@ impl PdfOpen {
 }
 
 #[derive(Debug, Default)]
-pub struct Editors {
+pub(crate) struct Editors {
     pub docs: HashMap<String, Doc>,
     pub pdfs: HashMap<String, PdfDoc>,
     pub views: HashMap<(u32, String), EditorView>,
@@ -310,20 +310,20 @@ pub struct Editors {
 }
 
 impl Editors {
-    pub fn any_dirty(&self) -> bool {
+    pub(crate) fn any_dirty(&self) -> bool {
         self.docs
             .values()
             .any(|d| matches!(d, Doc::Open(m) if m.is_dirty()))
     }
 
-    pub fn model(&self, rel: &str) -> Option<&EditorModel> {
+    pub(crate) fn model(&self, rel: &str) -> Option<&EditorModel> {
         match self.docs.get(rel)? {
             Doc::Open(m) => Some(m),
             Doc::Loading { .. } | Doc::Failed(_) | Doc::Binary(_) => None,
         }
     }
 
-    pub fn view(&self, group: u32, rel: &str) -> EditorView {
+    pub(crate) fn view(&self, group: u32, rel: &str) -> EditorView {
         self.views
             .get(&(group, rel.to_owned()))
             .copied()
@@ -612,8 +612,8 @@ impl RepoModel {
                 let handle = iced::widget::image::Handle::from_rgba(w, h, rgba);
                 let shown = Shown {
                     scale,
+                    #[cfg(test)]
                     w,
-                    h,
                     handle: handle.clone(),
                     alloc: None,
                 };
@@ -1016,7 +1016,22 @@ impl RepoModel {
             })
             .collect();
         fx.extend(self.blame_jobs(named.iter().map(String::as_str)));
+        fx.extend(self.unnamed_clean_checks(&named, snap.generation));
         fx
+    }
+
+    fn unnamed_clean_checks(&self, named: &[String], generation: u64) -> Vec<Effect> {
+        self.editors
+            .docs
+            .iter()
+            .filter(|(rel, _)| !named.contains(rel))
+            .filter_map(|(rel, d)| match d {
+                Doc::Open(m) if !m.is_dirty() => {
+                    Some(Effect::Check(rel.clone(), m.check_job(generation, false)))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     pub(super) fn file_open(&self, rel: &str) -> bool {
@@ -1037,7 +1052,8 @@ impl RepoModel {
         self.editors.pdfs.remove(rel);
     }
 
-    pub fn file_error(&self) -> Option<&ErrorCard> {
+    #[cfg(test)]
+    pub(crate) fn file_error(&self) -> Option<&ErrorCard> {
         match self.tabs.active() {
             Some(Tab::File(rel)) => match self.editors.docs.get(rel)? {
                 Doc::Failed(e) => Some(e),

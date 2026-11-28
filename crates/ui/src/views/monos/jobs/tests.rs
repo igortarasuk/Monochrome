@@ -168,15 +168,16 @@ fn a_run_starts_in_its_project_or_fails_with_the_reason_recorded() {
         s.with_store(|st| mono_runs::request(st.conn(), &r))
             .unwrap()
     };
-    let h = prepare_run(&s, ask(Some(beta))).unwrap().unwrap();
+    let bus = mono_core::events::Bus::new();
+    let h = prepare_run(&s, ask(Some(beta)), &bus).unwrap().unwrap();
     assert_eq!(h.repo, beta);
     assert_eq!(h.start.run.as_ref().unwrap().prompt, "are all proxies up?");
     m.projects = Vec::new();
     save(&s, &m).unwrap();
-    let mut rx = crate::wiring::test_bus().subscribe();
+    let mut rx = bus.subscribe();
     let lost = ask(None);
     assert!(
-        prepare_run(&s, lost)
+        prepare_run(&s, lost, &bus)
             .unwrap_err()
             .contains("has no project")
     );
@@ -185,16 +186,16 @@ fn a_run_starts_in_its_project_or_fails_with_the_reason_recorded() {
         .unwrap()
         .unwrap();
     assert!(row.error.unwrap().contains("has no project"));
-    assert!(crate::wiring::heard(&mut rx, |e| matches!(
+    assert!(crate::testing::heard(&mut rx, |e| matches!(
         e,
         mono_core::events::Event::MonoRun(id) if *id == lost
     )));
     assert_eq!(
-        prepare_run(&s, lost),
+        prepare_run(&s, lost, &bus),
         Ok(None),
         "a failed run starts nothing"
     );
-    assert!(prepare_run(&s, lost + 100).is_err());
+    assert!(prepare_run(&s, lost + 100, &bus).is_err());
 }
 
 #[test]
@@ -212,4 +213,41 @@ fn the_calendar_button_makes_one_planner_and_reopens_it() {
     assert_eq!(monos.len(), 1, "a second press makes no second planner");
     let kept = LinearSettings::load(&s).unwrap().planner;
     assert_eq!(kept, Some(first.start.mono.id));
+}
+
+#[test]
+fn a_run_prompt_reaches_the_child_with_its_hashes_and_ids_and_without_a_key() {
+    let tx = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
+    let validator = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    let sha = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+    let key = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+    let (_d, s) = settings();
+    let acme = repo(&s, "/src/acme", false);
+    let id = create(&s, "Laya", NOW).unwrap();
+    let mut m = s
+        .with_store(|st| monos::get(st.conn(), id))
+        .unwrap()
+        .unwrap();
+    m.projects = vec![acme];
+    save(&s, &m).unwrap();
+    let asked = format!("Investigate tx {tx} on validator {validator}, diff against {sha}");
+    let r = mono_runs::Run {
+        id: 0,
+        mono: id,
+        repo: Some(acme),
+        prompt: format!("{asked} with {key}"),
+        parent: None,
+        schedule: None,
+        session: None,
+        requested_at: NOW,
+        error: None,
+    };
+    let run = s
+        .with_store(|st| mono_runs::request(st.conn(), &r))
+        .unwrap();
+    let bus = mono_core::events::Bus::new();
+    let h = prepare_run(&s, run, &bus).unwrap().unwrap();
+    let prompt = &h.start.run.as_ref().unwrap().prompt;
+    assert!(prompt.starts_with(&format!("{asked} with ")), "{prompt}");
+    assert!(!prompt.contains(key), "{prompt}");
 }

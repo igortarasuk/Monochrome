@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
 
 use mono_core::domain::Repo;
 use mono_core::store::{Store, memory, sessions};
+use mono_git::read;
 use mono_git::run::Git;
 
 use super::Error;
@@ -11,9 +11,7 @@ use super::reduce::pairs;
 use crate::harness::Replayed;
 use crate::harness::transcript::replay;
 
-const TIMEOUT: Duration = Duration::from_secs(30);
 const TRANSCRIPT_CAP: u64 = 64 << 20;
-const OUTPUT_LIMIT: usize = 8 << 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
@@ -43,20 +41,12 @@ pub fn worktree_blobs(
     if sent.is_empty() {
         return Ok(out);
     }
-    let input = sent.iter().fold(String::new(), |mut s, p| {
-        s.push_str(&cwd.join(p).to_string_lossy());
-        s.push('\n');
-        s
-    });
-    let argv = ["hash-object", "--stdin-paths"];
-    let ran = git.run_stdin(cwd, &argv, input.as_bytes(), TIMEOUT, Some(OUTPUT_LIMIT))?;
-    let text = String::from_utf8_lossy(&ran.stdout);
-    let ids: Vec<&str> = text.lines().collect();
-    if !ran.status.success() || ids.len() != sent.len() {
+    let ids = read::hash_files(git, cwd, &sent)?;
+    if ids.len() != sent.len() {
         return Err(Error::Hash(sent.len(), ids.len()));
     }
     for (p, id) in sent.iter().zip(ids) {
-        out.insert((*p).to_owned(), Some(id.to_owned()));
+        out.insert((*p).to_owned(), Some(id));
     }
     Ok(out)
 }

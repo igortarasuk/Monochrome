@@ -341,7 +341,7 @@ fn the_pool_jobs_edit_and_read_the_rows() {
         kind: EnvKind::Public,
         branches: Branches::Any,
     };
-    let rows = jobs::env_edit(&s, &Scope::Global, EnvOp::Put(v)).unwrap();
+    let rows = jobs::env_edit(&s, &Scope::Global, EnvOp::Put(v), None).unwrap();
     assert_eq!(rows, [row("RUST_LOG", None, false, false)]);
     assert_eq!(jobs::env_rows(&s, &Scope::Global).unwrap(), rows);
     let masked = EnvVar {
@@ -350,7 +350,7 @@ fn the_pool_jobs_edit_and_read_the_rows() {
         kind: EnvKind::Masked,
         branches: Branches::Any,
     };
-    let why = jobs::env_edit(&s, &Scope::Global, EnvOp::Put(masked)).unwrap_err();
+    let why = jobs::env_edit(&s, &Scope::Global, EnvOp::Put(masked), None).unwrap_err();
     assert!(why.contains("the vault is not open"), "{why}");
 }
 
@@ -413,7 +413,7 @@ fn run_edits(m: &mut EnvModel, s: &Settings, mut fx: Vec<Effect>) {
         let Effect::Edit { job, scope, op } = e else {
             continue;
         };
-        let result = jobs::env_edit(s, &scope, op);
+        let result = jobs::env_edit(s, &scope, op, None);
         fx.extend(m.update(Msg::Done { job, scope, result }));
     }
 }
@@ -442,7 +442,7 @@ fn an_unmask_and_an_always_on_a_branch_from_a_start_each_change_their_own_field(
         name: "TOKEN".into(),
         branch: "feat".into(),
     };
-    jobs::env_edit(&s, &Scope::Global, always).unwrap();
+    jobs::env_edit(&s, &Scope::Global, always, None).unwrap();
     run_edits(&mut m, &s, fx);
     assert_eq!(m.error(), None);
     let rows = jobs::env_rows(&s, &Scope::Global).unwrap();

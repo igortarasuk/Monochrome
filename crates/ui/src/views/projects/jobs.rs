@@ -1,12 +1,13 @@
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use mono_core::domain::{Repo, RepoId, mute_for, valid_mute};
 use mono_core::settings::{AgentSettings, GeneralSettings, RepositorySettings, Settings, Shelf};
 use mono_core::store::repos::Meta;
+use mono_core::zone::LocalZone;
 use mono_git::run::Git;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::menu::MuteFor;
 use super::model::{Loaded, Project, ShelfEdit, Write};
@@ -18,8 +19,8 @@ fn open(db: Option<&Path>) -> Result<Settings, String> {
     Settings::open_at(db).map_err(|e| format!("{}: {e:#}", db.display()))
 }
 
-fn git(settings: &Settings) -> Result<Git, String> {
-    git_from(Some(settings)).map_err(|e| format!("{}: {}", e.title, e.detail))
+fn git(settings: &Settings, search: &OsStr) -> Result<Git, String> {
+    git_from(Some(settings), search).map_err(|e| format!("{}: {}", e.title, e.detail))
 }
 
 fn project(r: Repo) -> Project {
@@ -39,13 +40,14 @@ fn now_unix() -> i64 {
 
 pub(crate) fn load(
     db: Option<&Path>,
+    search: &OsStr,
     register: &[PathBuf],
     shelf: Option<&str>,
 ) -> Result<Loaded, String> {
     let settings = open(db)?;
     let mut out = Loaded::default();
     if !register.is_empty() {
-        let git = git(&settings)?;
+        let git = git(&settings, search)?;
         for path in register {
             match register_with(&settings, &git, path, shelf) {
                 Ok(id) => out.registered.push(id),
@@ -81,24 +83,18 @@ pub(crate) fn load(
 
 pub(crate) fn register(
     db: Option<&Path>,
+    search: &OsStr,
     path: &Path,
     shelf: Option<&str>,
 ) -> Result<RepoId, String> {
     let settings = open(db)?;
-    let git = git(&settings)?;
+    let git = git(&settings, search)?;
     register_with(&settings, &git, path, shelf)
 }
 
 fn project_root(git: &Git, path: &Path) -> PathBuf {
-    let out = git.run(
-        path,
-        &["rev-parse", "--show-toplevel"],
-        Duration::from_secs(10),
-    );
-    match out {
-        Ok(o) if !o.stdout.trim_ascii_end().is_empty() => {
-            PathBuf::from(OsStr::from_bytes(o.stdout.trim_ascii_end()))
-        }
+    match mono_git::read::toplevel(git, path) {
+        Ok(top) if !top.as_os_str().is_empty() => top,
         _ => path.to_owned(),
     }
 }
@@ -175,6 +171,7 @@ pub(crate) fn write(
     db: Option<&Path>,
     w: &Write,
     search_path: Option<&OsStr>,
+    zone: &LocalZone,
 ) -> Result<(), String> {
     let settings = || open(db);
     let text = |e: mono_core::settings::Error| e.to_string();
@@ -184,7 +181,7 @@ pub(crate) fn write(
             RepositorySettings::rename(&settings()?, *id, name).map_err(text)
         }
         Write::Mute(id, how) => {
-            let until = mute_text(*how, now_unix(), || local_midnight(search_path))?;
+            let until = mute_text(*how, now_unix(), zone)?;
             RepositorySettings::set_meta(&settings()?, *id, &Meta::MutedUntil(until)).map_err(text)
         }
         Write::Shelf(profile, edit) => shelf_write(&settings()?, profile, edit),
@@ -195,57 +192,28 @@ pub(crate) fn write(
     }
 }
 
-fn mute_text(
-    how: MuteFor,
-    now: i64,
-    midnight: impl FnOnce() -> Result<String, String>,
-) -> Result<Option<String>, String> {
+fn mute_text(how: MuteFor, now: i64, zone: &LocalZone) -> Result<Option<String>, String> {
     match how {
         MuteFor::Hour => mute_for(now, 3600)
             .map(Some)
             .ok_or_else(|| "the time is out of range".to_owned()),
-        MuteFor::Tomorrow => midnight().map(Some),
+        MuteFor::Tomorrow => midnight_text(now, zone).map(Some),
         MuteFor::Forever => Ok(Some(mono_core::domain::MUTE_FOREVER.to_owned())),
         MuteFor::Off => Ok(None),
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-const MIDNIGHT_ARGS: [&str; 3] = ["-d", "tomorrow 00:00", "+%Y-%m-%dT%H:%M:%S%:z"];
-#[cfg(target_os = "macos")]
-const MIDNIGHT_ARGS: [&str; 5] = ["-v+1d", "-v0H", "-v0M", "-v0S", "+%Y-%m-%dT%H:%M:%S%z"];
-
-fn local_midnight(search_path: Option<&OsStr>) -> Result<String, String> {
-    let date = editor::find_program("date", search_path, &editor::is_executable)
-        .ok_or("`date` not found on PATH: cannot tell local midnight")?;
-    midnight_from(date)
-}
-
-fn colon_offset(text: &str) -> String {
-    let n = text.len();
-    let tail = text
-        .get(n.saturating_sub(5)..)
-        .unwrap_or_default()
-        .as_bytes();
-    let bsd = tail.len() == 5
-        && matches!(tail[0], b'+' | b'-')
-        && tail[1..].iter().all(u8::is_ascii_digit);
-    if bsd {
-        format!("{}:{}", &text[..n - 2], &text[n - 2..])
-    } else {
-        text.to_owned()
-    }
-}
-
-fn midnight_from(date: PathBuf) -> Result<String, String> {
-    let out = Git::new(date)
-        .run(Path::new("/"), &MIDNIGHT_ARGS, Duration::from_secs(5))
+fn midnight_text(now: i64, zone: &LocalZone) -> Result<String, String> {
+    let at = OffsetDateTime::from_unix_timestamp(now)
+        .map_err(|_| "the time is out of range".to_owned())?;
+    let text = zone
+        .midnight_after(at)
+        .format(&Rfc3339)
         .map_err(|e| format!("local midnight: {e}"))?;
-    let text = colon_offset(String::from_utf8_lossy(&out.stdout).trim());
     if valid_mute(&text) {
         Ok(text)
     } else {
-        Err(format!("local midnight: unexpected output {text:?}"))
+        Err(format!("local midnight: unexpected value {text:?}"))
     }
 }
 
@@ -253,9 +221,9 @@ pub(crate) fn open_folder(
     dir: &Path,
     path_var: Option<&OsStr>,
 ) -> Result<std::thread::JoinHandle<Option<std::process::ExitStatus>>, String> {
-    let binary = editor::find_program(editor::OPENER, path_var, &editor::is_executable)
+    let binary = editor::find_program(editor::OPENER, path_var, &mono_core::process::is_executable)
         .ok_or(format!("`{}` not found on PATH", editor::OPENER))?;
-    mono_git::run::spawn_detached(&binary, &[dir.display().to_string()])
+    mono_core::process::spawn_detached(&binary, &[dir.display().to_string()])
         .map_err(|e| format!("{}: {e}", binary.display()))
 }
 
@@ -274,7 +242,21 @@ pub(crate) fn pick_folder() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+
+    fn load(
+        db: Option<&Path>,
+        register: &[PathBuf],
+        shelf: Option<&str>,
+    ) -> Result<Loaded, String> {
+        super::load(db, &crate::testing::git_search(), register, shelf)
+    }
+
+    fn register(db: Option<&Path>, path: &Path, shelf: Option<&str>) -> Result<RepoId, String> {
+        super::register(db, &crate::testing::git_search(), path, shelf)
+    }
 
     #[test]
     fn a_profile_shelves_what_it_registers_and_a_delete_leaves_it_alone() {
@@ -304,7 +286,7 @@ mod tests {
             again, ida,
             "a known folder joins the profile, not the registry"
         );
-        let go = |w: Write| write(Some(&db), &w, None).unwrap();
+        let go = |w: Write| write(Some(&db), &w, None, &LocalZone::utc()).unwrap();
         go(Write::Shelf(
             "Work".into(),
             ShelfEdit::Group(idb, "Ops".into()),
@@ -340,12 +322,13 @@ mod tests {
             Some(&db),
             &Write::Shelf("Work".into(), ShelfEdit::Group(idb, "X".into())),
             None,
+            &LocalZone::utc(),
         );
         assert!(refused.is_err(), "a project outside the profile");
     }
 
     fn repo(git: &Git, dir: &Path) {
-        git.run(dir, &["init", "-q", "-b", "main"], Duration::from_secs(10))
+        git.raw(dir, &["init", "-q", "-b", "main"], Duration::from_secs(10))
             .unwrap();
     }
 
@@ -376,7 +359,7 @@ mod tests {
         let id = register(Some(&db), &work, None).unwrap();
         assert_eq!(id, p.id);
         let group = Write::Shelf(String::new(), ShelfEdit::Group(id, "Wombat".into()));
-        write(Some(&db), &group, None).unwrap();
+        write(Some(&db), &group, None, &LocalZone::utc()).unwrap();
         let again = load(Some(&db), &[], None).unwrap();
         assert_eq!(again.shelves[""].members[&id], "Wombat");
     }
@@ -440,13 +423,16 @@ mod tests {
     }
 
     #[test]
-    fn a_mute_until_tomorrow_needs_the_date_program() {
+    fn a_mute_until_tomorrow_needs_no_program_and_is_stored_as_the_zones_midnight() {
         let tmp = tempfile::tempdir().unwrap();
         let (db, id) = one_repo(tmp.path());
-        let nowhere = OsStr::new("/nonexistent/no-date");
+        let nowhere = OsStr::new("/nonexistent/empty-path");
         let w = Write::Mute(id, MuteFor::Tomorrow);
-        let err = write(Some(db.as_path()), &w, Some(nowhere)).unwrap_err();
-        assert!(err.contains("`date` not found"), "{err}");
+        write(Some(db.as_path()), &w, Some(nowhere), &kyiv()).unwrap();
+        let l = load(Some(&db), &[], None).unwrap();
+        let until = l.projects[0].meta.muted_until.clone().unwrap();
+        assert!(valid_mute(&until), "{until}");
+        assert!(until.contains("T00:00:00+0"), "{until}");
     }
 
     #[test]
@@ -454,7 +440,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (db, id) = one_repo(tmp.path());
         let db = Some(db.as_path());
-        let go = |w: Write| write(db, &w, None).unwrap();
+        let go = |w: Write| write(db, &w, None, &LocalZone::utc()).unwrap();
         let shelf = |e: ShelfEdit| Write::Shelf(String::new(), e);
         go(shelf(ShelfEdit::Member(id, true)));
         go(Write::Meta(id, Meta::Pinned(true)));
@@ -483,6 +469,7 @@ mod tests {
             db,
             &shelf(ShelfEdit::Glyph("Wombat".into(), Some("crab".into()))),
             None,
+            &LocalZone::utc(),
         );
         assert!(refused.is_err(), "an old mascot is not an avatar");
         assert!(l.now > 1_700_000_000);
@@ -501,43 +488,103 @@ mod tests {
         assert!(l.shelves[""].members[&id].is_empty() && l.shelves[""].groups.is_empty());
         go(shelf(ShelfEdit::Leave(id, Vec::new())));
         assert!(load(db, &[], None).unwrap().projects.is_empty());
-        assert!(write(db, &Write::Rename(id, "x".into()), None).is_err());
-        assert!(write(None, &Write::Meta(id, Meta::Pinned(true)), None).is_err());
+        assert!(write(db, &Write::Rename(id, "x".into()), None, &LocalZone::utc()).is_err());
+        assert!(
+            write(
+                None,
+                &Write::Meta(id, Meta::Pinned(true)),
+                None,
+                &LocalZone::utc()
+            )
+            .is_err()
+        );
+    }
+
+    const KYIV: &str = "EET-2EEST,M3.5.0/3,M10.5.0/4";
+
+    fn kyiv() -> LocalZone {
+        LocalZone::posix(KYIV).unwrap()
+    }
+
+    fn unix(at: OffsetDateTime) -> i64 {
+        at.unix_timestamp()
     }
 
     #[test]
     fn mute_durations_become_stored_values() {
-        let ask = || -> Result<String, String> { Ok("2026-10-17T00:00:00+03:00".to_owned()) };
+        use time::macros::datetime;
+        let zone = kyiv();
         assert_eq!(
-            mute_text(MuteFor::Hour, 1_792_184_400, ask)
+            mute_text(MuteFor::Hour, 1_792_184_400, &zone)
                 .unwrap()
                 .as_deref(),
             Some("2026-10-16T22:00:00Z")
         );
         assert_eq!(
-            mute_text(MuteFor::Forever, 0, ask).unwrap().as_deref(),
+            mute_text(MuteFor::Forever, 0, &zone).unwrap().as_deref(),
             Some("forever")
         );
-        assert_eq!(mute_text(MuteFor::Off, 0, ask).unwrap(), None);
+        assert_eq!(mute_text(MuteFor::Off, 0, &zone).unwrap(), None);
+        let noon = unix(datetime!(2026-10-16 09:00 UTC));
         assert_eq!(
-            mute_text(MuteFor::Tomorrow, 0, ask).unwrap().as_deref(),
+            mute_text(MuteFor::Tomorrow, noon, &zone)
+                .unwrap()
+                .as_deref(),
             Some("2026-10-17T00:00:00+03:00")
         );
-        assert!(mute_text(MuteFor::Tomorrow, 0, || Err("no date".into())).is_err());
-        assert!(mute_text(MuteFor::Hour, i64::MAX, ask).is_err());
+        assert!(mute_text(MuteFor::Hour, i64::MAX, &zone).is_err());
+        assert!(mute_text(MuteFor::Tomorrow, i64::MAX, &zone).is_err());
     }
 
     #[test]
-    #[allow(clippy::disallowed_methods, reason = "needs the system date")]
-    fn local_midnight_is_the_next_midnight_with_the_local_offset() {
-        let text = local_midnight(std::env::var_os("PATH").as_deref()).unwrap();
+    fn tomorrow_is_the_next_local_midnight_with_its_own_offset_across_a_switch() {
+        use time::macros::datetime;
+        let zone = kyiv();
+        let tomorrow = |at| {
+            mute_text(MuteFor::Tomorrow, unix(at), &zone)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(
+            tomorrow(datetime!(2026-03-28 12:00 UTC)),
+            "2026-03-29T00:00:00+02:00",
+            "the night before the spring switch ends in winter time"
+        );
+        assert_eq!(
+            tomorrow(datetime!(2026-03-29 12:00 UTC)),
+            "2026-03-30T00:00:00+03:00"
+        );
+        assert_eq!(
+            tomorrow(datetime!(2026-10-24 12:00 UTC)),
+            "2026-10-25T00:00:00+03:00"
+        );
+        assert_eq!(
+            tomorrow(datetime!(2026-10-25 12:00 UTC)),
+            "2026-10-26T00:00:00+02:00"
+        );
+        assert_eq!(
+            tomorrow(datetime!(2026-07-15 20:59:59 UTC)),
+            "2026-07-16T00:00:00+03:00",
+            "one second before local midnight it is still today"
+        );
+        assert_eq!(
+            tomorrow(datetime!(2026-07-15 21:00 UTC)),
+            "2026-07-17T00:00:00+03:00",
+            "at local midnight tomorrow is the day after"
+        );
+    }
+
+    #[test]
+    fn local_midnight_is_ahead_and_within_a_day() {
+        use time::macros::datetime;
+        let zone = kyiv();
+        let now = unix(datetime!(2026-10-24 20:00 UTC));
+        let text = mute_text(MuteFor::Tomorrow, now, &zone).unwrap().unwrap();
         assert!(valid_mute(&text), "{text}");
-        assert!(text.contains("T00:00:00"), "{text}");
         let meta = mono_core::domain::RepoMeta {
             muted_until: Some(text),
             ..Default::default()
         };
-        let now = now_unix();
         assert!(meta.muted_at(now), "midnight is ahead");
         assert!(
             !meta.muted_at(now + 25 * 3600 + 60),
@@ -579,6 +626,7 @@ mod tests {
                 command: "/no/such/editor --x".into(),
             },
             Some(OsStr::new("")),
+            &LocalZone::utc(),
         )
         .unwrap_err();
         assert!(e.contains("not found"), "{e}");
@@ -600,26 +648,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bsd_offset_gains_its_colon_and_others_stay() {
-        let bsd = colon_offset("2026-11-05T00:00:00+0200");
-        assert_eq!(bsd, "2026-11-05T00:00:00+02:00");
-        assert!(valid_mute(&bsd), "{bsd}");
-        let west = "2026-11-05T00:00:00-0430";
-        assert_eq!(colon_offset(west), "2026-11-05T00:00:00-04:30");
-        let gnu = "2026-11-05T00:00:00+02:00";
-        assert_eq!(colon_offset(gnu), gnu);
-        assert_eq!(colon_offset(""), "");
-    }
-
-    #[test]
-    fn a_date_that_fails_or_prints_nonsense_is_an_error_not_a_time() {
-        let e = midnight_from("/bin/false".into()).unwrap_err();
-        assert!(e.starts_with("local midnight:"), "{e}");
-        let e = midnight_from("/bin/echo".into()).unwrap_err();
-        assert!(e.contains("unexpected output"), "{e}");
-    }
-
-    #[test]
     fn a_folder_opener_that_cannot_start_says_so() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
@@ -638,11 +666,12 @@ mod tests {
 
     #[test]
     fn unreadable_group_data_or_editors_are_reported_not_hidden() {
-        use mono_core::store::{Store, settings as rows};
+        use mono_core::settings::{Setting, plant_shelf};
+        use mono_core::store::Store;
         let tmp = tempfile::tempdir().unwrap();
         let (db, _) = one_repo(tmp.path());
         let store = Store::open(&db).unwrap();
-        rows::set_text(store.conn(), "global", "general.editor", "5").unwrap();
+        Setting::Editor.plant(store.conn(), "5").unwrap();
         let l = load(Some(&db), &[], None).unwrap();
         assert!(l.editors.is_empty());
         assert!(
@@ -651,7 +680,7 @@ mod tests {
             l.errors
         );
         assert!(editors(Some(&db)).is_err());
-        rows::set_text(store.conn(), "global", "projects.shelf.", "not json").unwrap();
+        plant_shelf(store.conn(), "", "not json").unwrap();
         let l = load(Some(&db), &[], None).unwrap();
         assert!(
             l.errors.iter().any(|e| e.starts_with("projects of \"\"")),

@@ -9,63 +9,61 @@ use iced::{Element, Length, Task};
 use mono_core::redact::Masked;
 use mono_core::store::profiles::Profiled;
 use mono_sync::cert::CertInfo;
+use mono_sync::client::ClientError;
 use mono_sync::control::{ControlError, KeyView, Keys, Zeroizing};
-use mono_sync::proto::Members;
+use mono_sync::proto::{Members, Reason, Target};
 use mono_sync::queue::{Live, Status};
-use mono_sync::store::Target;
 
 use crate::icons::ui::{self, Ui};
 use crate::kit;
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
-use crate::views::repo::jobs::Pool;
 use crate::views::share::{self, Badge};
 
-pub(crate) const PROFILE: &str = "Profile";
-pub(crate) const PROFILE_NOTE: &str =
+const PROFILE: &str = "Profile";
+const PROFILE_NOTE: &str =
     "enrolment, personal log and tenants of this profile only; switch the profile in the rail";
-pub(crate) const SERVICE: &str = "Service";
-pub(crate) const SERVER: &str = "Server";
-pub(crate) const THIS_DEVICE: &str = "This device";
-pub(crate) const PERSONAL_LOG: &str = "Personal log";
-pub(crate) const TENANTS: &str = "Tenants";
-pub(crate) const RUNNING: &str = "running";
-pub(crate) const NOT_RUNNING: &str = "not running";
-pub(crate) const START: &str = "Start";
-pub(crate) const WAIT_NOTE: &str = "writes wait in the app until it runs";
-pub(crate) const ENROLLED: &str = "enrolled";
-pub(crate) const NOT_ENROLLED: &str = "not enrolled";
-pub(crate) const JOIN: &str = "Join";
-pub(crate) const ENROLL: &str = "Enroll";
-pub(crate) const CODE_NOTE: &str = "enrolls this device or joins a tenant";
-pub(crate) const CA_NOTE: &str = "the server's CA (PEM), printed by `mono-sync ca` on the server";
-pub(crate) const IMPORT: &str = "Import…";
-pub(crate) const SERVER_ID: &str = "sync-server";
-pub(crate) const CA_OK: &str = "CA for mTLS";
-pub(crate) const CA_BAD: &str = "not usable";
-pub(crate) const UNCONSTRAINED: &str = "CA without name constraints — checked on first connection";
-pub(crate) const IMPORT_AGAIN: &str = "Import another…";
-pub(crate) const UNLOCKED: &str = "unlocked";
-pub(crate) const LOCKED: &str = "locked";
-pub(crate) const NOT_SET_UP: &str = "not set up";
-pub(crate) const LOG_NOTE: &str = "encrypted here; syncs only to your own devices";
-pub(crate) const INVITE: &str = "Invite…";
-pub(crate) const REVOKE: &str = "Revoke";
-pub(crate) const REVOKE_AGAIN: &str = "Revoke? Press again";
-pub(crate) const COPY: &str = "Copy";
-pub(crate) const NO_LABEL: &str =
-    "name this window's profile in Settings → Agents before enrolling";
-pub(crate) const SHOWN_ONCE: &str = "for this user and tenant; shown once";
-pub(crate) const THIS: &str = "this device";
-pub(crate) const KEY: &str = "Key";
-pub(crate) const NOT_USABLE: &str = "Not usable";
-pub(crate) const UNLOCK: &str = "Unlock";
-pub(crate) const PHRASE_NOTE: &str = "asked once per start; never stored";
-pub(crate) const NO_KEY: &str =
-    "no usable SSH key; this device works without other devices' history";
-pub(crate) const PHRASE_ID: &str = "sync-passphrase";
+const SERVICE: &str = "Service";
+const SERVER: &str = "Server";
+const THIS_DEVICE: &str = "This device";
+const PERSONAL_LOG: &str = "Personal log";
+const TENANTS: &str = "Tenants";
+const RUNNING: &str = "running";
+const NOT_RUNNING: &str = "not running";
+const START: &str = "Start";
+const WAIT_NOTE: &str = "writes wait in the app until it runs";
+const ENROLLED: &str = "enrolled";
+const NOT_ENROLLED: &str = "not enrolled";
+const JOIN: &str = "Join";
+const ENROLL: &str = "Enroll";
+const CODE_NOTE: &str = "enrolls this device or joins a tenant";
+const CA_NOTE: &str = "the server's CA (PEM), printed by `mono-sync ca` on the server";
+const IMPORT: &str = "Import…";
+const SERVER_ID: &str = "sync-server";
+const CA_OK: &str = "CA for mTLS";
+const CA_BAD: &str = "not usable";
+const UNCONSTRAINED: &str = "CA without name constraints — checked on first connection";
+const IMPORT_AGAIN: &str = "Import another…";
+const UNLOCKED: &str = "unlocked";
+const LOCKED: &str = "locked";
+const NOT_SET_UP: &str = "not set up";
+const LOG_NOTE: &str = "encrypted here; syncs only to your own devices";
+const INVITE: &str = "Invite…";
+const REVOKE: &str = "Revoke";
+const REVOKE_AGAIN: &str = "Revoke? Press again";
+const COPY: &str = "Copy";
+const NO_LABEL: &str = "name this window's profile in Settings → Agents before enrolling";
+const SHOWN_ONCE: &str = "for this user and tenant; shown once";
+const THIS: &str = "this device";
+const KEY: &str = "Key";
+const NOT_USABLE: &str = "Not usable";
+const UNLOCK: &str = "Unlock";
+const PHRASE_NOTE: &str = "asked once per start; never stored";
+const NO_KEY: &str = "no usable SSH key; this device works without other devices' history";
+const PHRASE_ID: &str = "sync-passphrase";
 
 const LABEL_EM: f32 = 11.0;
-pub(crate) const FIELD_EM: f32 = 26.0;
+pub(super) const FIELD_EM: f32 = 26.0;
 const INVITE_HOURS: u64 = 24;
 const POLL: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -83,7 +81,7 @@ pub(crate) struct Snap {
 }
 
 impl Snap {
-    pub(crate) fn personal(&self) -> Option<String> {
+    fn personal(&self) -> Option<String> {
         self.tenants
             .iter()
             .find(|t| t.starts_with("personal:"))
@@ -91,7 +89,7 @@ impl Snap {
             .or_else(|| self.user.as_ref().map(|u| format!("personal:{u}")))
     }
 
-    pub(crate) fn teams(&self) -> Vec<String> {
+    fn teams(&self) -> Vec<String> {
         self.tenants
             .iter()
             .filter(|t| !t.starts_with("personal:"))
@@ -123,7 +121,7 @@ pub(crate) fn log_of(s: Option<&Status>) -> Log {
     }
 }
 
-pub(crate) fn key_line(k: &KeyView) -> String {
+fn key_line(k: &KeyView) -> String {
     let algo = k.algorithm.strip_prefix("ssh-").unwrap_or(&k.algorithm);
     let algo = algo.split('-').next().unwrap_or(algo).to_uppercase();
     let fp = k
@@ -146,7 +144,7 @@ pub(crate) fn key_line(k: &KeyView) -> String {
     format!("{from} · {algo} SHA256:{short}")
 }
 
-pub(crate) fn in_use(k: &Keys) -> Option<&KeyView> {
+fn in_use(k: &Keys) -> Option<&KeyView> {
     let usable = |x: &&KeyView| x.refused.is_none();
     k.keys
         .iter()
@@ -160,13 +158,13 @@ pub(crate) fn in_use(k: &Keys) -> Option<&KeyView> {
         })
 }
 
-pub(crate) fn asks_phrase(k: &Keys) -> Option<&KeyView> {
+fn asks_phrase(k: &Keys) -> Option<&KeyView> {
     k.keys
         .iter()
         .find(|x| x.refused.is_none() && x.passphrase && !x.unlocked && !x.agent)
 }
 
-pub(crate) fn refused_lines(k: &Keys) -> Vec<String> {
+fn refused_lines(k: &Keys) -> Vec<String> {
     k.keys
         .iter()
         .filter_map(|x| Some(format!("{} · {}", x.name, x.refused.as_deref()?)))
@@ -174,10 +172,10 @@ pub(crate) fn refused_lines(k: &Keys) -> Vec<String> {
 }
 
 #[derive(Default)]
-pub(crate) struct Phrase(Zeroizing<String>);
+struct Phrase(Zeroizing<String>);
 
 impl Phrase {
-    pub(crate) fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 }
@@ -195,7 +193,7 @@ pub(crate) fn hhmm(stamp: &str) -> String {
         .map_or_else(|| stamp.to_owned(), |t| t.chars().take(5).collect())
 }
 
-pub(crate) fn service_line(s: &Status) -> String {
+fn service_line(s: &Status) -> String {
     let mut parts = Vec::new();
     if let Some(pid) = s.pid.filter(|_| s.running) {
         parts.push(format!("pid {pid}"));
@@ -207,7 +205,7 @@ pub(crate) fn service_line(s: &Status) -> String {
     parts.join(" · ")
 }
 
-pub(crate) fn lease_line(l: &Live, title: &dyn Fn(&str) -> String) -> (String, u32) {
+fn lease_line(l: &Live, title: &dyn Fn(&str) -> String) -> (String, u32) {
     let name = title(&l.session);
     match (&l.problem, l.ended) {
         (Some(why), _) => (format!("{name} · lost: {why}"), theme::WARNING),
@@ -236,10 +234,10 @@ pub(crate) fn trouble(s: &Status, title: &dyn Fn(&str) -> String) -> Option<Stri
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Invite {
-    pub(crate) tenant: String,
+struct Invite {
+    tenant: String,
     pub(crate) user: String,
-    pub(crate) got: Option<Result<(String, String), String>>,
+    got: Option<Result<(String, String), String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -276,25 +274,39 @@ pub(crate) struct SyncView {
     pub(crate) profile: Option<String>,
     who: Profiled,
     pub(crate) snap: Option<Result<Arc<Snap>, String>>,
-    pub(crate) members: BTreeMap<String, Result<Members, String>>,
+    members: BTreeMap<String, Result<Members, String>>,
     pub(crate) server: String,
     pub(crate) ca: String,
-    pub(crate) code: String,
-    pub(crate) busy: bool,
-    pub(crate) notice: Option<(String, bool)>,
-    pub(crate) invite: Option<Invite>,
-    pub(crate) confirm: Option<(String, String)>,
+    code: String,
+    busy: bool,
+    notice: Option<(String, bool)>,
+    invite: Option<Invite>,
+    confirm: Option<(String, String)>,
     pub(crate) titles: BTreeMap<String, String>,
-    pub(crate) phrase: Phrase,
+    phrase: Phrase,
     pub(crate) ca_info: Option<CertInfo>,
     asked: u64,
+    binary: Option<PathBuf>,
 }
 
 fn line(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-pub(crate) fn load(dir: &Path) -> Result<Arc<Snap>, String> {
+fn join_failure(e: anyhow::Error, label: &str) -> String {
+    let other_profile = e
+        .downcast_ref::<ClientError>()
+        .and_then(ClientError::reason)
+        == Some(Reason::OtherProfile);
+    let why = line(e);
+    if other_profile {
+        format!("{why}; this window is {label}")
+    } else {
+        why
+    }
+}
+
+fn load(dir: &Path) -> Result<Arc<Snap>, String> {
     let enrolled = mono_sync::local::enrolled(dir);
     let mut snap = Snap {
         dir: dir.to_owned(),
@@ -327,7 +339,7 @@ fn host_of(addr: &str) -> String {
 }
 
 impl SyncView {
-    pub(crate) fn new(pool: Pool) -> Self {
+    pub(super) fn new(pool: Pool) -> Self {
         Self {
             pool,
             db: None,
@@ -346,7 +358,14 @@ impl SyncView {
             phrase: Phrase::default(),
             ca_info: None,
             asked: 0,
+            binary: None,
         }
+    }
+
+    #[must_use]
+    pub(super) fn with_binary(mut self, binary: Option<PathBuf>) -> Self {
+        self.binary = binary;
+        self
     }
 
     pub(crate) fn place(
@@ -368,7 +387,7 @@ impl SyncView {
         self.update(Msg::Refresh)
     }
 
-    pub(crate) fn dir(&self) -> Option<PathBuf> {
+    fn dir(&self) -> Option<PathBuf> {
         let data = self.db.as_deref()?.parent()?;
         Some(share::sync_dir(data, &self.who))
     }
@@ -488,10 +507,9 @@ impl SyncView {
                 self.update(Msg::Refresh)
             }
             Msg::Start => {
-                let (Some(dir), Ok(exe)) = (self.dir(), std::env::current_exe()) else {
+                let (Some(dir), Some(binary)) = (self.dir(), self.binary.clone()) else {
                     return Task::none();
                 };
-                let binary = exe.with_file_name("mono-sync");
                 let db = self.db.clone();
                 self.busy = true;
                 self.pool.task(
@@ -632,14 +650,9 @@ impl SyncView {
                 let job = pool
                     .0
                     .spawn(async move { mono_sync::cli::join(&cmd).await });
-                job.await.map_err(line)?.map_err(|e| {
-                    let why = line(e);
-                    if why.contains(mono_sync::store::OTHER_PROFILE) {
-                        format!("{why}; this window is {label}")
-                    } else {
-                        why
-                    }
-                })
+                job.await
+                    .map_err(line)?
+                    .map_err(|e| join_failure(e, &label))
             },
             Msg::Joined,
         )
@@ -835,7 +848,7 @@ impl SyncView {
         col.push(self.ca_row(l)).into()
     }
 
-    pub(crate) fn ca_ready(&self) -> bool {
+    fn ca_ready(&self) -> bool {
         !self.ca.trim().is_empty() && self.ca_info.as_ref().is_some_and(CertInfo::usable)
     }
 
@@ -1009,7 +1022,7 @@ impl SyncView {
         &self,
         l: Look,
         (s, t): (&Snap, &str),
-        (d, may): (&mono_sync::store::MemberDevice, bool),
+        (d, may): (&mono_sync::proto::MemberDevice, bool),
     ) -> Element<'_, Msg> {
         let me = s.device.as_deref() == Some(d.id.as_str());
         let mut r = row![
@@ -1186,7 +1199,7 @@ fn refusals<'a>(l: Look, k: &Keys) -> Option<Element<'a, Msg>> {
     (!lines.is_empty()).then(|| not_usable(l, lines))
 }
 
-pub(crate) fn refused_info(why: &str) -> CertInfo {
+fn refused_info(why: &str) -> CertInfo {
     CertInfo {
         subject: String::new(),
         dns: Vec::new(),
@@ -1202,7 +1215,7 @@ pub(crate) fn refused_info(why: &str) -> CertInfo {
     }
 }
 
-pub(crate) fn import_ca(dir: &Path, src: &Path) -> Result<(PathBuf, CertInfo), Box<CertInfo>> {
+fn import_ca(dir: &Path, src: &Path) -> Result<(PathBuf, CertInfo), Box<CertInfo>> {
     let now = time::OffsetDateTime::now_utc();
     let info = mono_sync::cert::inspect_file(src, now);
     if !info.usable() {
@@ -1216,14 +1229,14 @@ pub(crate) fn import_ca(dir: &Path, src: &Path) -> Result<(PathBuf, CertInfo), B
     })
 }
 
-pub(crate) fn subject_of(info: &CertInfo) -> String {
+fn subject_of(info: &CertInfo) -> String {
     match info.subject.strip_prefix("CN=") {
         Some(cn) if !cn.contains(", ") => cn.to_owned(),
         _ => info.subject.clone(),
     }
 }
 
-pub(crate) fn names_of(info: &CertInfo, server: &str) -> (Vec<(&'static str, String)>, bool) {
+fn names_of(info: &CertInfo, server: &str) -> (Vec<(&'static str, String)>, bool) {
     if !info.is_ca {
         let mut out = Vec::new();
         if !info.dns.is_empty() {
@@ -1256,7 +1269,7 @@ pub(crate) fn names_of(info: &CertInfo, server: &str) -> (Vec<(&'static str, Str
     (vec![(key, host)], true)
 }
 
-pub(crate) fn valid_line(info: &CertInfo) -> String {
+fn valid_line(info: &CertInfo) -> String {
     let day = |t: Option<time::OffsetDateTime>| {
         t.map_or_else(
             || "?".to_owned(),
@@ -1285,11 +1298,11 @@ fn pick_ca() -> Option<PathBuf> {
         .pick_file()
 }
 
-pub(crate) fn head<'a, M: 'a>(l: Look, t: &str) -> Element<'a, M> {
+pub(super) fn head<'a, M: 'a>(l: Look, t: &str) -> Element<'a, M> {
     kit::section::label_text(l, t.to_owned()).into()
 }
 
-pub(crate) fn note<'a, M: 'a>(l: Look, t: &str, tone: u32) -> Element<'a, M> {
+pub(super) fn note<'a, M: 'a>(l: Look, t: &str, tone: u32) -> Element<'a, M> {
     l.text(t.to_owned())
         .size(l.meta())
         .color(color(tone))
@@ -1318,7 +1331,7 @@ fn field<'a>(
         .into()
 }
 
-pub(crate) fn row_of<'a, M: 'a>(
+pub(super) fn row_of<'a, M: 'a>(
     l: Look,
     label: &str,
     control: impl Into<Element<'a, M>>,

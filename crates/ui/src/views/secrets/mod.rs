@@ -6,15 +6,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::Task;
+use iced::{Element, Subscription, Task};
 use mono_agents::secrets::Use;
-use time::UtcOffset;
+use mono_core::store::profiles::Profiled;
+use mono_core::zone::LocalZone;
 
 use self::model::{Effect, SecretsModel};
 use crate::clipboard::Cleared;
+use crate::pages::{Env, Host, Roster, Stage, Step, profile_dir};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::{Port, VirtualList};
+use crate::wiring::Trust;
 
 const LIST: &str = "secrets-list";
 const TRAIL: &str = "secrets-trail";
@@ -24,6 +27,7 @@ pub(crate) enum Msg {
     Model(model::Msg),
     Scrolled(Port),
     Trail(Port),
+    LetGo,
 }
 
 fn died<T>() -> Result<T, String> {
@@ -33,7 +37,7 @@ fn died<T>() -> Result<T, String> {
 pub(crate) struct SecretsView {
     pool: Pool,
     env: jobs::Env,
-    offset: UtcOffset,
+    zone: LocalZone,
     pub(crate) model: SecretsModel,
     list: VirtualList,
     trail_list: VirtualList,
@@ -42,16 +46,15 @@ pub(crate) struct SecretsView {
 }
 
 impl SecretsView {
-    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, offset: UtcOffset) -> Self {
-        let wiring = crate::wiring::current();
+    pub(crate) fn new(pool: Pool, db: Option<PathBuf>, zone: LocalZone, trust: Trust) -> Self {
         Self {
             pool,
             env: jobs::Env {
                 db,
-                gate: wiring.gate,
-                archive: wiring.audit,
+                gate: trust.gate,
+                archive: trust.audit,
             },
-            offset,
+            zone,
             model: SecretsModel::default(),
             list: VirtualList::token(LIST, Look::row2),
             trail_list: VirtualList::rows(TRAIL),
@@ -69,6 +72,16 @@ impl SecretsView {
         self.apply(model::Msg::Opened)
     }
 
+    /// Wipes a copied secret that is still waiting for its delayed clear,
+    /// when the clipboard still holds it. For the last moments of the app.
+    pub(crate) fn clear_pending(&mut self) {
+        for v in self.model.take_armed() {
+            if let Cleared::Failed(why) = (self.clearer)(v.expose()) {
+                tracing::warn!("clipboard not cleared at exit: {why}");
+            }
+        }
+    }
+
     pub(crate) fn release(&mut self) {
         if self.model.holding() {
             let _ = self.model.update(model::Msg::HoldUp);
@@ -84,6 +97,10 @@ impl SecretsView {
             }
             Msg::Trail(port) => {
                 self.trail_list.scrolled(port);
+                Task::none()
+            }
+            Msg::LetGo => {
+                self.release();
                 Task::none()
             }
         }
@@ -178,6 +195,86 @@ impl SecretsView {
                 )
             }
         }
+    }
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the signature iced's listen_with takes"
+)]
+pub(crate) fn let_go_event(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _id: iced::window::Id,
+) -> Option<Msg> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+        | iced::Event::Window(iced::window::Event::Unfocused) => Some(Msg::LetGo),
+        _ => None,
+    }
+}
+
+impl Host for SecretsView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(
+            env.pool.clone(),
+            env.db.clone(),
+            env.zone.clone(),
+            env.wiring.trust(),
+        )
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        self.update(msg).into()
+    }
+
+    fn opened(&mut self, at: Roster<'_>, who: &Profiled) -> Step<Msg> {
+        let projects = at
+            .searchable()
+            .into_iter()
+            .map(|(p, _)| model::Project {
+                id: p.id,
+                name: p.name.clone(),
+            })
+            .collect();
+        self.model.set_projects(projects);
+        self.model.set_who(profile_dir(who));
+        self.open().into()
+    }
+
+    fn profile(&mut self, who: &Profiled, shown: bool) -> Step<Msg> {
+        if self.model.set_who(profile_dir(who)) && shown {
+            return self.open().into();
+        }
+        Step::none()
+    }
+
+    fn stage(&mut self, stage: Stage) -> Step<Msg> {
+        if !stage.now || stage.covered {
+            self.release();
+        }
+        Step::none()
+    }
+
+    fn quit(&mut self) {
+        self.clear_pending();
+    }
+
+    fn listen(&self) -> Option<Subscription<Msg>> {
+        self.model
+            .holding()
+            .then(|| iced::event::listen_with(let_go_event))
     }
 }
 

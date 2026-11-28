@@ -7,6 +7,7 @@ use super::codec::{
     opt_uuid_col, uuid_col, uuid_text,
 };
 use crate::domain::{Stage, Task, TaskId};
+use crate::redact::Redacted;
 
 fn from_row(row: &Row) -> Result<Task> {
     Ok(Task {
@@ -29,6 +30,21 @@ fn check_parent(conn: &Connection, id: TaskId, parent: Option<TaskId>) -> Result
     Ok(())
 }
 
+/// Title and purpose name hashes, ids and branches the agent acts on: precise masking.
+fn masked(text: &str) -> Redacted {
+    Redacted::precise(text)
+}
+
+/// The task as `insert` and `update` store it, so a caller comparing text from outside with a
+/// stored task compares like with like.
+pub fn as_stored(t: &Task) -> Task {
+    Task {
+        title: masked(&t.title).into_string(),
+        purpose: masked(&t.purpose).into_string(),
+        ..t.clone()
+    }
+}
+
 pub fn insert(conn: &Connection, t: &Task) -> Result<()> {
     check_parent(conn, t.id, t.parent)?;
     conn.execute(
@@ -38,8 +54,8 @@ pub fn insert(conn: &Connection, t: &Task) -> Result<()> {
             uuid_text(t.id.0),
             t.parent.map(|p| uuid_text(p.0)),
             json_text(&t.source)?,
-            t.title,
-            t.purpose,
+            masked(&t.title),
+            masked(&t.purpose),
             enum_text(&t.stage)?,
             json_text(&t.tags)?,
             json_text(&t.blocked_by)?,
@@ -83,8 +99,8 @@ pub fn update(conn: &Connection, t: &Task) -> Result<bool> {
             uuid_text(t.id.0),
             t.parent.map(|p| uuid_text(p.0)),
             json_text(&t.source)?,
-            t.title,
-            t.purpose,
+            masked(&t.title),
+            masked(&t.purpose),
             enum_text(&t.stage)?,
             json_text(&t.tags)?,
             json_text(&t.blocked_by)?,
@@ -94,7 +110,7 @@ pub fn update(conn: &Connection, t: &Task) -> Result<bool> {
     Ok(n > 0)
 }
 
-pub fn set_purpose(conn: &Connection, id: TaskId, purpose: &str) -> Result<bool> {
+pub fn set_purpose(conn: &Connection, id: TaskId, purpose: &Redacted) -> Result<bool> {
     let n = conn.execute(
         "UPDATE task SET purpose = ?2, updated_at = ?3 WHERE id = ?1",
         params![uuid_text(id.0), purpose, now_text()?],
@@ -238,12 +254,12 @@ pub(crate) mod tests {
         let mut t = sample("t", None);
         t.tags = vec!["kept".into()];
         insert(c, &t).unwrap();
-        assert!(set_purpose(c, t.id, "why").unwrap());
+        assert!(set_purpose(c, t.id, &Redacted::precise("why")).unwrap());
         assert!(set_stage(c, t.id, Stage::Doing).unwrap());
         let got = get(c, t.id).unwrap().unwrap();
         assert_eq!((got.purpose.as_str(), got.stage), ("why", Stage::Doing));
         assert_eq!(got.tags, ["kept"]);
-        assert!(!set_purpose(c, TaskId::new(), "x").unwrap());
+        assert!(!set_purpose(c, TaskId::new(), &Redacted::precise("x")).unwrap());
         assert!(!set_stage(c, TaskId::new(), Stage::Todo).unwrap());
     }
 
@@ -388,5 +404,33 @@ pub(crate) mod tests {
         insert(c, &k).unwrap();
         delete(c, p.id).unwrap();
         assert_eq!(get(c, k.id).unwrap().unwrap().parent, None);
+    }
+
+    #[test]
+    fn tasks_that_differ_by_a_hash_keep_it_and_get_their_own_branches() {
+        let s = Store::open_in_memory().unwrap();
+        let c = s.conn();
+        let (a, b) = (
+            "9fceb02d0ae598e95dc970b74767f19372d61af8",
+            "3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+        );
+        let first = sample(&format!("Revert {a}"), None);
+        let second = sample(&format!("Revert {b}"), None);
+        insert(c, &first).unwrap();
+        insert(c, &second).unwrap();
+        let (first, second) = (
+            get(c, first.id).unwrap().unwrap(),
+            get(c, second.id).unwrap().unwrap(),
+        );
+        assert_eq!(first.title, format!("Revert {a}"));
+        let name = crate::rules::branch_name::for_task;
+        assert_ne!(name(&first), name(&second));
+        let mut keyed = sample("Rotate ghp_FAKEfakeFAKEfake0123456789abcdefABCD now", None);
+        keyed.purpose = "TOKEN=abc123fake".into();
+        insert(c, &keyed).unwrap();
+        let stored = get(c, keyed.id).unwrap().unwrap();
+        assert!(!stored.title.contains("FAKEfake"), "{}", stored.title);
+        assert!(!stored.purpose.contains("abc123fake"), "{}", stored.purpose);
+        assert_eq!(as_stored(&keyed), stored);
     }
 }

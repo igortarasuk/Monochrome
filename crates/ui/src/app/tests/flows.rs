@@ -23,6 +23,7 @@ use super::*;
 
 const WINDOW: Size = Size::new(1920.0, 1080.0);
 
+const ASKS: usize = 20;
 const MAX_STEPS: usize = 4000;
 
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -58,7 +59,7 @@ impl Fixture {
     }
 
     pub(super) fn git(&self, argv: &[&str]) -> String {
-        match self.git.run(&self.repo(), argv, Duration::from_secs(30)) {
+        match self.git.raw(&self.repo(), argv, Duration::from_secs(30)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
             Err(e) => panic!("{argv:?}: {e}"),
         }
@@ -78,8 +79,13 @@ impl Fixture {
         let mut general = mono_core::settings::GeneralSettings::load(&settings).unwrap();
         general.editor = "/bin/true".into();
         general.save(&settings).unwrap();
-        let store = mono_core::store::Store::open(&db).unwrap();
-        mono_core::store::settings::set_text(store.conn(), "global", "forge.refresh_secs", "0")
+        let key = mono_core::settings::Setting::ForgeRefreshSecs;
+        settings
+            .write(
+                &mono_core::settings::Scope::Global,
+                key,
+                &key.parse("0").unwrap(),
+            )
             .unwrap();
     }
 }
@@ -133,8 +139,7 @@ impl Flow {
             .enable_all()
             .build()
             .unwrap();
-        let busy = Arc::new(AtomicUsize::new(0));
-        crate::testing::count_busy(busy.clone());
+        let (pool, busy) = crate::testing::counting_pool(rt.handle().clone());
         let bus = Bus::new();
         let (wake_tx, wake_rx) = mpsc::channel();
         let rx = bus.subscribe();
@@ -143,8 +148,9 @@ impl Flow {
             paths: vec![fx.repo()],
             db: Some(fx.db()),
             bus,
-            pool: Pool(rt.handle().clone()),
-            offset: time::UtcOffset::UTC,
+            agents: crate::testing::wiring(),
+            pool,
+            zone: mono_core::zone::LocalZone::utc(),
         });
         app.runners = Arc::new(|forge: mono_agents::forge::Forge| {
             Err(mono_agents::forge::Error::MissingTool(forge.tool()))
@@ -181,7 +187,15 @@ impl Flow {
         let v = self.app.projects.get_mut(&id).unwrap();
         let own = std::mem::replace(
             v,
-            RepoView::new(id, String::new(), "/".into(), None, pool, Bus::new()),
+            RepoView::new(
+                id,
+                String::new(),
+                "/".into(),
+                None,
+                pool,
+                Bus::new(),
+                crate::testing::wiring(),
+            ),
         );
         *v = own
             .with_search_path("/nonexistent/bin".into())
@@ -226,6 +240,21 @@ impl Flow {
 
     pub(super) fn act(&mut self, m: impl Into<repo::Msg>) {
         self.press(Message::Project(self.id, m.into()));
+    }
+
+    pub(super) fn act_until_seen<M: Into<repo::Msg>>(
+        &mut self,
+        make: impl Fn(&Self) -> M,
+        shown: &'static str,
+    ) {
+        for _ in 0..ASKS {
+            let m = make(self);
+            self.act(m);
+            if self.sees(shown) {
+                return;
+            }
+        }
+        panic!("{shown}: a newer snapshot closed it every time");
     }
 
     fn poll_jobs(&mut self) -> bool {

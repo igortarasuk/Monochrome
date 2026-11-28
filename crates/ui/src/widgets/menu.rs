@@ -17,7 +17,7 @@ const SEP_H: f32 = 9.0;
 const ROW_PAD: f32 = 6.0;
 const MARK_W: f32 = 12.0;
 const ICON_GAP: f32 = 6.0;
-const HINT_GAP: f32 = 8.0;
+const HINT_GAP: f32 = theme::MAX_PAD;
 
 fn text_w(s: &str, size: f32) -> f32 {
     let n = u16::try_from(s.chars().count()).unwrap_or(u16::MAX);
@@ -161,7 +161,7 @@ impl<A, C> Item<A, C> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
+pub(crate) enum Key {
     Up,
     Down,
     Left,
@@ -417,10 +417,7 @@ fn row_view<'a, A: Clone + 'a, C>(
             container(iced::widget::space())
                 .height(1)
                 .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(color(l.border()).into()),
-                    ..Default::default()
-                }),
+                .style(move |_| crate::kit::line::fill(l.border())),
         )
         .height(SEP_H)
         .padding(Padding {
@@ -473,7 +470,7 @@ fn row_view<'a, A: Clone + 'a, C>(
                 .style(style(*danger, !*enabled))
                 .on_press_maybe(enabled.then(|| Msg::Act(act.clone())));
             let face: Element<'a, Msg<A>> = match shown {
-                Some((h, s)) if s != *h => crate::kit::button::with_tip(
+                Some((h, s)) if s != *h => crate::kit::tip::with_tip(
                     l,
                     b,
                     h.clone(),

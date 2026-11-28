@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ fn pool() -> (Pool, tokio::runtime::Runtime) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    (Pool(rt.handle().clone()), rt)
+    (Pool::new(rt.handle().clone()), rt)
 }
 
 fn same(text: &str) -> DiffLine {
@@ -55,7 +56,12 @@ fn doc(repo: RepoId, rows: Vec<SkillRow>) -> Arc<SkillsDoc> {
 
 fn shown(rows: Vec<SkillRow>) -> (SkillsView, tokio::runtime::Runtime, RepoId) {
     let (pool, rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
     let fx = v.model.update(M::Opened);
@@ -192,7 +198,12 @@ fn body_lines_are_marked_only_in_a_diff() {
 #[test]
 fn the_page_says_what_it_waits_for() {
     let (pool, _rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     assert!(sees(&v, "No projects yet."));
     let repo = RepoId::new();
     v.set_projects(vec![(repo, "acme".into())], None);
@@ -429,7 +440,12 @@ fn stale_events_read_the_shown_repo_again() {
 #[test]
 fn picking_a_project_reads_it_and_projects_sort_by_name() {
     let (pool, _rt) = pool();
-    let mut v = SkillsView::new(pool, None, time::UtcOffset::UTC);
+    let mut v = SkillsView::new(
+        pool,
+        None,
+        mono_core::zone::LocalZone::utc(),
+        Trust::default(),
+    );
     let (a, b) = (RepoId::new(), RepoId::new());
     v.set_projects(vec![(b, "beta".into()), (a, "acme".into())], Some(b));
     assert_eq!(v.model.repo(), Some(b));
@@ -452,8 +468,8 @@ fn picking_a_project_reads_it_and_projects_sort_by_name() {
 #[test]
 fn local_time_and_plain_lines() {
     let t = datetime!(2026-10-30 12:02 UTC);
-    let kyiv = time::UtcOffset::from_hms(2, 0, 0).unwrap();
-    assert_eq!(jobs::local_time(t, kyiv), "2026-10-30 14:02");
+    let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(2, 0, 0).unwrap());
+    assert_eq!(jobs::local_time(t, &kyiv), "2026-10-30 14:02");
     assert_eq!(jobs::plain("a\nb\n"), vec![same("a"), same("b")]);
 }
 
@@ -483,7 +499,14 @@ fn a_row_diffs_a_proposal_and_marks_changed_sources() {
     });
     let head: HashMap<String, Option<String>> = [("ci.yml".into(), Some("fff".into()))].into();
     let names = move |id: &WorkstreamId| (*id == ws).then(|| "ENG-1-deploy".to_owned());
-    let r = jobs::row(&k, &review, &head, &names, true, time::UtcOffset::UTC);
+    let r = jobs::row(
+        &k,
+        &review,
+        &head,
+        &names,
+        true,
+        &mono_core::zone::LocalZone::utc(),
+    );
     assert_eq!(r.status, Status::Stale);
     assert!(r.proposal && r.materialised);
     assert_eq!(r.seen, "a\nc\n", "a press acts on the drawn proposal");
@@ -500,7 +523,7 @@ fn a_row_diffs_a_proposal_and_marks_changed_sources() {
         &HashMap::new(),
         &names,
         false,
-        time::UtcOffset::UTC,
+        &mono_core::zone::LocalZone::utc(),
     );
     assert_eq!(draft.status, Status::Proposed);
     assert!(draft.lines.iter().all(|l| l.kind == LineKind::Added));
@@ -520,7 +543,7 @@ fn scratch() -> Scratch {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     let git = isolated_git(&home);
-    let g = |argv: &[&str]| git.run(&root, argv, Duration::from_secs(30)).unwrap();
+    let g = |argv: &[&str]| git.raw(&root, argv, Duration::from_secs(30)).unwrap();
     g(&["init", "-q", "-b", "main"]);
     put(root.join("ci.yml"), "stages: [build]\n");
     g(&["add", "-A"]);
@@ -572,7 +595,10 @@ impl Scratch {
         let d = jobs::load(
             Some(&self.db),
             (self.repo.id, &mono_core::store::profiles::Profiled::Any),
-            time::UtcOffset::UTC,
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            ),
         )
         .unwrap();
         let seen = d.row(id).map(|r| r.seen.clone()).unwrap_or_default();
@@ -582,6 +608,7 @@ impl Scratch {
             id,
             op,
             &seen,
+            &crate::testing::trust(),
         )
     }
 }
@@ -593,7 +620,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
     let d = jobs::load(
         Some(&s.db),
         (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-        time::UtcOffset::UTC,
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     assert_eq!(d.repo, s.repo.id);
@@ -604,7 +634,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
     let err = jobs::load(
         Some(&s.db),
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
-        time::UtcOffset::UTC,
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap_err();
     assert_eq!(err, "the project is gone");
@@ -612,7 +645,10 @@ fn load_reads_rows_with_head_marks_and_cache_state() {
         jobs::load(
             None,
             (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-            time::UtcOffset::UTC
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            )
         )
         .is_err()
     );
@@ -637,7 +673,10 @@ fn accepting_a_draft_reviews_it_and_materialise_writes_the_file() {
     let d = jobs::load(
         Some(&s.db),
         (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-        time::UtcOffset::UTC,
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     let r = d.row(k.id).unwrap();
@@ -697,6 +736,7 @@ fn a_press_on_text_the_store_no_longer_holds_does_nothing() {
             k.id,
             op,
             seen,
+            &crate::testing::trust(),
         )
     };
     for op in [Op::Accept, Op::Reject] {
@@ -724,7 +764,7 @@ fn a_draft_from_the_board_is_reviewed_goes_stale_and_comes_back_regenerated() {
     let home = s.dir.path().join("home");
     let git = isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&s.repo.path, argv, Duration::from_secs(30))
+        git.raw(&s.repo.path, argv, Duration::from_secs(30))
             .unwrap()
     };
     g(&["switch", "-q", "-c", "ENG-1-deploy"]);
@@ -757,13 +797,18 @@ fn a_draft_from_the_board_is_reviewed_goes_stale_and_comes_back_regenerated() {
         stage: Stage::Merged,
     };
     workstreams::insert(store.conn(), &ws).unwrap();
-    let (repo, id) = crate::views::board::jobs::make_skill(Some(&s.db), ws.id).unwrap();
+    let (repo, id) =
+        crate::views::board::jobs::make_skill(Some(&s.db), &crate::testing::git_search(), ws.id)
+            .unwrap();
     assert_eq!(repo, s.repo.id);
     let load = || {
         jobs::load(
             Some(&s.db),
             (s.repo.id, &mono_core::store::profiles::Profiled::Any),
-            time::UtcOffset::UTC,
+            (
+                &mono_core::zone::LocalZone::utc(),
+                &crate::testing::git_search(),
+            ),
         )
         .unwrap()
     };
@@ -815,7 +860,15 @@ fn the_page_lists_only_the_window_profiles_skills_and_exports_under_it() {
     };
     let (work, home) = (make("deploy", "/p/work"), make("backup", "/p/home"));
     let as_work = Profiled::Only(Some("/p/work".into()));
-    let d = jobs::load(Some(&s.db), (s.repo.id, &as_work), time::UtcOffset::UTC).unwrap();
+    let d = jobs::load(
+        Some(&s.db),
+        (s.repo.id, &as_work),
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
+    )
+    .unwrap();
     assert!(
         d.row(work.id).is_some() && d.row(home.id).is_none(),
         "one profile's skills"
@@ -823,7 +876,10 @@ fn the_page_lists_only_the_window_profiles_skills_and_exports_under_it() {
     let any = jobs::load(
         Some(&s.db),
         (s.repo.id, &Profiled::Any),
-        time::UtcOffset::UTC,
+        (
+            &mono_core::zone::LocalZone::utc(),
+            &crate::testing::git_search(),
+        ),
     )
     .unwrap();
     assert!(any.row(work.id).is_some() && any.row(home.id).is_some());
@@ -865,4 +921,17 @@ fn share_on_a_skill_opens_the_card_and_its_row_wears_the_team_badge() {
     theirs.mark.origin = Some("alex · desktop-19c2".into());
     assert_eq!(theirs.meta()[0], "alex · desktop-19c2");
     assert!(!theirs.ops().contains(&Op::Share));
+}
+
+#[test]
+fn local_time_wears_the_offset_of_its_own_side_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    assert_eq!(
+        jobs::local_time(datetime!(2026-07-15 12:00 UTC), &kyiv),
+        "2026-07-15 15:00"
+    );
+    assert_eq!(
+        jobs::local_time(datetime!(2026-01-15 12:00 UTC), &kyiv),
+        "2026-01-15 14:00"
+    );
 }

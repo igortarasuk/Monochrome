@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use mono_core::domain::{Repo, RepoId, SessionId, TaskId};
 use mono_core::embed::{Embedder, Role};
 use mono_core::memory::{Audience, Draft, Evidence, Kind, Link, Record, RecordId, Source};
-use mono_core::redact::{Ctx, Rules, redact_text};
+use mono_core::redact::{Ctx, Redacted, Rules};
 use mono_core::store::{Store, memory, notes, repos, sessions, tasks, workstreams};
 use mono_git::run::Git;
 use serde::Serialize;
@@ -185,7 +185,7 @@ pub fn store_note(
             excerpt: String::new(),
         });
     }
-    let id = savepoint(conn, || {
+    let id = mono_core::store::atomic(conn, || -> Result<_, ToolError> {
         let ids = memory::insert(conn, c.repo, now, std::slice::from_ref(&draft))?;
         let id = ids
             .first()
@@ -215,11 +215,9 @@ pub(crate) fn draft(
         session: Some(c.session),
         kind: c.kind,
         source,
-        text: redact_text(
-            &rules
-                .home()
-                .mask(&rules.apply(&c.text, &Ctx::archive()).text),
-        ),
+        text: rules
+            .home()
+            .mask(&rules.apply(&c.text, &Ctx::archive()).text),
         links: c
             .paths
             .iter()
@@ -235,24 +233,6 @@ pub(crate) fn draft(
     }
 }
 
-fn savepoint<T>(
-    conn: &rusqlite::Connection,
-    f: impl FnOnce() -> Result<T, ToolError>,
-) -> Result<T, ToolError> {
-    let fail = |e: rusqlite::Error| ToolError::from(mono_core::store::Error::from(e));
-    conn.execute_batch("SAVEPOINT note_write").map_err(fail)?;
-    match f() {
-        Ok(v) => {
-            conn.execute_batch("RELEASE note_write").map_err(fail)?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO note_write; RELEASE note_write");
-            Err(e)
-        }
-    }
-}
-
 fn file_note(
     store: &Store,
     repo: RepoId,
@@ -261,9 +241,9 @@ fn file_note(
     now: OffsetDateTime,
 ) -> Result<(), ToolError> {
     let n = notes::NewNote {
-        title: String::new(),
-        body: draft.text.clone(),
-        kind: draft.kind.as_str().to_owned(),
+        title: Redacted::default(),
+        body: Redacted::archive(&draft.text),
+        kind: Redacted::archive(draft.kind.as_str()),
         source: notes::Source::Agent,
         session: draft.session,
         event: draft.session.map(|s| format!("{}#{event}", s.0)),
@@ -333,7 +313,7 @@ pub fn task_note(
         session,
         kind: Kind::Note,
         source: Source::Agent,
-        text: redact_text(&text),
+        text,
         links: Vec::new(),
         evidence: vec![Evidence {
             event: format!(

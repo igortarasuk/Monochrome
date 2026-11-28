@@ -19,11 +19,11 @@ pub(crate) fn inner_cols(cols: usize) -> usize {
     cols.saturating_sub(2 * GUTTER_COLS).max(8)
 }
 
-pub(crate) fn face_on(laid: &Laid, ix: usize) -> Option<Side> {
+fn face_on(laid: &Laid, ix: usize) -> Option<Side> {
     laid.bubble_of(ix).filter(|b| b.first == ix).map(|b| b.side)
 }
 
-pub(crate) fn corners(b: &Bubble, ix: usize, r: f32) -> border::Radius {
+fn corners(b: &Bubble, ix: usize, r: f32) -> border::Radius {
     let top = if ix == b.first { r } else { 0.0 };
     let bottom = if ix == b.last { r } else { 0.0 };
     border::Radius {
@@ -34,28 +34,28 @@ pub(crate) fn corners(b: &Bubble, ix: usize, r: f32) -> border::Radius {
     }
 }
 
-pub(crate) fn tone(l: Look, side: Side) -> u32 {
+fn tone(l: Look, side: Side) -> u32 {
     match side {
         Side::Mine => l.selected(),
         Side::Model | Side::Note(_) => l.raised(),
     }
 }
 
-pub(crate) fn rim(l: Look, side: Side) -> u32 {
+fn rim(l: Look, side: Side) -> u32 {
     match side {
         Side::Mine | Side::Note(_) => l.border_strong(),
         Side::Model => l.border(),
     }
 }
 
-pub(crate) fn round(l: Look, side: Side) -> f32 {
+fn round(l: Look, side: Side) -> f32 {
     match side {
         Side::Note(_) => l.radius(),
         Side::Mine | Side::Model => l.radius_row(),
     }
 }
 
-pub(crate) const NOTE_LINE: f32 = 2.0;
+const NOTE_LINE: f32 = 2.0;
 pub(crate) const RIM: f32 = 1.0;
 const FACE_DROP: f32 = 2.0;
 
@@ -174,7 +174,7 @@ pub(crate) struct Gauge {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Part {
+enum Part {
     Read,
     Written,
     New,
@@ -182,7 +182,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    pub(crate) fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             Part::Read => "cache read",
             Part::Written => "cache written",
@@ -191,7 +191,7 @@ impl Part {
         }
     }
 
-    pub(crate) fn fill(self) -> Color {
+    fn fill(self) -> Color {
         match self {
             Part::Read => theme::alpha(theme::ACCENT, READ_ALPHA),
             Part::Written => theme::alpha(theme::ACCENT, WRITTEN_ALPHA),
@@ -207,11 +207,11 @@ const WRITTEN_ALPHA: f32 = 0.62;
 const STRIPE: f32 = 2.0;
 const STRIPE_PITCH: f32 = 6.0;
 const NEW_MIN: f32 = 2.0;
-pub(crate) const BAR_W: f32 = 80.0;
-pub(crate) const BAR_H: f32 = 8.0;
+const BAR_W: f32 = 80.0;
+const BAR_H: f32 = 8.0;
 const CARD_BAR_H: f32 = 14.0;
 
-pub(crate) fn tokens(n: u64) -> String {
+fn tokens(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
         1_000..1_000_000 => format!("{:.1}k", f64_of(n) / 1e3),
@@ -239,11 +239,11 @@ fn f32_of(n: u64) -> f32 {
 }
 
 impl Gauge {
-    pub(crate) fn prompt(&self) -> u64 {
+    fn prompt(&self) -> u64 {
         self.read + self.write + self.fresh
     }
 
-    pub(crate) fn cached(&self) -> u64 {
+    fn cached(&self) -> u64 {
         (self.read * 100).checked_div(self.prompt()).unwrap_or(0)
     }
 
@@ -255,7 +255,7 @@ impl Gauge {
         format!("{used} · cache {}%", self.cached())
     }
 
-    pub(crate) fn parts(&self) -> Vec<(Part, u64)> {
+    fn parts(&self) -> Vec<(Part, u64)> {
         [
             (Part::Read, self.read),
             (Part::Written, self.write),
@@ -267,7 +267,7 @@ impl Gauge {
         .collect()
     }
 
-    pub(crate) fn widths(&self, w: f32) -> Vec<(Part, f32)> {
+    fn widths(&self, w: f32) -> Vec<(Part, f32)> {
         let parts = self.parts();
         let total = f32_of(parts.iter().map(|(_, n)| n).sum::<u64>()).max(1.0);
         let mut out: Vec<(Part, f32)> = parts
@@ -353,7 +353,7 @@ impl<M> canvas::Program<M> for Bar {
     }
 }
 
-pub(crate) fn bar<'a, M: 'a>(l: Look, g: &Gauge, (w, h): (f32, f32)) -> Element<'a, M> {
+fn bar<'a, M: 'a>(l: Look, g: &Gauge, (w, h): (f32, f32)) -> Element<'a, M> {
     canvas::Canvas::new(Bar { look: l, gauge: *g })
         .width(w)
         .height(h)
@@ -387,7 +387,7 @@ pub(crate) fn status_gauge<'a, M: Clone + 'a>(
     kit::status::pressable_with(l, parts, press)
 }
 
-pub(crate) const CARD_TITLE: &str = "Context · last request";
+const CARD_TITLE: &str = "Context · last request";
 
 pub(crate) fn gauge_card<'a, M: 'a>(
     l: Look,
@@ -468,7 +468,7 @@ struct Elapsed {
     since: i64,
 }
 
-pub(crate) const TICK: Duration = Duration::from_millis(100);
+const TICK: Duration = Duration::from_millis(100);
 
 pub(crate) fn unix_ms() -> i64 {
     std::time::SystemTime::now()
@@ -478,7 +478,7 @@ pub(crate) fn unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn running_for(since: i64, now: i64) -> String {
+pub(super) fn running_for(since: i64, now: i64) -> String {
     super::seconds(u64::try_from(now - since).unwrap_or(0))
 }
 
@@ -518,7 +518,7 @@ impl<M> canvas::Program<M> for Elapsed {
     }
 }
 
-pub(crate) fn elapsed_right(l: Look, width: f32) -> f32 {
+pub(super) fn elapsed_right(l: Look, width: f32) -> f32 {
     width - crate::views::repo::chrome::mono_width(" ", super::prose::work_size(l))
 }
 
@@ -530,9 +530,9 @@ pub(crate) fn elapsed<'a, M: 'a>(l: Look, since: i64) -> Element<'a, M> {
         .into()
 }
 
-pub(crate) const ANSWER_ID: &str = "question-answer";
-pub(crate) const ANSWER_SEND: &str = "Send answer";
-pub(crate) const ANSWER_HINT: &str = "Or type an answer";
+const ANSWER_ID: &str = "question-answer";
+const ANSWER_SEND: &str = "Send answer";
+const ANSWER_HINT: &str = "Or type an answer";
 
 pub(crate) struct Answers<'a, M> {
     pub(crate) pick: Box<dyn Fn(String) -> M + 'a>,
@@ -550,7 +550,7 @@ pub(crate) fn answer_of(picks: &[String], typed: &str) -> Option<String> {
     (!picks.is_empty()).then(|| multi_answer(picks))
 }
 
-pub(crate) fn multi_answer(picks: &[String]) -> String {
+fn multi_answer(picks: &[String]) -> String {
     picks.join(", ")
 }
 
@@ -584,11 +584,8 @@ pub(crate) fn question<'a, M: Clone + 'a>(
         let pressed: Element<'a, M> = if q.multi_select {
             let label = o.label.clone();
             let toggle = (on.toggle)(label.clone());
-            iced::widget::checkbox(picks.contains(&o.label))
+            kit::input::check(l, picks.contains(&o.label))
                 .label(label)
-                .text_size(l.ui)
-                .font(theme::ui_font())
-                .style(move |_, status| kit::input::check_style(l, status))
                 .on_toggle(move |_| toggle.clone())
                 .into()
         } else {
@@ -617,19 +614,7 @@ pub(crate) fn question<'a, M: Clone + 'a>(
         ]
         .spacing(span(l, 1)),
     );
-    container(body)
-        .padding(kit::card::PAD)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(color(l.raised()).into()),
-            border: border::Border {
-                color: color(edge),
-                width: 1.0,
-                radius: l.radius_popover().into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    kit::card::outlined(l, edge, body).into()
 }
 
 #[cfg(test)]

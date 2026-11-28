@@ -34,7 +34,7 @@ pub(crate) fn play(cue: Cue, dir: Option<PathBuf>) {
         .spawn(move || {
             let Ok(path) = written(cue, &dir) else { return };
             let arg = path.display().to_string();
-            if let Ok(waiter) = mono_git::run::spawn_detached(Path::new(player), &[arg]) {
+            if let Ok(waiter) = mono_core::process::spawn_detached(Path::new(player), &[arg]) {
                 let _ = waiter.join();
             }
         });

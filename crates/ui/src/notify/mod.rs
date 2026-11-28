@@ -34,7 +34,7 @@ pub(crate) use linux::{
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn initialize() -> bool {
+pub(crate) fn initialize(_: &mono_core::environment::Launch) -> bool {
     false
 }
 

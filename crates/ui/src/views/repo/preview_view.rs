@@ -180,20 +180,14 @@ fn bar<'a>(tone: u32, width: f32) -> Element<'a, Msg> {
     container(space().width(width))
         .width(width)
         .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(color(tone).into()),
-            ..container::Style::default()
-        })
+        .style(move |_| crate::kit::line::fill(tone))
         .into()
 }
 
 fn line<'a>(tone: u32, width: Length) -> Element<'a, Msg> {
     container(space().height(1))
         .width(width)
-        .style(move |_| container::Style {
-            background: Some(color(tone).into()),
-            ..container::Style::default()
-        })
+        .style(move |_| crate::kit::line::fill(tone))
         .into()
 }
 
@@ -297,7 +291,7 @@ fn table_at<'a>(
         let mut r = row![];
         for (c, w) in widths.iter().enumerate() {
             if c > 0 {
-                r = r.push(bar(l.border(), 1.0));
+                r = r.push(crate::kit::line::vline(l));
             }
             let cell = cells.get(c).unwrap_or(&EMPTY);
             let tone = if header {
@@ -364,7 +358,7 @@ fn block<'a>(l: Look, rel: &str, b: &'a Block) -> Element<'a, Msg> {
         ]
         .height(Length::Shrink)
         .into(),
-        Block::Rule => line(l.border(), Length::Fill),
+        Block::Rule => crate::kit::line::hline(l),
         Block::Table { align, head, rows } => table(l, rel, align, head, rows),
     }
 }

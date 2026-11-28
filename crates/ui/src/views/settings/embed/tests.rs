@@ -11,7 +11,7 @@ fn view() -> (EmbedView, tokio::runtime::Runtime) {
         .enable_all()
         .build()
         .unwrap();
-    (EmbedView::new(Pool(rt.handle().clone())), rt)
+    (EmbedView::new(Pool::new(rt.handle().clone()), None), rt)
 }
 
 fn settings() -> Arc<Settings> {

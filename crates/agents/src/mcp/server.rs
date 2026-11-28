@@ -15,6 +15,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::broker::CALL_BUDGET;
+use crate::broker::proof::Proof;
 use crate::rpc::client::{Client, ClientError};
 use crate::rpc::proto::{self, METHODS};
 
@@ -325,6 +326,7 @@ pub struct McpServer {
     socket: PathBuf,
     timeout: Duration,
     session: Option<String>,
+    proof: Option<Proof>,
 }
 
 fn tool_error(text: impl Into<String>) -> CallToolResult {
@@ -355,6 +357,7 @@ impl McpServer {
             socket,
             timeout,
             session: None,
+            proof: None,
         }
     }
 
@@ -364,18 +367,25 @@ impl McpServer {
         self
     }
 
+    #[must_use]
+    pub fn with_proof(mut self, proof: Proof) -> Self {
+        self.proof = Some(proof);
+        self
+    }
+
+    fn as_session(&self, method: &str, body: Value) -> Value {
+        let takes = proto::method(method).is_some_and(proto::Method::takes_session);
+        let session = self.session.as_deref().filter(|_| takes);
+        with_session(body, session, session.and(self.proof.as_ref()))
+    }
+
     async fn forward<P: Params>(&self, params: Parameters<Checked<P>>) -> CallToolResult {
         let body = params_value(&params.0.0);
         self.send(P::METHOD, body, self.timeout).await
     }
 
-    async fn forward_secret<P: Params>(&self, params: Parameters<Checked<P>>) -> CallToolResult {
-        let body = with_session(params_value(&params.0.0), self.session.as_deref());
-        self.send(P::METHOD, body, self.timeout.max(CALL_BUDGET))
-            .await
-    }
-
     async fn send(&self, method: &'static str, body: Value, timeout: Duration) -> CallToolResult {
+        let body = self.as_session(method, body);
         let socket = self.socket.clone();
         let sent = tokio::task::spawn_blocking(move || {
             Client::connect(&socket, timeout)?.call(method, &body)
@@ -385,11 +395,6 @@ impl McpServer {
             Ok(outcome) => into_result(outcome),
             Err(_) => tool_error("the call to the app was interrupted"),
         }
-    }
-
-    async fn forward_scoped<P: Params>(&self, params: Parameters<Checked<P>>) -> CallToolResult {
-        let body = with_session(params_value(&params.0.0), self.session.as_deref());
-        self.send(P::METHOD, body, self.timeout).await
     }
 
     async fn forward_slow<P: Params>(&self, params: Parameters<Checked<P>>) -> CallToolResult {
@@ -455,7 +460,7 @@ impl McpServer {
         description = "Append a note to a task: it is kept in the project's memory as a note linked to the task, with your session as its provenance."
     )]
     async fn task_note(&self, p: Parameters<Checked<TaskNote>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -498,9 +503,7 @@ impl McpServer {
         description = "List the skills that are not stale; use it at the start of work in a repository."
     )]
     async fn skill_list(&self) -> CallToolResult {
-        let empty = Value::Object(serde_json::Map::new());
-        let body = with_session(empty, self.session.as_deref());
-        self.send("skill.list", body, self.timeout).await
+        self.forward_bare("skill.list").await
     }
 
     #[tool(
@@ -508,7 +511,7 @@ impl McpServer {
         description = "Read one skill body by name; a stale skill reads as null."
     )]
     async fn skill_get(&self, p: Parameters<Checked<SkillGet>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -516,7 +519,7 @@ impl McpServer {
         description = "Propose a new skill for the engineer to review; it is stored stale and an existing name is refused. audience is team for project knowledge the team should share (decisions, gotchas, conventions) and personal for the engineer's own preferences, machine-local paths or setup, and anything about people; left out means team. A skill with no repo stays personal."
     )]
     async fn skill_propose(&self, p: Parameters<Checked<SkillPropose>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -556,11 +559,7 @@ impl McpServer {
         description = "List the MCP servers and HTTP APIs this session may use for diagnosis and operations: name, kind, project, base URL or command, the vault secrets each needs (names only) and how to call it."
     )]
     async fn infra_tools(&self) -> CallToolResult {
-        let body = with_session(
-            Value::Object(serde_json::Map::new()),
-            self.session.as_deref(),
-        );
-        self.send("infra.tools", body, self.timeout).await
+        self.forward_bare("infra.tools").await
     }
 
     #[tool(
@@ -568,7 +567,7 @@ impl McpServer {
         description = "Send one HTTP request to a project's API tool; its secrets go in headers through the broker and never reach you. GET, HEAD and OPTIONS run at once, other methods wait for the engineer's approval. Returns status and the redacted body."
     )]
     async fn infra_call(&self, p: Parameters<Checked<InfraCall>>) -> CallToolResult {
-        self.forward_secret(p).await
+        self.forward_slow(p).await
     }
 
     #[tool(
@@ -576,7 +575,7 @@ impl McpServer {
         description = "A Mono's duty: start a child session in one of your projects with a prompt; returns a run id. Verify its work through git_state and audit_search, not its summary."
     )]
     async fn session_start(&self, p: Parameters<Checked<SessionStart>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -584,7 +583,7 @@ impl McpServer {
         description = "Wait up to 25 seconds for a run started by session_start; returns requested, running or ended. Call it again while it runs."
     )]
     async fn session_wait(&self, p: Parameters<Checked<SessionWait>>) -> CallToolResult {
-        let body = with_session(params_value(&p.0.0), self.session.as_deref());
+        let body = params_value(&p.0.0);
         self.send(SessionWait::METHOD, body, self.timeout.max(WAIT_BUDGET))
             .await
     }
@@ -594,7 +593,7 @@ impl McpServer {
         description = "Read the final answer of an ended run started by session_start."
     )]
     async fn session_result(&self, p: Parameters<Checked<SessionResult>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -602,7 +601,7 @@ impl McpServer {
         description = "File a report entry for a project: what was done, what was found, what remains. It lands in the project's Notes as kind report."
     )]
     async fn report_append(&self, p: Parameters<Checked<ReportAppend>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -610,11 +609,7 @@ impl McpServer {
         description = "List the secrets this session may use: each name, what it is for, how it is delivered (env: already in your environment as $VAR; broker or file: through secret_run) and the call that uses it. Never returns a value. Call it before asking the engineer for any password, token or key."
     )]
     async fn secret_list(&self) -> CallToolResult {
-        let body = with_session(
-            Value::Object(serde_json::Map::new()),
-            self.session.as_deref(),
-        );
-        self.send("secret.list", body, self.timeout).await
+        self.forward_bare("secret.list").await
     }
 
     #[tool(
@@ -626,7 +621,7 @@ impl McpServer {
         p: Parameters<Checked<SecretRun>>,
         ctx: RequestContext<RoleServer>,
     ) -> CallToolResult {
-        let body = with_session(params_value(&p.0.0), self.session.as_deref());
+        let body = self.as_session(SecretRun::METHOD, params_value(&p.0.0));
         let client = match Client::connect(&self.socket, self.timeout).and_then(Client::unbounded) {
             Ok(c) => c,
             Err(e) => return into_result(Err(e)),
@@ -654,7 +649,7 @@ impl McpServer {
         description = "Return a named secret's value; the engineer must approve unless policy allows it. Use secret_run instead whenever a command can take the value."
     )]
     async fn secret_reveal(&self, p: Parameters<Checked<SecretReveal>>) -> CallToolResult {
-        let body = with_session(params_value(&p.0.0), self.session.as_deref());
+        let body = self.as_session(SecretReveal::METHOD, params_value(&p.0.0));
         let socket = self.socket.clone();
         let timeout = self.timeout.max(CALL_BUDGET);
         let sent = tokio::task::spawn_blocking(move || {
@@ -689,7 +684,7 @@ impl McpServer {
         description = "Write a conclusion into this project's memory: a decision, a gotcha (what failed and what fixed it), a convention or a note, with the files it is about. Later sessions recall it; the engineer can see, pin or delete it. audience is team for project knowledge the team should share (decisions, gotchas, conventions) and personal for the engineer's own preferences, machine-local paths or setup, and anything about people; left out means team."
     )]
     async fn note_write(&self, p: Parameters<Checked<NoteWrite>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -697,7 +692,7 @@ impl McpServer {
         description = "Search this project's memory for decisions, gotchas, conventions and notes; pass the files you are working on to find what is known about them. A record marked stale is about code that has changed since."
     )]
     async fn memory_search(&self, p: Parameters<Checked<MemorySearch>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -705,7 +700,7 @@ impl McpServer {
         description = "The linter findings Monochrome shows the engineer for this project: each names the tool that raised it (tflint, ansible-lint, golangci-lint, govulncheck), its rule, severity, file and line. Use it when the engineer mentions a highlighted problem, before guessing which linter reported it; pass paths (files or directories) to narrow."
     )]
     async fn lint_report(&self, p: Parameters<Checked<LintReport>>) -> CallToolResult {
-        self.forward_scoped(p).await
+        self.forward(p).await
     }
 
     #[tool(
@@ -737,7 +732,7 @@ impl McpServer {
         description = "Create a Linear issue for the engineer. Defaults: assignee me, state Todo, priority medium, due in 7 days (3 if the state is started). due takes YYYY-MM-DD, a number of days or none; cycle takes current, next, a number or a date. Title in the imperative and a description of 1-2 sentences with the expected result, both in English. Leave project and labels out unless the engineer named them: the app classifies the issue itself right after creating it."
     )]
     async fn linear_create(&self, p: Parameters<Checked<LinearCreate>>) -> CallToolResult {
-        self.forward_secret(p).await
+        self.forward_slow(p).await
     }
 
     #[tool(
@@ -777,7 +772,7 @@ impl McpServer {
         description = "Classify an existing Linear issue again and set its project and labels; new issues from linear_create are classified already."
     )]
     async fn linear_tag(&self, p: Parameters<Checked<LinearTag>>) -> CallToolResult {
-        self.forward_secret(p).await
+        self.forward_slow(p).await
     }
 
     #[tool(
@@ -785,7 +780,7 @@ impl McpServer {
         description = "Sprint planner only: put the week plan into the owner's Calendar → Plan week draft. items: [{parent?: \"DEV7-6810\", title, description (the verifiable result), estimate: whole hours 1..7, due: \"YYYY-MM-DD\" a weekday of the cycle, labels?: [names from linear_catalog]}]. cycle: current (default), next, N or a date. The plan is checked like the calendar checks it (at most 8 h a day with what is planned already, parents of this cycle, no step that exists already); every mistake comes back as #row: reason and nothing is sent. A clean plan waits for the owner to press Create; nothing is created in Linear by this call. Send the whole plan again after a change."
     )]
     async fn linear_plan(&self, p: Parameters<Checked<LinearPlan>>) -> CallToolResult {
-        self.forward_secret(p).await
+        self.forward_slow(p).await
     }
 
     #[tool(
@@ -793,7 +788,7 @@ impl McpServer {
         description = "Sprint planner only: audit closed Linear issues the way management scores them. Each closed issue needs an estimate, a label, a closing comment and a pass through In Progress (workflow). Per member: the share of fully clean issues against the threshold (75 % by default) and the failing issues with what is missing. Scope: the last days (30 by default) or a cycle (current, next, N or a date); assignee: me, a login or a display name, or omit for the whole team."
     )]
     async fn linear_hygiene(&self, p: Parameters<Checked<LinearHygiene>>) -> CallToolResult {
-        self.forward_secret(p).await
+        self.forward_slow(p).await
     }
 }
 
@@ -822,33 +817,86 @@ pub(crate) fn reveal_result(line: &[u8]) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(plain)])
 }
 
-pub(crate) fn with_session(body: Value, session: Option<&str>) -> Value {
+pub(crate) fn with_session(body: Value, session: Option<&str>, proof: Option<&Proof>) -> Value {
     let Value::Object(mut map) = body else {
         return body;
     };
-    map.remove("session");
+    map.remove(proto::SESSION);
+    map.remove(proto::TOKEN);
     if let Some(id) = session {
-        map.insert("session".into(), Value::String(id.to_owned()));
+        map.insert(proto::SESSION.into(), Value::String(id.to_owned()));
+    }
+    if let Some(p) = proof {
+        map.insert(proto::TOKEN.into(), Value::String(p.expose().to_owned()));
     }
     Value::Object(map)
 }
 
 pub fn tools_match_methods() -> Result<(), String> {
-    let tools: Vec<String> = McpServer::tool_router()
-        .list_all()
-        .into_iter()
-        .map(|t| t.name.to_string())
-        .collect();
+    let listed = McpServer::tool_router().list_all();
+    let tools: Vec<String> = listed.iter().map(|t| t.name.to_string()).collect();
     let wanted: Vec<String> = METHODS.iter().map(|m| tool_name(m.name)).collect();
     let missing: Vec<&String> = wanted.iter().filter(|w| !tools.contains(w)).collect();
     let extra: Vec<&String> = tools.iter().filter(|t| !wanted.contains(t)).collect();
-    if missing.is_empty() && extra.is_empty() {
+    if !(missing.is_empty() && extra.is_empty()) {
+        return Err(format!(
+            "tools lack methods {extra:?}; methods lack tools {missing:?}"
+        ));
+    }
+    let drift: Vec<String> = METHODS
+        .iter()
+        .filter_map(|m| {
+            let tool = listed.iter().find(|t| t.name == tool_name(m.name))?;
+            parameters_differ(m, &tool.input_schema)
+        })
+        .collect();
+    if drift.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "tools lack methods {extra:?}; methods lack tools {missing:?}"
-        ))
+        Err(drift.join("; "))
     }
+}
+
+/// Parameters the rpc takes from the helper subcommands and no model may pass, so no tool offers
+/// them: `tool-exec` names where a revealed value goes.
+const RPC_ONLY: &[(&str, &str)] = &[("secret.reveal", "into")];
+
+/// The caller-visible parameters of a method (`session` and `token` are added by the server)
+/// against the tool's schema: same names, same required ones.
+pub(crate) fn parameters_differ(
+    method: &proto::Method,
+    schema: &serde_json::Map<String, Value>,
+) -> Option<String> {
+    let injected = |name: &str| name == proto::SESSION || name == proto::TOKEN;
+    let mut declared: Vec<(&str, bool)> = method
+        .params
+        .iter()
+        .filter(|p| !injected(p.name) && !RPC_ONLY.contains(&(method.name, p.name)))
+        .map(|p| (p.name, p.required))
+        .collect();
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut offered: Vec<(&str, bool)> = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| !injected(name))
+        .map(|(name, _)| (name.as_str(), required.contains(&name.as_str())))
+        .collect();
+    declared.sort_unstable();
+    offered.sort_unstable();
+    (declared != offered).then(|| {
+        format!(
+            "{}: the rpc table declares {declared:?}, the tool offers {offered:?}",
+            method.name
+        )
+    })
 }
 
 #[tool_handler]

@@ -2,7 +2,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mono_git::run::{GitError, redact};
+use mono_core::process::Error as ProcessError;
+use mono_git::run::redact;
 
 use super::claude::locate;
 use super::profiles::CONFIG_ENV;
@@ -21,13 +22,13 @@ impl ToolRun for HelpRunner {
         argv: &[&str],
         path: &OsStr,
         timeout: Duration,
-    ) -> Result<Raw, GitError> {
-        let git = crate::lint::launcher(binary, path);
-        let git = match &self.config {
-            Some(d) => git.with_env(CONFIG_ENV, d),
-            None => git.without_env(CONFIG_ENV),
+    ) -> Result<Raw, ProcessError> {
+        let program = crate::lint::launcher(binary, path);
+        let program = match &self.config {
+            Some(d) => program.with_env(CONFIG_ENV, d),
+            None => program.without_env(CONFIG_ENV),
         };
-        crate::lint::run_with(&git, cwd, argv, timeout)
+        crate::lint::run_with(&program, cwd, argv, timeout)
     }
 }
 

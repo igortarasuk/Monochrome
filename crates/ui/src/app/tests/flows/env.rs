@@ -186,13 +186,9 @@ fn flow_a_stored_list_that_stopped_validating_is_listed_removed_and_cleared() {
     let mut f = Flow::start(|fx| {
         let store = mono_core::store::Store::open(&fx.db()).unwrap();
         let list = r#"[{"name":"NODE_OPTIONS","value":{"plain":"--require x"}},{"name":"RUST_LOG","value":{"plain":"debug"}}]"#;
-        mono_core::store::settings::set_text(
-            store.conn(),
-            "global",
-            "agents.env",
-            &serde_json::to_string(list).unwrap(),
-        )
-        .unwrap();
+        mono_core::settings::Setting::SessionEnv
+            .plant(store.conn(), &serde_json::to_string(list).unwrap())
+            .unwrap();
     });
     let settings = Settings::open_at(&f.fx.db()).unwrap();
     let audit = mono_core::settings::SessionAudit::load(&settings, &Scope::Global).unwrap();
@@ -207,7 +203,9 @@ fn flow_a_stored_list_that_stopped_validating_is_listed_removed_and_cleared() {
     let names: Vec<String> = stored(&f).into_iter().map(|r| r.name).collect();
     assert_eq!(names, ["RUST_LOG"]);
     let store = mono_core::store::Store::open(&f.fx.db()).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "agents.env", "\"[\"").unwrap();
+    mono_core::settings::Setting::SessionEnv
+        .plant(store.conn(), "\"[\"")
+        .unwrap();
     open_agents(&mut f);
     assert!(f.sees("Clear every project's list"), "the way out is drawn");
     f.click("Clear every project's list");

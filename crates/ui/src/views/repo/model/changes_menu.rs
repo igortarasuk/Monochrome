@@ -7,7 +7,7 @@ use crate::widgets::menu::{Item, Key, Nav, Outcome};
 use mono_git::state::Op;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Act {
+pub(crate) enum Act {
     Open,
     OpenDiff,
     File(FileAct),
@@ -23,14 +23,14 @@ pub enum Act {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
+pub(crate) enum Target {
     Row { section: Section, path: String },
     More,
     Commit,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Open {
+pub(crate) struct Open {
     pub target: Target,
     pub at: (f32, f32),
     pub generation: u64,

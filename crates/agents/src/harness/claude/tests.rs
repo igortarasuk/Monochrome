@@ -701,6 +701,106 @@ fn kill_ends_the_group_quietly() {
     assert!(!s.kill(), "nothing is signalled after the child is reaped");
 }
 
+const STREAMED: usize = 4000;
+const LARGE: usize = 1 << 20;
+
+fn send_off_thread(mut s: Session, text: String) -> Session {
+    let pid = s.pid().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let sent = s.send(&text);
+        tx.send((s, sent)).unwrap();
+    });
+    let Ok((s, sent)) = rx.recv_timeout(Duration::from_secs(5)) else {
+        crate::harness::pty::kill_group(pid);
+        panic!("the send blocked while the session's events were unread");
+    };
+    sent.unwrap();
+    s
+}
+
+#[test]
+fn a_large_send_while_the_agent_streams_returns_before_the_agent_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = fake_claude(
+        dir.path(),
+        &format!(
+            "i=0; while [ $i -lt {STREAMED} ]; do echo \"streamed line $i of the turn\"; \
+             i=$((i+1)); done\nhead -n 1 | wc -c > '{}.tmp'; mv '{0}.tmp' '{0}'",
+            got.display()
+        ),
+    );
+    let s = spawn(spec(dir.path(), &path, None)).unwrap();
+    let text = "x".repeat(LARGE);
+    let wire = user_message(&text, &[]).len() + 1;
+    let mut s = send_off_thread(s, text);
+    let events = drain(&mut s);
+    let streamed = events.iter().filter(|e| e.kind() == K::Text).count();
+    assert_eq!(streamed, STREAMED, "{:?}", events.last());
+    assert_eq!(wait_for(&got).trim(), wire.to_string());
+}
+
+fn first_event(s: &mut Session) -> SessionEvent {
+    let end = Instant::now() + WAIT;
+    loop {
+        match s.events().try_recv() {
+            Ok(e) => return e,
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => panic!("no first event: {e}"),
+        }
+    }
+}
+
+#[test]
+fn a_kill_ends_the_session_while_a_large_send_waits_for_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fake_claude(dir.path(), "echo up\nsleep 60");
+    let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
+    assert_eq!(
+        first_event(&mut s),
+        SessionEvent::Text { text: "up".into() }
+    );
+    let mut s = send_off_thread(s, "x".repeat(LARGE));
+    let began = Instant::now();
+    assert!(s.kill());
+    assert!(drain(&mut s).is_empty(), "a kill is quiet");
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn input_the_agent_never_gets_is_an_error_event_and_later_sends_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fake_claude(dir.path(), "exec 0<&-\necho up\nsleep 60");
+    let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
+    assert_eq!(
+        first_event(&mut s),
+        SessionEvent::Text { text: "up".into() }
+    );
+    s.send("hello").unwrap();
+    let told = first_event(&mut s);
+    assert_eq!(
+        told,
+        SessionEvent::Error {
+            message: format!("{UNDELIVERED}: BrokenPipe")
+        }
+    );
+    let end = Instant::now() + WAIT;
+    let refused = loop {
+        match s.send("again") {
+            Err(e) => break e,
+            Ok(()) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+            Ok(()) => panic!("sends kept being taken"),
+        }
+    };
+    assert_eq!(refused.kind(), std::io::ErrorKind::BrokenPipe);
+    assert!(s.kill());
+}
+
 #[test]
 fn dropping_the_session_kills_the_child() {
     let dir = tempfile::tempdir().unwrap();
@@ -737,15 +837,23 @@ fn a_grandchild_holding_the_terminal_does_not_hold_the_session_open() {
     } else {
         "setsid"
     };
-    let path = fake_claude(dir.path(), &format!("{setsid} sleep 6 &\necho bye\nexit 0"));
-    let began = Instant::now();
+    let held = dir.path().join("held");
+    let body = format!(
+        "{setsid} sleep 60 &\necho $! > '{0}.tmp'; mv '{0}.tmp' '{0}'\necho bye\nexit 0",
+        held.display()
+    );
+    let path = fake_claude(dir.path(), &body);
     let mut s = spawn(spec(dir.path(), &path, None)).unwrap();
     let events = drain(&mut s);
     assert_eq!(events, [SessionEvent::Text { text: "bye".into() }]);
+    let grandchild: i32 = wait_for(&held).trim().parse().unwrap();
+    let still_holding = crate::testing::proc_state(grandchild).is_some_and(|s| !s.starts_with('Z'));
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-9", &grandchild.to_string()])
+        .status();
     assert!(
-        began.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        began.elapsed()
+        still_holding,
+        "the grandchild ended first, nothing was proved"
     );
 }
 
@@ -762,7 +870,6 @@ fn sandbox(bin: &Path, _tmp: &Path, _home: &Path) -> Sandbox {
     Sandbox {
         monochrome: fake_wrapper(bin),
         socket: Some(PathBuf::from("/run/acme/monochrome.sock")),
-        git: None,
         gate: None,
         home: crate::harness::profiles::Home::default(),
         scan: false,
@@ -771,14 +878,14 @@ fn sandbox(bin: &Path, _tmp: &Path, _home: &Path) -> Sandbox {
 
 fn project_with_worktree(dir: &Path, git: &mono_git::run::Git) -> PathBuf {
     let t = Duration::from_secs(30);
-    git.run(dir, &["init", "-q", "-b", "main"], t).unwrap();
+    git.raw(dir, &["init", "-q", "-b", "main"], t).unwrap();
     let id = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
     let mut commit = id.to_vec();
     commit.extend(["commit", "-q", "--allow-empty", "-m", "base"]);
-    git.run(dir, &commit, t).unwrap();
+    git.raw(dir, &commit, t).unwrap();
     let wt = dir.join(mono_git::worktree::DIR).join("0a0b0c0d");
     let at = wt.to_str().unwrap();
-    git.run(dir, &["worktree", "add", "-q", "--detach", at], t)
+    git.raw(dir, &["worktree", "add", "-q", "--detach", at], t)
         .unwrap();
     wt
 }
@@ -799,7 +906,6 @@ fn a_worktree_session_runs_there_under_the_projects_policy() {
     let gate = Arc::new(crate::policy::Gatekeeper::new(None));
     let mut sb = sandbox(bin.path(), tmp.path(), root.as_path());
     sb.gate = Some(gate);
-    sb.git = Some(git);
     let mut s = Sandboxed(sb)
         .spawn(SpawnSpec {
             resume: None,
@@ -1556,13 +1662,9 @@ fn an_unmasked_vault_variable_is_never_stored_or_shown_plain() {
 
 fn store_env(db: &Path, list: &str) {
     let store = Store::open(db).unwrap();
-    mono_core::store::settings::set_text(
-        store.conn(),
-        "global",
-        "agents.env",
-        &serde_json::to_string(list).unwrap(),
-    )
-    .unwrap();
+    mono_core::settings::Setting::SessionEnv
+        .plant(store.conn(), &serde_json::to_string(list).unwrap())
+        .unwrap();
 }
 
 #[test]
@@ -2159,6 +2261,7 @@ fn an_allow_echoes_the_unmasked_input_and_records_the_masked_one() {
         vars: Some(&mask),
         files: None,
         raw: Some(&tap),
+        overlong: None,
     };
     pump_masked(ASK.as_bytes(), None, &mut events_of, masks, &mut emit);
     let a = events
@@ -2311,6 +2414,72 @@ fn a_broken_ask_with_an_id_is_denied_and_recorded() {
     );
     let log = std::fs::read_to_string(rec.path()).unwrap();
     assert!(log.contains(BROKEN_ASK), "the denial is recorded: {log}");
+}
+
+#[test]
+fn an_overlong_ask_reads_its_request_id_out_of_the_kept_prefix() {
+    let head = r#"{"type":"control_request","request_id":"id_7","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"xx"#;
+    assert_eq!(overlong_ask_id(head).as_deref(), Some("id_7"));
+    let escaped = r#"{"request":{"subtype":"can_use_tool"},"request_id":"a\"b","x":"#;
+    assert_eq!(overlong_ask_id(escaped).as_deref(), Some("a\"b"));
+    assert_eq!(
+        overlong_ask_id(r#"{"request_id":"id_7","request":{"subtype":"other"}"#),
+        None
+    );
+    assert_eq!(
+        overlong_ask_id(r#"{"request":{"subtype":"can_use_tool"},"request_id":"cut"#),
+        None
+    );
+}
+
+fn overlong_ask_script(dir: &Path, got: &Path, id_first: bool) -> std::ffi::OsString {
+    let head = if id_first {
+        r#"{"type":"control_request","request_id":"id_7","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":""#
+    } else {
+        r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":""#
+    };
+    fake_claude(
+        dir,
+        &format!(
+            "printf '%s' '{head}'\nhead -c 17000000 /dev/zero | tr '\\0' x\nprintf '\"}}}}}}\\n'\n\
+             IFS= read -r l; printf '%s\\n' \"$l\" > '{0}.tmp'; mv '{0}.tmp' '{0}'",
+            got.display()
+        ),
+    )
+}
+
+#[test]
+fn an_overlong_ask_is_denied_by_its_id_so_the_agent_is_not_left_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = overlong_ask_script(dir.path(), &got, true);
+    let mut s = ClaudeHarness.spawn(spec(work.path(), &path, None)).unwrap();
+    let wrote: Value = serde_json::from_str(wait_for(&got).trim()).unwrap();
+    let deny = Permission::Deny {
+        message: BROKEN_ASK.into(),
+    };
+    let want = permission_line("id_7", &deny, &Value::Null);
+    assert_eq!(wrote, serde_json::from_str::<Value>(&want).unwrap());
+    let events = drain(&mut s);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::Error { message } if message.contains("dropped"))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn an_overlong_ask_without_a_readable_id_interrupts_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let got = dir.path().join("got");
+    let path = overlong_ask_script(dir.path(), &got, false);
+    let mut s = ClaudeHarness.spawn(spec(work.path(), &path, None)).unwrap();
+    let wrote: Value = serde_json::from_str(wait_for(&got).trim()).unwrap();
+    assert_eq!(wrote["request"]["subtype"], "interrupt");
+    drain(&mut s);
 }
 
 const BACKGROUND: &str =

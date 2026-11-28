@@ -11,7 +11,7 @@ use super::tree::{Section, first_file, in_snapshot};
 use super::{Effect, RepoModel};
 
 #[derive(Clone, Debug)]
-pub enum DiffMsg {
+pub(crate) enum DiffMsg {
     Layout {
         mode: Mode,
         top: usize,
@@ -48,7 +48,7 @@ pub enum DiffMsg {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FindAct {
+pub(crate) enum FindAct {
     Open,
     Close,
     Query(String),
@@ -56,7 +56,7 @@ pub enum FindAct {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct DiffFind {
+pub(crate) struct DiffFind {
     pub open: bool,
     pub query: String,
     seq: u64,
@@ -65,7 +65,7 @@ pub struct DiffFind {
 }
 
 #[derive(Debug, Default)]
-pub struct DiffTabs {
+pub(crate) struct DiffTabs {
     layouts: HashMap<DiffKey, Mode>,
     pub default: Mode,
     folds: HashMap<DiffKey, BTreeSet<usize>>,
@@ -140,7 +140,7 @@ impl RepoModel {
         }
     }
 
-    pub fn mode(&self) -> Mode {
+    pub(crate) fn mode(&self) -> Mode {
         let tabs = &self.diff_tabs;
         self.selection
             .as_ref()
@@ -149,11 +149,11 @@ impl RepoModel {
             .unwrap_or(tabs.default)
     }
 
-    pub fn wraps(&self) -> bool {
+    pub(crate) fn wraps(&self) -> bool {
         !self.diff_tabs.unwrapped
     }
 
-    pub fn folded(&self) -> &BTreeSet<usize> {
+    pub(crate) fn folded(&self) -> &BTreeSet<usize> {
         self.selection
             .as_ref()
             .and_then(|k| self.diff_tabs.folds.get(k))
@@ -169,7 +169,7 @@ impl RepoModel {
         Shown::new(doc, mode, self.folded()).with_cards(&self.card_ats(mode))
     }
 
-    pub fn diff_rows(&self) -> usize {
+    pub(crate) fn diff_rows(&self) -> usize {
         self.shown().map_or(0, |s| s.count())
     }
 
@@ -177,7 +177,7 @@ impl RepoModel {
         self.shown().and_then(|s| s.doc_row(top)).unwrap_or(top)
     }
 
-    pub fn current_hunk(&self, top: usize) -> Option<(usize, usize)> {
+    pub(crate) fn current_hunk(&self, top: usize) -> Option<(usize, usize)> {
         let doc = self.diff.get()?;
         doc.hunk_at(self.mode(), self.doc_row(top)).or_else(|| {
             let f = doc.files.iter().position(|f| !f.hunks.is_empty())?;
@@ -185,7 +185,7 @@ impl RepoModel {
         })
     }
 
-    pub fn target(&self, top: usize) -> Option<(String, u32)> {
+    pub(crate) fn target(&self, top: usize) -> Option<(String, u32)> {
         let doc = self.diff.get()?;
         let (mode, row) = (self.mode(), self.doc_row(top));
         let file = doc.file_at(mode, row)?;
@@ -193,11 +193,11 @@ impl RepoModel {
         (!rel.is_empty()).then(|| (rel.to_owned(), doc.line_at(mode, row)))
     }
 
-    pub fn selected_file(&self, top: usize) -> Option<usize> {
+    pub(crate) fn selected_file(&self, top: usize) -> Option<usize> {
         self.diff.get()?.file_at(self.mode(), self.doc_row(top))
     }
 
-    pub fn open_file_refusal(&self, file: usize) -> Option<&'static str> {
+    pub(crate) fn open_file_refusal(&self, file: usize) -> Option<&'static str> {
         let doc = self.diff.get()?;
         if matches!(doc.key, DiffKey::Commit(_)) {
             return Some("a commit's file has no read-only tab yet");
@@ -259,7 +259,7 @@ impl RepoModel {
         }
     }
 
-    pub fn hunk_label_for(&self, op: HunkOp) -> Option<&'static str> {
+    pub(crate) fn hunk_label_for(&self, op: HunkOp) -> Option<&'static str> {
         let doc = self.diff.get()?;
         let label = match op {
             HunkOp::Stage => "Stage hunk",
@@ -269,7 +269,7 @@ impl RepoModel {
         self.hunk_allowed(doc, op).then_some(label)
     }
 
-    pub fn hunk_label(&self) -> Option<&'static str> {
+    pub(crate) fn hunk_label(&self) -> Option<&'static str> {
         let doc = self.diff.get()?;
         if self.hunk_allowed(doc, HunkOp::Stage) {
             Some("Stage hunk")
@@ -359,7 +359,7 @@ impl RepoModel {
         vec![Effect::ScrollDiff(row, shown.count())]
     }
 
-    pub fn file_place(&self, top: usize) -> Option<(usize, usize)> {
+    pub(crate) fn file_place(&self, top: usize) -> Option<(usize, usize)> {
         let doc = self.diff.get()?;
         let f = doc.file_at(self.mode(), self.doc_row(top)).unwrap_or(0);
         Some((f + 1, doc.files.len()))

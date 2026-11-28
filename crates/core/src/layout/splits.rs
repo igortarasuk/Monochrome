@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use crate::store::Store;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -578,8 +578,6 @@ impl<T: Clone + PartialEq> Splits<T> {
     }
 }
 
-const KEY: &str = "ui.splits";
-
 fn clamp_active<T>(n: &mut Node<T>) {
     match n {
         Node::Leaf(g) => g.active = g.active.min(g.tabs.len().saturating_sub(1)),
@@ -591,10 +589,12 @@ fn clamp_active<T>(n: &mut Node<T>) {
 }
 
 pub fn load<T: DeserializeOwned + Clone + PartialEq>(
-    conn: &Connection,
+    store: &Store,
     scope: &str,
 ) -> Option<Splits<T>> {
-    let text = crate::store::settings::get_text(conn, scope, KEY).ok()??;
+    let text = crate::settings::State::Splits
+        .read(store.conn(), scope)
+        .ok()??;
     let mut splits: Splits<T> = serde_json::from_str(&text).ok()?;
     if !splits.valid() {
         return None;
@@ -603,13 +603,9 @@ pub fn load<T: DeserializeOwned + Clone + PartialEq>(
     Some(splits)
 }
 
-pub fn save<T: Serialize>(
-    conn: &Connection,
-    scope: &str,
-    splits: &Splits<T>,
-) -> anyhow::Result<()> {
+pub fn save<T: Serialize>(store: &Store, scope: &str, splits: &Splits<T>) -> anyhow::Result<()> {
     let json = serde_json::to_string(splits)?;
-    crate::store::settings::set_text(conn, scope, KEY, &json)?;
+    crate::settings::State::Splits.write(store.conn(), scope, &json)?;
     Ok(())
 }
 

@@ -8,12 +8,12 @@ use super::TabId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Finding {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) rule: String,
+    start: usize,
+    end: usize,
+    pub(super) rule: String,
 }
 
-pub(crate) fn scan(rules: &Rules, text: &str) -> Vec<Finding> {
+fn scan(rules: &Rules, text: &str) -> Vec<Finding> {
     rules
         .find(text, &Ctx::archive())
         .spans
@@ -29,11 +29,11 @@ pub(crate) fn scan(rules: &Rules, text: &str) -> Vec<Finding> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scanned {
-    pub(crate) sent: String,
-    pub(crate) found: Vec<Finding>,
+    sent: String,
+    found: Vec<Finding>,
 }
 
-pub(crate) fn sent(gate: Option<&Gatekeeper>, session: Option<&str>, text: &str) -> Scanned {
+pub(super) fn sent(gate: Option<&Gatekeeper>, session: Option<&str>, text: &str) -> Scanned {
     let sent = gate.map_or_else(
         || text.to_owned(),
         |g| mono_agents::audit::sources::as_sent(g, session, text),
@@ -42,12 +42,12 @@ pub(crate) fn sent(gate: Option<&Gatekeeper>, session: Option<&str>, text: &str)
     Scanned { sent, found }
 }
 
-pub(crate) fn masked(text: &str, found: &[Finding]) -> String {
+fn masked(text: &str, found: &[Finding]) -> String {
     replaced(text, found, |f| "*".repeat(class(f.end - f.start)))
 }
 
-pub(crate) const PREVIEW_AROUND: usize = 40;
-pub(crate) const PREVIEW_SHOWN: usize = 6;
+const PREVIEW_AROUND: usize = 40;
+const PREVIEW_SHOWN: usize = 6;
 
 pub(crate) fn preview(text: &str, found: &[Finding]) -> String {
     let spans: Vec<&Finding> = found
@@ -100,7 +100,7 @@ fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(crate) fn referenced(text: &str, found: &[Finding], names: &[String]) -> String {
+fn referenced(text: &str, found: &[Finding], names: &[String]) -> String {
     let values = distinct(text, found);
     replaced(text, found, |f| {
         let v = &text[f.start..f.end];
@@ -109,7 +109,7 @@ pub(crate) fn referenced(text: &str, found: &[Finding], names: &[String]) -> Str
     })
 }
 
-pub(crate) fn distinct<'a>(text: &'a str, found: &[Finding]) -> Vec<&'a str> {
+fn distinct<'a>(text: &'a str, found: &[Finding]) -> Vec<&'a str> {
     let mut out: Vec<&str> = Vec::new();
     for f in found {
         let v = &text[f.start..f.end];
@@ -136,28 +136,28 @@ fn replaced(text: &str, found: &[Finding], with: impl Fn(&Finding) -> String) ->
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Guard {
+pub(super) enum Guard {
     Scanning(String),
     Asking { text: String, found: Vec<Finding> },
     Storing { text: String, found: Vec<Finding> },
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Guards {
+pub(super) struct Guards {
     open: HashMap<TabId, Guard>,
     failed: HashMap<TabId, String>,
 }
 
 impl Guards {
-    pub(crate) fn get(&self, id: TabId) -> Option<&Guard> {
+    pub(super) fn get(&self, id: TabId) -> Option<&Guard> {
         self.open.get(&id)
     }
 
-    pub(crate) fn failure(&self, id: TabId) -> Option<&str> {
+    pub(super) fn failure(&self, id: TabId) -> Option<&str> {
         self.failed.get(&id).map(String::as_str)
     }
 
-    pub(crate) fn scan(&mut self, id: TabId, text: &str) -> bool {
+    pub(super) fn scan(&mut self, id: TabId, text: &str) -> bool {
         if self.open.contains_key(&id) {
             return false;
         }
@@ -166,7 +166,7 @@ impl Guards {
         true
     }
 
-    pub(crate) fn scanned(&mut self, id: TabId, text: &str, s: Scanned) -> Option<String> {
+    pub(super) fn scanned(&mut self, id: TabId, text: &str, s: Scanned) -> Option<String> {
         match self.open.get(&id) {
             Some(Guard::Scanning(t)) if t == text => {}
             _ => return None,
@@ -185,7 +185,7 @@ impl Guards {
         None
     }
 
-    pub(crate) fn send_masked(&mut self, id: TabId) -> Option<String> {
+    pub(super) fn send_masked(&mut self, id: TabId) -> Option<String> {
         match self.open.remove(&id) {
             Some(Guard::Asking { text, found }) => Some(masked(&text, &found)),
             Some(other) => {
@@ -196,7 +196,7 @@ impl Guards {
         }
     }
 
-    pub(crate) fn store(&mut self, id: TabId) -> Option<Vec<String>> {
+    pub(super) fn store(&mut self, id: TabId) -> Option<Vec<String>> {
         let Some(Guard::Asking { text, found }) = self.open.remove(&id) else {
             return None;
         };
@@ -208,7 +208,7 @@ impl Guards {
         Some(values)
     }
 
-    pub(crate) fn stored(
+    pub(super) fn stored(
         &mut self,
         id: TabId,
         names: Result<Vec<String>, String>,
@@ -226,7 +226,7 @@ impl Guards {
         }
     }
 
-    pub(crate) fn cancel(&mut self, id: TabId) {
+    pub(super) fn cancel(&mut self, id: TabId) {
         self.open.remove(&id);
         self.failed.remove(&id);
     }

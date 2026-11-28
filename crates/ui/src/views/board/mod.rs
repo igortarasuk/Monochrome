@@ -14,6 +14,7 @@ use iced::widget::{column, container, mouse_area, responsive, row, space};
 use iced::{Element, Length, Point, Task};
 use mono_core::domain::{RepoId, SkillId, TaskSource};
 use mono_core::events::Event;
+use mono_core::store::profiles::Profiled;
 
 use self::model::{BoardAction, BoardModel, Effect, TaskDoc, stage_word};
 use self::widgets::{
@@ -28,9 +29,10 @@ use crate::kit::notice::notice;
 use crate::kit::row::{PAD, RowState, SCROLLBAR, list_button, list_row};
 use crate::kit::section::section_label;
 use crate::layout::elide_to;
+use crate::pages::{Ask, Env, Host, Keys, Roster, Stage, Step, menu_key};
+use crate::pool::Pool;
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::menu;
 use crate::widgets::tree::strong_guide;
 use crate::widgets::virtual_list::{Port, VirtualList, px};
@@ -71,6 +73,7 @@ pub(crate) struct BoardView {
     list: VirtualList,
     purpose: text_editor::Content,
     epoch: u64,
+    git_path: std::ffi::OsString,
 }
 
 fn job<T: Send + 'static>(
@@ -94,7 +97,14 @@ impl BoardView {
             list: VirtualList::rows(LIST_ID),
             purpose: text_editor::Content::new(),
             epoch: 0,
+            git_path: std::ffi::OsString::new(),
         }
+    }
+
+    #[must_use]
+    pub(crate) fn with_git_path(mut self, path: std::ffi::OsString) -> Self {
+        self.git_path = path;
+        self
     }
 
     pub(crate) fn open(&mut self) -> Task<Msg> {
@@ -162,6 +172,7 @@ impl BoardView {
 
     fn effect(&self, e: Effect) -> Task<Msg> {
         let db = self.db.clone();
+        let git_path = self.git_path.clone();
         match e {
             Effect::Load {
                 generation,
@@ -239,7 +250,7 @@ impl BoardView {
             Effect::CreateWorkstream { task, repo, name } => job(
                 &self.pool,
                 move || {
-                    let git = jobs::git_for(db.as_deref())?;
+                    let git = jobs::git_for(db.as_deref(), &git_path)?;
                     jobs::create_workstream(db.as_deref(), &git, task, repo, &name)
                 },
                 move |r| model::Msg::WorkstreamCreated {
@@ -255,7 +266,7 @@ impl BoardView {
             Effect::Jump { repo, branch } => Task::done(Msg::Jump { repo, branch }),
             Effect::MakeSkill(ws) => job(
                 &self.pool,
-                move || jobs::make_skill(db.as_deref(), ws),
+                move || jobs::make_skill(db.as_deref(), &git_path, ws),
                 |r| model::Msg::SkillMade(r.unwrap_or_else(died)),
             ),
             Effect::ShowSkill { repo, skill } => Task::done(Msg::SkillMade { repo, skill }),
@@ -667,6 +678,60 @@ fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     .padding(PAD)
     .center(Length::Fill)
     .into()
+}
+
+impl Host for BoardView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone()).with_git_path(env.wiring.launch.search_path())
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, _at: Roster<'_>) -> Step<Msg> {
+        match msg {
+            Msg::Jump { repo, branch } => Ask::Jump { repo, branch }.into(),
+            Msg::SkillMade { repo, skill } => Ask::SkillMade { repo, skill }.into(),
+            m => self.update(m).into(),
+        }
+    }
+
+    fn opened(&mut self, _at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.open().into()
+    }
+
+    fn bus(&mut self, event: &Event) -> Step<Msg> {
+        self.on_bus(event).into()
+    }
+
+    fn stage(&mut self, stage: Stage) -> Step<Msg> {
+        if stage.was && !stage.now {
+            return self.apply(model::Msg::Blur).into();
+        }
+        Step::none()
+    }
+
+    fn chord(&self, keys: &Keys<'_>) -> Option<Msg> {
+        let key = menu_key(keys.chord)?;
+        self.takes_keys()
+            .then_some(Msg::Model(model::Msg::MenuKey(key)))
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Escape))
+    }
+
+    fn layer(&self, look: Look) -> Option<Element<'_, Msg>> {
+        self.menu_view(look)
+    }
 }
 
 #[cfg(test)]

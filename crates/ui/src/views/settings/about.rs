@@ -6,17 +6,17 @@ use super::Msg;
 use crate::kit;
 use crate::theme::{self, Look, color};
 
-pub(crate) const TITLE: &str = "About";
-pub(crate) const COPY: &str = "Copy";
+pub(super) const TITLE: &str = "About";
+pub(super) const COPY: &str = "Copy";
 const WORDS: [&str; 5] = ["about", "version", "commit", "built", "build"];
 const KEY_EM: f32 = 7.0;
 
-pub(crate) fn matches(query: &str) -> bool {
+pub(super) fn matches(query: &str) -> bool {
     let q = query.trim().to_lowercase();
     q.is_empty() || WORDS.iter().any(|w| w.contains(&q))
 }
 
-pub(crate) fn lines() -> [(&'static str, String); 4] {
+fn lines() -> [(&'static str, String); 4] {
     [
         ("Version", env!("CARGO_PKG_VERSION").to_owned()),
         ("Commit", env!("MONO_COMMIT").to_owned()),
@@ -28,7 +28,7 @@ pub(crate) fn lines() -> [(&'static str, String); 4] {
     ]
 }
 
-pub(crate) fn text() -> String {
+pub(super) fn text() -> String {
     let mut out = String::from("Monochrome");
     for (k, v) in lines() {
         out.push('\n');
@@ -52,7 +52,7 @@ pub(crate) fn view<'a>(l: Look) -> Element<'a, Msg> {
                 l.text(k)
                     .color(color(theme::TEXT_MUTED))
                     .wrapping(Wrapping::None)
-                    .width(super::em_w(l, KEY_EM)),
+                    .width(super::rows::em_w(l, KEY_EM)),
                 l.text(v).font(theme::mono_font()).wrapping(Wrapping::None),
             ]
             .spacing(theme::MAX_PAD),

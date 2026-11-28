@@ -1,14 +1,19 @@
-use std::path::Path;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::limit::{self, Caps, TooLarge};
 use crate::parse::ParseError;
 use crate::parse::branch::{self, Branch};
-use crate::parse::diff::{FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
+use crate::parse::cat_file::{Entry, parse_batch_check};
+use crate::parse::diff::{Content, FileDiff, FileStatus, Hunk, Line, LineKind, parse_diff};
 use crate::parse::log::{Commit, parse_log};
-use crate::run::{Git, GitError};
+use crate::parse::numstat::{FileStat, parse_numstat};
+use crate::partial::{self, Plan};
+use crate::run::{Git, GitError, LOCAL};
 
-const TIMEOUT: Duration = Duration::from_secs(30);
-pub const UNTRACKED_CAP: u64 = 8 * 1024 * 1024;
+pub const UNTRACKED_CAP: u64 = limit::FILE;
 const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D";
 
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +22,8 @@ pub enum ReadError {
     Git(#[from] GitError),
     #[error(transparent)]
     Parse(#[from] ParseError),
+    #[error(transparent)]
+    TooLarge(#[from] TooLarge),
     #[error("cannot read {path}: {source}")]
     Io {
         path: String,
@@ -27,7 +34,7 @@ pub enum ReadError {
 pub type Result<T> = std::result::Result<T, ReadError>;
 
 pub const CONTEXT: usize = 3;
-const CONTEXT_ARG: &str = "-U3";
+pub(crate) const CONTEXT_ARG: &str = "-U3";
 
 pub(crate) const DIFF_OPTS: [&str; 6] = [
     "--no-color",
@@ -81,7 +88,7 @@ fn upstream(git: &Git, repo: &Path) -> Option<String> {
         "--symbolic-full-name",
         "@{upstream}",
     ];
-    let out = git.run(repo, &argv, TIMEOUT).ok()?;
+    let out = git.run(repo, &argv, LOCAL).ok()?;
     let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
     name.starts_with("refs/").then_some(name)
 }
@@ -110,12 +117,12 @@ pub fn log_marked(git: &Git, repo: &Path, limit: usize, scope: RefScope) -> Resu
     ];
     argv.extend(ref_args(scope));
     argv.extend(up.as_deref());
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     let commits = parse_log(&out.stdout)?;
     let mut upstream_only = std::collections::HashSet::new();
     if let Some(up) = &up {
         let argv = ["rev-list", "--ignore-missing", &n, up, "--not", "HEAD"];
-        let out = git.run(repo, &argv, TIMEOUT)?;
+        let out = git.run(repo, &argv, LOCAL)?;
         let text = String::from_utf8_lossy(&out.stdout);
         upstream_only.extend(text.lines().map(str::to_owned));
     }
@@ -149,20 +156,20 @@ pub fn log_path_in(
     ];
     argv.extend(ref_args(scope));
     argv.extend(["--", path]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     Ok(parse_log(&out.stdout)?)
 }
 
 pub fn user_name(git: &Git, repo: &Path) -> Option<String> {
     let out = git
-        .run_any(repo, &["config", "--get", "user.name"], TIMEOUT, None)
+        .run_any(repo, &["config", "--get", "user.name"], LOCAL, None)
         .ok()?;
     let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (!name.is_empty()).then_some(name)
 }
 
 pub fn remotes(git: &Git, repo: &Path) -> Result<Vec<String>> {
-    let out = git.run(repo, &["remote"], TIMEOUT)?;
+    let out = git.run(repo, &["remote"], LOCAL)?;
     Ok(parse_remotes(&out.stdout))
 }
 
@@ -176,20 +183,41 @@ pub fn parse_remotes(input: &[u8]) -> Vec<String> {
 }
 
 pub fn diff_path(git: &Git, repo: &Path, path: &str, staged: bool) -> Result<Vec<FileDiff>> {
-    let mut argv = vec![
+    diff_path_within(git, repo, path, staged, Caps::STANDARD)
+}
+
+/// A diff over the cap is the file itself marked too large, so one path shows what a path
+/// among many does.
+pub(crate) fn diff_path_within(
+    git: &Git,
+    repo: &Path,
+    path: &str,
+    staged: bool,
+    caps: Caps,
+) -> Result<Vec<FileDiff>> {
+    let global = [
         "-c",
         "core.quotePath=false",
         "--no-optional-locks",
         "--literal-pathspecs",
         "diff",
     ];
+    let cached: &[&str] = if staged { &["--cached"] } else { &[] };
+    let mut argv = global.to_vec();
     argv.extend(DIFF_OPTS);
-    if staged {
-        argv.push("--cached");
-    }
+    argv.extend(cached);
     argv.extend(["--", path]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
-    Ok(parse_diff(&out.stdout)?)
+    match limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the diff", caps.diff)) {
+        Ok(out) => Ok(parse_diff(&out.stdout)?),
+        Err(ReadError::TooLarge(whole)) => {
+            let list = [&global[..], &partial::list_options(), cached].concat();
+            match partial::one_file((git, repo), &list, path, caps) {
+                Some(file) => Ok(vec![file]),
+                None => Err(whole.into()),
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
@@ -211,20 +239,25 @@ pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
         old_path: None,
         new_path: Some(path.to_owned()),
         status: FileStatus::Added,
-        binary: false,
+        content: Content::Text,
         header: Vec::new(),
         hunks: Vec::new(),
     };
+    let too_large = Content::TooLarge(Caps::STANDARD.file_outcome());
     if len > UNTRACKED_CAP {
-        file.binary = true;
+        file.content = too_large;
         return Ok(file);
     }
     let mut bytes = Vec::new();
     std::fs::File::open(&full)
         .and_then(|f| f.take(UNTRACKED_CAP + 1).read_to_end(&mut bytes))
         .map_err(io)?;
-    if bytes.len() as u64 > UNTRACKED_CAP || bytes.contains(&0) {
-        file.binary = true;
+    if bytes.len() as u64 > UNTRACKED_CAP {
+        file.content = too_large;
+        return Ok(file);
+    }
+    if bytes.contains(&0) {
+        file.content = Content::Binary;
         return Ok(file);
     }
     let no_newline = bytes.last().is_some_and(|b| *b != b'\n');
@@ -248,7 +281,7 @@ pub fn untracked_file(repo: &Path, path: &str) -> Result<FileDiff> {
             old_start: 0,
             old_lines: 0,
             new_start: 1,
-            new_lines: lines.len() as u32,
+            new_lines: u32::try_from(lines.len()).unwrap_or(u32::MAX),
             section: String::new(),
             lines,
         });
@@ -263,6 +296,15 @@ pub struct CommitDiff {
 }
 
 pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
+    show_commit_within(git, repo, oid, Caps::STANDARD)
+}
+
+pub(crate) fn show_commit_within(
+    git: &Git,
+    repo: &Path,
+    oid: &str,
+    caps: Caps,
+) -> Result<CommitDiff> {
     if oid.is_empty() || oid.starts_with('-') || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ParseError::Invalid {
             what: "commit id",
@@ -270,19 +312,27 @@ pub fn show_commit(git: &Git, repo: &Path, oid: &str) -> Result<CommitDiff> {
         }
         .into());
     }
-    let mut argv = vec![
-        "-c",
-        "core.quotePath=false",
-        "--no-optional-locks",
-        "show",
-        LOG_FORMAT,
-        "--decorate=short",
-        "--diff-merges=first-parent",
-    ];
-    argv.extend(DIFF_OPTS);
-    argv.extend([oid, "--"]);
-    let out = git.run(repo, &argv, TIMEOUT)?;
-    parse_show(&out.stdout)
+    let heads: (&[&str], &[&str]) = (
+        &[
+            "show",
+            LOG_FORMAT,
+            "--decorate=short",
+            "--diff-merges=first-parent",
+        ],
+        &[
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "-r",
+            "--diff-merges=first-parent",
+        ],
+    );
+    let plan = Plan::new(heads, &[oid], false);
+    let partial::Fetched { stdout, order } =
+        partial::fetch((git, repo), &plan, "the commit", caps)?;
+    let mut shown = parse_show(&stdout)?;
+    shown.files = order.apply(shown.files)?;
+    Ok(shown)
 }
 
 pub fn parse_show(input: &[u8]) -> Result<CommitDiff> {
@@ -310,7 +360,7 @@ pub struct CommitHeader {
 }
 
 pub fn commit_header(git: &Git, repo: &Path, oid: &str) -> Result<CommitHeader> {
-    check_oid(oid)?;
+    check_oid_prefix(oid)?;
     let argv = [
         "--no-optional-locks",
         "show",
@@ -319,7 +369,7 @@ pub fn commit_header(git: &Git, repo: &Path, oid: &str) -> Result<CommitHeader> 
         oid,
         "--",
     ];
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = git.run(repo, &argv, LOCAL)?;
     parse_commit_header(&out.stdout)
 }
 
@@ -378,7 +428,15 @@ pub struct CommitDetail {
 
 const DETAIL_FORMAT: &str = "--format=%H%x00%an%x00%ae%x00%aI%x00%B%x00";
 
-fn check_oid(oid: &str) -> Result<()> {
+pub(crate) fn is_full_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub(crate) fn is_rev(rev: &str) -> bool {
+    !rev.is_empty() && !rev.starts_with('-') && !rev.contains('\0')
+}
+
+fn check_oid_prefix(oid: &str) -> Result<()> {
     if oid.is_empty() || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ParseError::Invalid {
             what: "commit id",
@@ -390,7 +448,7 @@ fn check_oid(oid: &str) -> Result<()> {
 }
 
 pub fn commit_detail(git: &Git, repo: &Path, oid: &str) -> Result<CommitDetail> {
-    check_oid(oid)?;
+    check_oid_prefix(oid)?;
     let argv = [
         "-c",
         "core.quotePath=false",
@@ -407,7 +465,7 @@ pub fn commit_detail(git: &Git, repo: &Path, oid: &str) -> Result<CommitDetail> 
         oid,
         "--",
     ];
-    let out = git.run(repo, &argv, TIMEOUT)?;
+    let out = limit::run::<ReadError>(git, repo, &argv, LOCAL, ("the commit", limit::DIFF))?;
     parse_commit_detail(&out.stdout)
 }
 
@@ -539,19 +597,7 @@ pub fn guess_default(names: &[&str]) -> Option<String> {
 }
 
 pub fn branches(git: &Git, repo: &Path, default: Option<&str>) -> Result<Branches> {
-    let fmt = format!("--format={}", branch::FORMAT);
-    let out = git.run(
-        repo,
-        &[
-            "--no-optional-locks",
-            "for-each-ref",
-            &fmt,
-            "--sort=refname",
-            "refs/heads",
-        ],
-        TIMEOUT,
-    )?;
-    let list = branch::parse_branches(&out.stdout)?;
+    let list = list_refs(git, repo, "refs/heads")?;
     let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
     let default = match default {
         Some(d) if names.contains(&d) => Some(d.to_owned()),
@@ -567,6 +613,302 @@ pub fn branches(git: &Git, repo: &Path, default: Option<&str>) -> Result<Branche
         default,
         merged,
     })
+}
+
+fn list_refs(git: &Git, repo: &Path, prefix: &str) -> Result<Vec<Branch>> {
+    let fmt = format!("--format={}", branch::FORMAT);
+    let argv = [
+        "--no-optional-locks",
+        "for-each-ref",
+        &fmt,
+        "--sort=refname",
+        prefix,
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(branch::parse_branches(&out.stdout)?)
+}
+
+pub fn remote_branches(git: &Git, repo: &Path) -> Result<Vec<Branch>> {
+    list_refs(git, repo, "refs/remotes")
+}
+
+pub fn toplevel(git: &Git, dir: &Path) -> std::result::Result<PathBuf, GitError> {
+    let out = git.run(dir, &["rev-parse", "--show-toplevel"], LOCAL)?;
+    Ok(PathBuf::from(OsStr::from_bytes(
+        out.stdout.trim_ascii_end(),
+    )))
+}
+
+pub fn current_branch(git: &Git, repo: &Path) -> Option<String> {
+    let out = git
+        .run(repo, &["symbolic-ref", "--short", "-q", "HEAD"], LOCAL)
+        .ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty()).then_some(name)
+}
+
+pub fn is_clean(git: &Git, cwd: &Path) -> bool {
+    git.run(cwd, &["status", "--porcelain"], LOCAL)
+        .is_ok_and(|o| o.stdout.iter().all(u8::is_ascii_whitespace))
+}
+
+pub fn branch_remote(git: &Git, repo: &Path, branch: &str) -> Option<String> {
+    let key = format!("branch.{branch}.remote");
+    let out = git.run(repo, &["config", "--get", &key], LOCAL).ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty() && name != ".").then_some(name)
+}
+
+pub fn remote_url(git: &Git, repo: &Path, remote: &str) -> std::result::Result<String, GitError> {
+    let out = git.run(repo, &["remote", "get-url", remote], LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+pub fn reflog(git: &Git, repo: &Path, rev: &str) -> std::result::Result<Vec<String>, GitError> {
+    let out = git.run(repo, &["reflog", "show", "--format=%H", rev], LOCAL)?;
+    Ok(non_empty_lines(&out.stdout))
+}
+
+pub fn root_commits(git: &Git, repo: &Path) -> std::result::Result<Vec<String>, GitError> {
+    let out = git.run(repo, &["rev-list", "--max-parents=0", "HEAD"], LOCAL)?;
+    Ok(non_empty_lines(&out.stdout))
+}
+
+fn non_empty_lines(bytes: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn head_tips(git: &Git, repo: &Path) -> std::result::Result<Vec<(String, String)>, GitError> {
+    let argv = [
+        "for-each-ref",
+        "--format=%(refname:short) %(objectname)",
+        "refs/heads",
+    ];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(name, oid)| (name.to_owned(), oid.to_owned()))
+        .collect())
+}
+
+const HASH_LIMIT: usize = limit::REPLY;
+
+pub fn hash_files(
+    git: &Git,
+    repo: &Path,
+    rel: &[&str],
+) -> std::result::Result<Vec<String>, GitError> {
+    hash_files_within(git, repo, rel, LOCAL, HASH_LIMIT)
+}
+
+fn hash_files_within(
+    git: &Git,
+    repo: &Path,
+    rel: &[&str],
+    timeout: Duration,
+    limit: usize,
+) -> std::result::Result<Vec<String>, GitError> {
+    let input = rel.iter().fold(String::new(), |mut s, p| {
+        s.push_str(&repo.join(p).to_string_lossy());
+        s.push('\n');
+        s
+    });
+    let argv = ["hash-object", "--stdin-paths"];
+    let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
+    if !out.status.success() {
+        return Err(crate::run::failure(&out, &argv));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
+pub fn blobs_at_head(
+    git: &Git,
+    repo: &Path,
+    paths: &[&str],
+) -> std::result::Result<Vec<Entry>, GitError> {
+    blobs_at_head_within(git, repo, paths, LOCAL, HASH_LIMIT)
+}
+
+fn blobs_at_head_within(
+    git: &Git,
+    repo: &Path,
+    paths: &[&str],
+    timeout: Duration,
+    limit: usize,
+) -> std::result::Result<Vec<Entry>, GitError> {
+    let sendable: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| !p.contains(['\n', '\r']))
+        .collect();
+    if sendable.is_empty() {
+        return Ok(vec![Entry::Missing; paths.len()]);
+    }
+    let mut input = String::new();
+    for p in &sendable {
+        input.push_str("HEAD:");
+        input.push_str(p);
+        input.push('\n');
+    }
+    let argv = ["cat-file", "--batch-check"];
+    let out = git.run_stdin(repo, &argv, input.as_bytes(), timeout, Some(limit))?;
+    if !out.status.success() {
+        return Err(crate::run::failure(&out, &argv));
+    }
+    let mut parsed = parse_batch_check(&String::from_utf8_lossy(&out.stdout)).into_iter();
+    Ok(paths
+        .iter()
+        .map(|p| {
+            if p.contains(['\n', '\r']) {
+                Entry::Missing
+            } else {
+                parsed.next().unwrap_or(Entry::Missing)
+            }
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StagedText {
+    pub stat: String,
+    pub patch: String,
+}
+
+pub fn staged_text(git: &Git, repo: &Path) -> StagedText {
+    let stat = text_or_empty(git, repo, &["diff", "--cached", "--stat", "--", "."]);
+    let argv = ["diff", "--cached", "--no-ext-diff", "--", "."];
+    let patch = patch_text(git, repo, &argv, &stat);
+    StagedText { stat, patch }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RangeText {
+    pub subjects: String,
+    pub stat: String,
+    pub patch: String,
+}
+
+pub fn range_text(git: &Git, repo: &Path, base_ref: &str) -> RangeText {
+    let span = format!("{base_ref}...HEAD");
+    let since = format!("{base_ref}..HEAD");
+    let stat = text_or_empty(git, repo, &["diff", "--stat", &span]);
+    let patch = patch_text(git, repo, &["diff", "--no-ext-diff", &span], &stat);
+    RangeText {
+        subjects: text_or_empty(git, repo, &["log", "--format=%s", &since]),
+        stat,
+        patch,
+    }
+}
+
+/// The patch, or a one-line note in its place when it is over [`limit::DIFF`] or could not be
+/// read, so the reader of the text can tell a skipped patch from an empty one. The caller keeps
+/// the head it needs.
+fn patch_text(git: &Git, repo: &Path, argv: &[&str], stat: &str) -> String {
+    match limit::run::<ReadError>(git, repo, argv, LOCAL, ("the patch", limit::DIFF)) {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Err(ReadError::TooLarge(t)) => format!("[patch left out: over {}]", t.limit_text()),
+        Err(_) if stat.trim().is_empty() => String::new(),
+        Err(e) => format!("[patch unavailable: {e}]"),
+    }
+}
+
+fn text_or_empty(git: &Git, repo: &Path, argv: &[&str]) -> String {
+    git.run(repo, argv, LOCAL)
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+pub fn info_exclude(git: &Git, repo: &Path) -> Result<PathBuf> {
+    let out = git.run(repo, &["rev-parse", "--git-path", "info/exclude"], LOCAL)?;
+    let text = String::from_utf8(out.stdout).map_err(|e| ParseError::Invalid {
+        what: "exclude path",
+        value: String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    })?;
+    let path = text.trim_end_matches(['\n', '\r']);
+    if path.is_empty() {
+        return Err(ParseError::Truncated {
+            what: "exclude path",
+        }
+        .into());
+    }
+    Ok(repo.join(path))
+}
+
+pub fn hash_object(git: &Git, repo: &Path, rel: &str) -> Result<String> {
+    let argv = ["--no-optional-locks", "hash-object", "--", rel];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+pub fn commit_message(git: &Git, repo: &Path, oid: &str) -> Result<String> {
+    if !is_full_oid(oid) {
+        return Err(ParseError::Invalid {
+            what: "commit id",
+            value: oid.to_owned(),
+        }
+        .into());
+    }
+    let argv = ["--no-optional-locks", "show", "-s", "--format=%B", oid];
+    let out = git.run(repo, &argv, LOCAL)?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Blob {
+    Missing,
+    TooLarge,
+    Bytes(Vec<u8>),
+}
+
+pub fn blob(git: &Git, repo: &Path, spec: &str, cap: u64) -> Result<Blob> {
+    let argv = ["--no-optional-locks", "cat-file", "-s", spec];
+    let size = match git.run(repo, &argv, LOCAL) {
+        Ok(out) => crate::parse::text(&out.stdout),
+        Err(GitError::Failed { .. }) => return Ok(Blob::Missing),
+        Err(e) => return Err(e.into()),
+    };
+    let size: u64 = size.trim().parse().map_err(|_| ParseError::Invalid {
+        what: "blob size",
+        value: size.clone(),
+    })?;
+    if size > cap {
+        return Ok(Blob::TooLarge);
+    }
+    let argv = ["--no-optional-locks", "cat-file", "blob", spec];
+    Ok(Blob::Bytes(git.run(repo, &argv, LOCAL)?.stdout))
+}
+
+pub fn numstat(git: &Git, dir: &Path, base: &str) -> Result<Vec<FileStat>> {
+    let argv = ["--no-optional-locks", "diff", "--numstat", "-z", base, "--"];
+    let out = git.run(dir, &argv, LOCAL)?;
+    Ok(parse_numstat(&out.stdout)?)
+}
+
+pub fn untracked(git: &Git, dir: &Path) -> Result<Vec<PathBuf>> {
+    let argv = [
+        "--no-optional-locks",
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ];
+    let out = git.run(dir, &argv, LOCAL)?;
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|n| !n.is_empty())
+        .map(|n| PathBuf::from(OsStr::from_bytes(n)))
+        .filter(|rel| !crate::worktree::is_worktree_path(rel))
+        .collect())
 }
 
 pub fn merged_into(git: &Git, repo: &Path, target: &str) -> Result<Vec<String>> {
@@ -587,7 +929,7 @@ pub fn merged_into(git: &Git, repo: &Path, target: &str) -> Result<Vec<String>> 
             &merged,
             "refs/heads",
         ],
-        TIMEOUT,
+        LOCAL,
     )?;
     Ok(branch::parse_names(&out.stdout))
 }
@@ -658,7 +1000,7 @@ pub fn list_dir(git: &Git, repo: &Path, rel: &str) -> Result<Vec<DirEntry>> {
     for batch in batches(&query) {
         let mut argv = vec!["-c", "core.quotePath=false", "check-ignore", "--"];
         argv.extend(batch.iter().map(|(_, p)| p.as_str()));
-        let ignored = match git.run(&cwd, &argv, TIMEOUT) {
+        let ignored = match git.run(&cwd, &argv, LOCAL) {
             Ok(o) => parse_ignored(&o.stdout),
             Err(GitError::Failed { code: Some(1), .. }) => continue,
             Err(e) => return Err(e.into()),
@@ -705,7 +1047,7 @@ pub fn ignore_rules(
     for batch in batches(&query) {
         let mut argv = vec!["-c", "core.quotePath=false", "check-ignore", "-v", "--"];
         argv.extend(batch.iter().map(|(_, p)| p.as_str()));
-        let stdout = match git.run(&cwd, &argv, TIMEOUT) {
+        let stdout = match git.run(&cwd, &argv, LOCAL) {
             Ok(o) => o.stdout,
             Err(GitError::Failed { code: Some(1), .. }) => continue,
             Err(e) => return Err(e.into()),
@@ -776,6 +1118,47 @@ pub(crate) fn parse_ignored(stdout: &[u8]) -> std::collections::HashSet<String> 
 
 #[cfg(test)]
 mod tests {
+    fn script(dir: &Path, body: &str) -> Git {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-git");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Git::new(path)
+    }
+
+    const CAP: usize = 1 << 20;
+    const WAIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn a_hung_git_times_out_and_a_chatty_one_hits_the_cap() {
+        let d = tempfile::tempdir().unwrap();
+        let hung = script(d.path(), "exec /bin/sleep 30");
+        let e = blobs_at_head_within(&hung, d.path(), &["a"], Duration::from_millis(200), CAP);
+        assert!(matches!(e, Err(GitError::Timeout { .. })));
+        let chatty = script(d.path(), "head -c 100000 /dev/zero");
+        let e = blobs_at_head_within(&chatty, d.path(), &["a"], WAIT, 1000);
+        assert!(matches!(e, Err(GitError::OutputLimit { .. })));
+        let failing = script(d.path(), "echo fatal >&2; exit 3");
+        let e = blobs_at_head_within(&failing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Failed { code: Some(3), .. })));
+        let missing = Git::new("/nonexistent/git".into());
+        let e = blobs_at_head_within(&missing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Io { .. })));
+        let e = hash_files_within(&failing, d.path(), &["a"], WAIT, CAP);
+        assert!(matches!(e, Err(GitError::Failed { code: Some(3), .. })));
+    }
+
+    #[test]
+    fn input_and_output_beyond_the_pipe_buffer_do_not_deadlock() {
+        let d = tempfile::tempdir().unwrap();
+        let echo = script(d.path(), "cat >/dev/null; yes 'abc blob 1' | head -n 4000");
+        let names: Vec<String> = (0..4000)
+            .map(|i| format!("dir/missing-file-{i}.md"))
+            .collect();
+        let paths: Vec<&str> = names.iter().map(String::as_str).collect();
+        let got = blobs_at_head_within(&echo, d.path(), &paths, WAIT, CAP).unwrap();
+        assert_eq!(got.len(), 4000);
+    }
 
     #[test]
     fn remote_names_come_one_per_line() {
@@ -896,7 +1279,7 @@ mod tests {
         let raw = crate::parse::fixture("show-numstat.txt");
         assert!(parse_commit_detail(&raw[..60]).is_err());
         let at = raw.windows(4).position(|w| w == b" R08").unwrap();
-        let mut bad = raw.clone();
+        let mut bad = raw;
         bad[at + 1] = b'X';
         assert!(matches!(
             parse_commit_detail(&bad),
@@ -1018,7 +1401,10 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[1].no_newline && !lines[0].no_newline);
         std::fs::write(d.path().join("b.bin"), b"a\0b").unwrap();
-        assert!(untracked_file(d.path(), "b.bin").unwrap().binary);
+        assert_eq!(
+            untracked_file(d.path(), "b.bin").unwrap().content,
+            Content::Binary
+        );
         std::fs::write(d.path().join("e"), "").unwrap();
         assert!(untracked_file(d.path(), "e").unwrap().hunks.is_empty());
     }

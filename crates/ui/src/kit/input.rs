@@ -9,7 +9,8 @@ use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
 
 pub(crate) const PAD: f32 = 12.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = theme::MAX_PAD;
+const SELECTION: f32 = 0.2;
 
 fn frame(l: Look, focused: bool) -> (Background, Border) {
     let outline = if focused {
@@ -91,10 +92,7 @@ fn input_style(
         icon: color(theme::TEXT_FAINT),
         placeholder: color(theme::TEXT_FAINT),
         value: color(theme::TEXT),
-        selection: iced::Color {
-            a: 0.2,
-            ..color(theme::ACCENT)
-        },
+        selection: theme::alpha(theme::ACCENT, SELECTION),
     }
 }
 
@@ -198,10 +196,14 @@ fn plain<'a, M: Clone + 'a>(
         .style(move |_, status| input_style(l, status))
 }
 
-pub(crate) fn check_style(
-    l: Look,
-    status: iced::widget::checkbox::Status,
-) -> iced::widget::checkbox::Style {
+pub(crate) fn check<'a, M: 'a>(l: Look, on: bool) -> iced::widget::Checkbox<'a, M> {
+    iced::widget::checkbox(on)
+        .text_size(l.ui)
+        .font(theme::ui_font())
+        .style(move |_, status| check_style(l, status))
+}
+
+fn check_style(l: Look, status: iced::widget::checkbox::Status) -> iced::widget::checkbox::Style {
     use iced::widget::checkbox::Status;
     let checked = match status {
         Status::Active { is_checked }
@@ -230,10 +232,7 @@ fn area_style() -> iced::widget::text_editor::Style {
         border: Border::default(),
         placeholder: color(theme::TEXT_FAINT),
         value: color(theme::TEXT),
-        selection: iced::Color {
-            a: 0.2,
-            ..color(theme::ACCENT)
-        },
+        selection: theme::alpha(theme::ACCENT, SELECTION),
     }
 }
 

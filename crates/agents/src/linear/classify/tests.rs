@@ -32,7 +32,11 @@ fn classification_runs_claude_only_with_the_profiles_absolute_config_dir() {
     let profile = tempfile::tempdir().unwrap();
     let dir = profile.path().display().to_string();
     let runner = crate::harness::claude::one_shot(&path_env, profile.path()).unwrap();
-    let got = super::Claude { runner }.classify("t", "d", std::slice::from_ref(&dir), &[]);
+    let got = super::Claude {
+        runner,
+        cwd: bin.path().to_owned(),
+    }
+    .classify("t", "d", std::slice::from_ref(&dir), &[]);
     assert_eq!(got, Some((dir, Vec::new())));
     let relative = std::path::Path::new("Users/dev/.claude-work");
     assert!(crate::harness::claude::one_shot(&path_env, relative).is_none());

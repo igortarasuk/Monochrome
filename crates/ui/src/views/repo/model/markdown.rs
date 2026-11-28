@@ -3,11 +3,11 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagE
 
 use crate::highlight;
 
-pub const MAX_BLOCKS: usize = 2000;
+pub(crate) const MAX_BLOCKS: usize = 2000;
 pub(crate) const MAX_DEPTH: usize = 32;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Run {
+pub(crate) struct Run {
     pub text: String,
     pub strong: bool,
     pub emph: bool,
@@ -29,25 +29,25 @@ impl Run {
     }
 }
 
-pub type Inline = Vec<Run>;
+pub(crate) type Inline = Vec<Run>;
 
-pub type CodeLine = Vec<(String, u32)>;
+pub(crate) type CodeLine = Vec<(String, u32)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Align {
+pub(crate) enum Align {
     Left,
     Center,
     Right,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Item {
+pub(crate) struct Item {
     pub task: Option<bool>,
     pub blocks: Vec<Block>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Block {
+pub(crate) enum Block {
     Heading(u8, Inline),
     Para(Inline),
     Code {
@@ -69,7 +69,7 @@ pub enum Block {
 
 #[cfg(test)]
 impl Block {
-    pub fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Block::Heading(..) => "heading",
             Block::Para(_) => "paragraph",
@@ -84,7 +84,7 @@ impl Block {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MdDoc {
+pub(crate) struct MdDoc {
     pub blocks: Vec<Block>,
     pub truncated: bool,
 }
@@ -427,7 +427,7 @@ fn fence_word(info: &str) -> Option<String> {
     (!word.is_empty()).then(|| word.to_ascii_lowercase())
 }
 
-pub fn fence_lang(word: &str) -> Option<Lang> {
+pub(crate) fn fence_lang(word: &str) -> Option<Lang> {
     let word = word.to_ascii_lowercase();
     Lang::ALL
         .into_iter()
@@ -463,11 +463,11 @@ fn code_block(lang: Option<String>, code: &str, room: usize) -> Block {
     Block::Code { lang, lines }
 }
 
-pub fn parse(text: &str) -> MdDoc {
+pub(crate) fn parse(text: &str) -> MdDoc {
     parse_with(text, false)
 }
 
-pub fn parse_chat(text: &str) -> MdDoc {
+pub(crate) fn parse_chat(text: &str) -> MdDoc {
     parse_with(text, true)
 }
 
@@ -499,7 +499,7 @@ fn parse_with(text: &str, breaks: bool) -> MdDoc {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LinkTo {
+pub(crate) enum LinkTo {
     Web(String),
     File(String),
     Nowhere(String),
@@ -537,7 +537,7 @@ fn has_scheme(url: &str) -> bool {
     })
 }
 
-pub fn route(from: &str, url: &str) -> LinkTo {
+pub(crate) fn route(from: &str, url: &str) -> LinkTo {
     let url = url.trim();
     let lower = url.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {

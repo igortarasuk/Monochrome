@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,7 @@ use mono_core::redact::Masked;
 use mono_core::settings::{
     Branches, EnvKind, EnvOp, EnvSettings, EnvValue, EnvVar, Scope, Settings,
 };
+use mono_core::zone::LocalZone;
 
 use super::model::{Msg as M, Op};
 use super::view::{COPY_LABEL, HOLD_LABEL};
@@ -89,9 +91,10 @@ impl Rig {
 
     fn page(&self, shut: bool) -> SecretsView {
         let mut v = SecretsView::new(
-            Pool(self.rt.handle().clone()),
+            Pool::new(self.rt.handle().clone()),
             Some(self.db.clone()),
-            UtcOffset::UTC,
+            LocalZone::utc(),
+            Trust::default(),
         );
         if shut {
             v.env.gate = None;
@@ -249,7 +252,12 @@ fn an_empty_catalog_and_a_failed_read_say_so() {
     let mut v = r.page(false);
     open(&mut v);
     assert!(has(&v, "No secrets yet: add one with New secret"));
-    let mut broken = SecretsView::new(Pool(r.rt.handle().clone()), None, UtcOffset::UTC);
+    let mut broken = SecretsView::new(
+        Pool::new(r.rt.handle().clone()),
+        None,
+        LocalZone::utc(),
+        Trust::default(),
+    );
     open(&mut broken);
     assert!(has(&broken, "the settings are not open"));
 }
@@ -360,6 +368,65 @@ fn a_clipboard_that_cannot_be_read_at_clear_time_is_said_and_kept_in_view() {
     );
     let n = v.model.notice().unwrap();
     assert!(n.text.starts_with("Clipboard not cleared"), "{}", n.text);
+}
+
+#[test]
+fn a_copied_secret_is_wiped_on_exit_before_its_timer_fires() {
+    let r = rig();
+    r.secret("acme-token");
+    let _guard = r.rt.handle().enter();
+    let mut v = r.page(false);
+    open(&mut v);
+    pick(&mut v, "acme-token");
+    let board = Board::default();
+    v.clearer = board.clearer();
+    // Run the copy but never deliver the delayed ClearDue.
+    let t = v.apply(M::Copy);
+    let mut queue = run(t, &board);
+    queue.retain(|m| !matches!(m, Msg::Model(M::ClearDue(_))));
+    while let Some(m) = queue.pop() {
+        let t = v.update(m);
+        queue.extend(
+            run(t, &board)
+                .into_iter()
+                .filter(|m| !matches!(m, Msg::Model(M::ClearDue(_)))),
+        );
+    }
+    assert_eq!(
+        board.get().as_deref(),
+        Some(VALUE),
+        "still on the clipboard"
+    );
+    v.clear_pending();
+    assert_eq!(board.get().as_deref(), Some(""), "wiped at exit");
+    board.set("something else");
+    v.clear_pending();
+    assert_eq!(
+        board.get().as_deref(),
+        Some("something else"),
+        "nothing pending"
+    );
+}
+
+#[test]
+fn an_exit_leaves_a_clipboard_that_moved_on_alone() {
+    let r = rig();
+    r.secret("acme-token");
+    let _guard = r.rt.handle().enter();
+    let mut v = r.page(false);
+    open(&mut v);
+    pick(&mut v, "acme-token");
+    let board = Board::default();
+    v.clearer = board.clearer();
+    let queue = run(v.apply(M::Copy), &board);
+    for m in queue {
+        if !matches!(m, Msg::Model(M::ClearDue(_))) {
+            run(v.update(m), &board);
+        }
+    }
+    board.set("my own text");
+    v.clear_pending();
+    assert_eq!(board.get().as_deref(), Some("my own text"));
 }
 
 #[test]
@@ -659,7 +726,7 @@ fn the_detail_fields_send_what_is_typed_and_enable_their_buttons() {
     let r = rig();
     let mut v = injected(&r);
     let c = v.model.catalog().unwrap().as_ref().unwrap();
-    let row = &super::model::rows(c, &[], None, time::UtcOffset::UTC)[0];
+    let row = &super::model::rows(c, &[], None, &mono_core::zone::LocalZone::utc())[0];
     let used = row.last_used.clone().unwrap();
     assert!(has(&v, &format!("Global • used {used}")), "{used}");
     let (scope, why) = &c.unreadable[0];

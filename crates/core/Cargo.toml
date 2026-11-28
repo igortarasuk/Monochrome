@@ -14,7 +14,11 @@ rusqlite.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 time.workspace = true
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 libc.workspace = true
+nix.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 regex.workspace = true
 globset.workspace = true
 zeroize.workspace = true
@@ -38,6 +42,9 @@ tree-sitter-hcl = "1.1"
 tree-sitter-jinja2 = "0.0.16"
 tree-sitter-sequel = "0.3"
 tree-sitter-dockerfile-updated = "0.2"
+
+[features]
+test-support = []
 
 [dev-dependencies]
 tempfile.workspace = true

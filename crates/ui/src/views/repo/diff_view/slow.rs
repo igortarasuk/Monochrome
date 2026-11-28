@@ -7,8 +7,9 @@ use iced::advanced::renderer::Headless;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 
 use super::*;
+use crate::pool::Pool;
 use crate::views::repo::diff::{DiffDoc, DiffKey};
-use crate::views::repo::jobs::{self, Pool};
+use crate::views::repo::jobs;
 use crate::views::repo::model::fixtures::loaded;
 use crate::widgets::virtual_list::Port;
 
@@ -52,7 +53,7 @@ fn repo(dir: &Path) -> (mono_git::run::Git, String) {
     std::fs::create_dir_all(&home).unwrap();
     let git = crate::testing::isolated_git(&home);
     let g = |argv: &[&str]| {
-        git.run(&root, argv, Duration::from_secs(60))
+        git.raw(&root, argv, Duration::from_secs(60))
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
     };
     g(&["init", "-q", "-b", "main"]);
@@ -70,7 +71,7 @@ fn diff_job(git: mono_git::run::Git, root: &Path, oid: &str) -> (DiffDoc, Durati
         .worker_threads(1)
         .build()
         .unwrap();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     let (root, oid) = (root.to_owned(), oid.to_owned());
     let at = Instant::now();
     let doc = iced::futures::executor::block_on(pool.run(move || {
@@ -79,9 +80,13 @@ fn diff_job(git: mono_git::run::Git, root: &Path, oid: &str) -> (DiffDoc, Durati
             &git,
             &root,
             (&key, &oid),
-            crate::views::repo::diff::LONG_LINE,
+            (
+                crate::views::repo::diff::LONG_LINE,
+                &crate::pool::Lane::default().token(0),
+            ),
         )
     }))
+    .unwrap()
     .unwrap()
     .unwrap();
     (doc, at.elapsed())
@@ -185,8 +190,9 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         mono_core::events::Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = m;
     crate::testing::load_fonts();

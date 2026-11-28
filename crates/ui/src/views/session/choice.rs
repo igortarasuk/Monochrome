@@ -16,7 +16,7 @@ pub(crate) enum Knob {
 impl Knob {
     pub(crate) const ALL: [Knob; 3] = [Knob::Model, Knob::Mode, Knob::Effort];
 
-    pub(crate) fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Knob::Model => "model",
             Knob::Mode => "mode",
@@ -58,7 +58,7 @@ pub(crate) struct Choice {
 }
 
 impl Choice {
-    pub(crate) fn get(&self, k: Knob) -> Option<&str> {
+    pub(super) fn get(&self, k: Knob) -> Option<&str> {
         match k {
             Knob::Model => self.model.as_deref(),
             Knob::Mode => self.mode.as_deref(),
@@ -66,7 +66,7 @@ impl Choice {
         }
     }
 
-    pub(crate) fn picks(&self) -> mono_agents::harness::Picks {
+    pub(super) fn picks(&self) -> mono_agents::harness::Picks {
         mono_agents::harness::Picks {
             model: self.model.clone(),
             mode: self.mode.clone(),
@@ -74,7 +74,7 @@ impl Choice {
         }
     }
 
-    pub(crate) fn set(&mut self, k: Knob, v: Option<String>) {
+    pub(super) fn set(&mut self, k: Knob, v: Option<String>) {
         match k {
             Knob::Model => self.model = v,
             Knob::Mode => self.mode = v,
@@ -82,7 +82,7 @@ impl Choice {
         }
     }
 
-    pub(crate) fn changes(&self, from: &Choice) -> Vec<Change> {
+    pub(super) fn changes(&self, from: &Choice) -> Vec<Change> {
         let mut out = Vec::new();
         if self.model != from.model {
             out.push(Change::Model(self.model.clone()));
@@ -104,7 +104,7 @@ impl Choice {
         out
     }
 
-    pub(crate) fn apply(&mut self, c: &Change) {
+    pub(super) fn apply(&mut self, c: &Change) {
         match c {
             Change::Model(m) => self.model.clone_from(m),
             Change::Mode(m) => self.mode = Some(m.clone()),
@@ -121,19 +121,19 @@ pub(crate) enum Pick {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Chip {
+pub(super) enum Chip {
     Knob(Knob),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Open {
-    pub(crate) tab: TabId,
-    pub(crate) chip: Chip,
-    pub(crate) at: (f32, f32),
-    pub(crate) nav: Nav,
+    pub(super) tab: TabId,
+    pub(super) chip: Chip,
+    pub(super) at: (f32, f32),
+    pub(super) nav: Nav,
 }
 
-pub(crate) fn words(v: &str) -> String {
+fn words(v: &str) -> String {
     if v.contains([' ', '-', '_', '.', '/', ':']) {
         return v.to_owned();
     }
@@ -151,11 +151,11 @@ pub(crate) fn words(v: &str) -> String {
     out
 }
 
-pub(crate) const SESSION_MARK: &str = "this session";
+pub(super) const SESSION_MARK: &str = "this session";
 
 const MANUAL_ALIAS: &str = "default";
 
-pub(crate) fn canon(k: Knob, v: &str) -> &str {
+pub(super) fn canon(k: Knob, v: &str) -> &str {
     if k == Knob::Mode && v == MANUAL_ALIAS {
         "manual"
     } else {
@@ -177,15 +177,15 @@ pub(crate) struct Shown {
     pub(crate) value: Option<String>,
     pub(crate) text: String,
     pub(crate) source: Source,
-    pub(crate) own: bool,
+    pub(super) own: bool,
 }
 
 impl Shown {
-    pub(crate) fn muted(&self) -> bool {
+    pub(super) fn muted(&self) -> bool {
         self.source == Source::Unknown
     }
 
-    pub(crate) fn tip(&self, k: Knob, project: Option<&str>) -> String {
+    pub(super) fn tip(&self, k: Knob, project: Option<&str>) -> String {
         let saved = project.map_or_else(|| "nothing".to_owned(), |v| words(canon(k, v)));
         let from = match self.source {
             Source::Harness => "from the harness".to_owned(),
@@ -252,12 +252,12 @@ pub(crate) fn shown(k: Knob, choice: &Choice, reported: &Choice, project: &Choic
     }
 }
 
-pub(crate) const SAVE_ROW: &str = "Save as project setting";
+pub(super) const SAVE_ROW: &str = "Save as project setting";
 
 pub(crate) const BYPASS_OFF: &str =
     "the project does not allow it: Settings, Agents, Allow Bypass permissions";
 
-pub(crate) fn items(
+pub(super) fn items(
     k: Knob,
     chosen: Option<&str>,
     choices: Option<&Result<ModelChoices, String>>,
@@ -303,7 +303,7 @@ pub(crate) fn items(
     items
 }
 
-pub(crate) fn is_removed(profiles: &[Profile], name: Option<&str>) -> bool {
+pub(super) fn is_removed(profiles: &[Profile], name: Option<&str>) -> bool {
     name.is_some_and(|n| !profiles.iter().any(|p| p.name == n))
 }
 

@@ -5,16 +5,18 @@ use std::sync::Arc;
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span};
 use iced::{Border, Element, Length};
+use mono_core::audit::Trail;
 use mono_core::domain::RepoId;
 use mono_core::memory::RecordId;
 use mono_core::store::profiles::Profiled;
 use mono_core::store::{Store, shares, tenancy};
-use mono_sync::share::{Choice, Dest, Item, Preview, Scope};
+use mono_sync::share::{Choice, Dest, Item, Preview, Scope, TeamDenied};
 
 use crate::icons::ui::{self, Ui};
 use crate::kit;
 use crate::theme::{self, Look, color};
 use crate::views::board::jobs::{git_for, open};
+use crate::wiring::Trust;
 
 pub(crate) const TITLE: &str = "Share to…";
 pub(crate) const MY_DEVICES: &str = "My devices";
@@ -82,14 +84,7 @@ pub(crate) fn chip<'a, M: 'a>(l: Look, b: Badge) -> Element<'a, M> {
     .align_y(iced::alignment::Vertical::Center);
     container(face)
         .padding([1.0, 6.0])
-        .style(move |_| container::Style {
-            border: Border {
-                color: color(l.border_strong()),
-                width: 1.0,
-                radius: l.radius_row().into(),
-            },
-            ..container::Style::default()
-        })
+        .style(move |_| kit::line::outline(l))
         .into()
 }
 
@@ -271,11 +266,9 @@ pub(crate) fn reason_line(l: &Loaded) -> String {
 }
 
 pub(crate) fn shut_line(p: &Preview) -> Option<String> {
-    let why = p.team_denied.as_deref()?;
-    Some(if why == mono_sync::share::NOTE_MINE {
-        TEAM_GLOBAL_ONLY.to_owned()
-    } else {
-        format!("Team: {why}")
+    Some(match p.team_denied? {
+        TeamDenied::NoteMine => TEAM_GLOBAL_ONLY.to_owned(),
+        why @ TeamDenied::NoTeam => format!("Team: {why}"),
     })
 }
 
@@ -403,7 +396,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
     busy: bool,
     on: impl Fn(CardMsg) -> M,
 ) -> Element<'a, M> {
-    const GAP: f32 = 8.0;
+    const GAP: f32 = theme::MAX_PAD;
     let mut col =
         column![l.text(TITLE).size(l.meta()).color(color(theme::TEXT_MUTED))].spacing(GAP);
     let choice = c.choice();
@@ -528,32 +521,6 @@ pub(crate) const SEG_PAD: f32 = 2.0;
 const SEG_SIDE: f32 = 10.0;
 const SEG_TRIM: f32 = 6.0;
 
-fn segment_style(
-    l: Look,
-    on: bool,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    use iced::widget::button::Status;
-    let (fill, ink) = if on {
-        (Some(l.selected()), theme::TEXT_STRONG)
-    } else if status == Status::Disabled {
-        (None, theme::TEXT_FAINT)
-    } else if matches!(status, Status::Hovered | Status::Pressed) {
-        (Some(l.raised()), theme::TEXT)
-    } else {
-        (None, theme::TEXT_MUTED)
-    };
-    iced::widget::button::Style {
-        background: fill.map(|f| color(f).into()),
-        text_color: color(ink),
-        border: Border {
-            radius: l.radius_row().into(),
-            ..Border::default()
-        },
-        ..iced::widget::button::Style::default()
-    }
-}
-
 pub(crate) fn segments<'a, M: Clone + 'a>(
     l: Look,
     items: impl IntoIterator<Item = (Badge, bool, Option<M>)>,
@@ -572,19 +539,14 @@ pub(crate) fn segments<'a, M: Clone + 'a>(
         )
         .padding(0)
         .on_press_maybe(press)
-        .style(move |_, status| segment_style(l, on, status))
+        .style(move |_, status| kit::tabs::pill_style(l, on, status))
         .into()
     });
     container(row(faces).spacing(SEG_PAD))
         .padding(SEG_PAD)
         .style(move |_| container::Style {
             background: Some(color(l.surface()).into()),
-            border: Border {
-                color: color(l.border_strong()),
-                width: kit::line::HAIRLINE,
-                radius: l.radius_row().into(),
-            },
-            ..container::Style::default()
+            ..kit::line::outline(l)
         })
         .into()
 }
@@ -600,10 +562,11 @@ pub(crate) fn sync_dir(data: &Path, who: &Profiled) -> PathBuf {
 fn scope_parts(
     db: Option<&Path>,
     repo: RepoId,
+    trust: &Trust,
 ) -> Result<(Store, mono_git::run::Git, mono_core::redact::Rules), String> {
     let store = open(db)?;
-    let git = git_for(db)?;
-    let rules = crate::views::memory::jobs::share_rules(db, repo)?;
+    let git = git_for(db, &trust.git_path)?;
+    let rules = crate::views::memory::jobs::share_rules(db, repo, trust.gate.as_deref())?;
     Ok((store, git, rules))
 }
 
@@ -611,8 +574,9 @@ pub(crate) fn load(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     item: &Item,
+    trust: &Trust,
 ) -> Result<Arc<Loaded>, String> {
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -629,8 +593,9 @@ pub(crate) fn send(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     (item, dest, seen): (&Item, &Dest, &str),
+    trust: &Trust,
 ) -> Result<String, String> {
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -639,13 +604,13 @@ pub(crate) fn send(
     let data = db
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
-    let audit = crate::wiring::current().audit;
+    let audit = trust.audit.as_deref();
     let now = time::OffsetDateTime::now_utc();
     mono_sync::share::share(
         &scope,
         &sync_dir(data, who),
         (item, dest, seen),
-        audit.as_deref(),
+        audit.map(|a| a as &dyn Trail),
         now,
     )
     .map_err(|e| format!("share refused: {e}"))?;
@@ -656,69 +621,33 @@ pub(crate) fn send(
     Ok(format!("shared to {to}"))
 }
 
-static PUBLISHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-pub(crate) fn publish_team(db: Option<&Path>) -> Result<usize, String> {
-    let _one = PUBLISHING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+pub(crate) fn publish_team(db: Option<&Path>, trust: &Trust) -> Result<usize, String> {
     let data = db
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let store = open(db)?;
-    let git = git_for(db)?;
-    let audit = crate::wiring::current().audit;
-    let now = time::OffsetDateTime::now_utc();
-    let said = |e: mono_sync::share::ShareError| e.to_string();
-    let mut sent = 0;
-    for profile in mono_sync::share::team_profiles(&store).map_err(said)? {
-        let dir = mono_sync::local::dir(data, profile.as_deref());
-        if !mono_sync::local::enrolled(&dir) {
-            continue;
-        }
-        let mut by_repo: Vec<(RepoId, Vec<Item>)> = Vec::new();
-        for (repo, item) in
-            mono_sync::share::awaiting_team(&store, profile.as_deref()).map_err(said)?
-        {
-            match by_repo.iter_mut().find(|(r, _)| *r == repo) {
-                Some((_, items)) => items.push(item),
-                None => by_repo.push((repo, vec![item])),
-            }
-        }
-        for (repo, items) in by_repo {
-            let rules = match crate::views::memory::jobs::share_rules(db, repo) {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::debug!("team publish waits: {e}");
-                    continue;
-                }
-            };
-            let scope = Scope {
-                store: &store,
-                git: &git,
-                rules: &rules,
-            };
-            for item in items {
-                match mono_sync::share::publish(&scope, &dir, &item, audit.as_deref(), now) {
-                    Ok(Some(_)) => sent += 1,
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!("team publish skipped one: {e}"),
-                }
-            }
-        }
-    }
-    Ok(sent)
+    let git = git_for(db, &trust.git_path)?;
+    let team = mono_sync::share::Team {
+        store: &store,
+        git: &git,
+        data,
+        audit: trust.audit.as_deref().map(|a| a as &dyn Trail),
+    };
+    let rules_for = |repo| crate::views::memory::jobs::share_rules(db, repo, trust.gate.as_deref());
+    mono_sync::share::publish_team(&team, rules_for, time::OffsetDateTime::now_utc())
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn retract(
     db: Option<&Path>,
     (repo, who): (RepoId, &Profiled),
     shares: &[RecordId],
+    trust: &Trust,
 ) -> Result<usize, String> {
     if shares.is_empty() {
         return Ok(0);
     }
-    let (store, git, rules) = scope_parts(db, repo)?;
+    let (store, git, rules) = scope_parts(db, repo, trust)?;
     let scope = Scope {
         store: &store,
         git: &git,
@@ -728,10 +657,10 @@ pub(crate) fn retract(
         .and_then(Path::parent)
         .ok_or("no Monochrome data folder")?;
     let dir = sync_dir(data, who);
-    let audit = crate::wiring::current().audit;
+    let trail = trust.audit.as_deref().map(|a| a as &dyn Trail);
     let now = time::OffsetDateTime::now_utc();
     for s in shares {
-        mono_sync::share::retract(&scope, &dir, s, audit.as_deref(), now)
+        mono_sync::share::retract(&scope, &dir, s, trail, now)
             .map_err(|e| format!("retract refused: {e}"))?;
     }
     Ok(shares.len())

@@ -816,7 +816,7 @@ fn revealed_lines_for_another_run_or_snapshot_are_dropped() {
 }
 
 #[test]
-fn replace_all_runs_the_shown_query_over_the_cached_files() {
+fn replace_all_runs_the_shown_query_over_the_files_with_shown_hits() {
     let mut m = found();
     search(
         &mut m,
@@ -828,9 +828,44 @@ fn replace_all_runs_the_shown_query_over_the_cached_files() {
     };
     assert_eq!(work.fields.text, "line");
     assert_eq!(work.replacement, "text");
-    assert_eq!(work.files.len(), 3, "the cached list");
+    let shown: Vec<PathBuf> = m
+        .search
+        .done
+        .as_ref()
+        .unwrap()
+        .out
+        .results
+        .files
+        .iter()
+        .map(|f| PathBuf::from(&f.path))
+        .collect();
+    assert_eq!(*work.files, shown, "not the whole searched list");
     assert!(m.search.replacing);
     assert!(search(&mut m, SearchMsg::ReplaceAll(1)).is_empty());
+}
+
+#[test]
+fn replace_all_is_refused_when_the_results_were_cut_at_the_cap() {
+    let mut m = found();
+    m.search.done.as_mut().unwrap().out.results.stopped = true;
+    search(
+        &mut m,
+        SearchMsg::Field(SearchField::Replace, "text".into()),
+    );
+    assert!(search(&mut m, SearchMsg::ReplaceAll(1)).is_empty());
+    assert!(!m.search.replacing);
+    assert!(
+        m.search
+            .notice
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Replace all refused"))
+    );
+    let generation = m.latest();
+    let one = SearchMsg::ReplaceIn {
+        generation,
+        path: "a.rs".into(),
+    };
+    assert_eq!(search(&mut m, one).len(), 1, "one file is still allowed");
 }
 
 #[test]

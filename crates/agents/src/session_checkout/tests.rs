@@ -417,7 +417,7 @@ impl Env {
     fn sh(&self, argv: &[&str]) -> String {
         let out = self
             .git
-            .run(self.dir.path(), argv, Duration::from_secs(30))
+            .raw(self.dir.path(), argv, Duration::from_secs(30))
             .unwrap();
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
@@ -698,9 +698,9 @@ fn a_picked_worktree_stays_until_its_sync_is_recorded_then_retires() {
     std::fs::write(pa.join("b"), "work\n").unwrap();
     let wt = Git::clone(&e.git);
     for argv in [&["add", "-A"][..], &["commit", "-q", "-m", "work"]] {
-        wt.run(&pa, argv, Duration::from_secs(30)).unwrap();
+        wt.raw(&pa, argv, Duration::from_secs(30)).unwrap();
     }
-    let out = wt.run(&pa, &["rev-parse", "HEAD"], Duration::from_secs(30));
+    let out = wt.raw(&pa, &["rev-parse", "HEAD"], Duration::from_secs(30));
     let tip = String::from_utf8(out.unwrap().stdout)
         .unwrap()
         .trim()
@@ -739,7 +739,7 @@ fn close_keeps_unmerged_and_unreachable_work() {
     std::fs::write(pa.join("b"), "work\n").unwrap();
     let wt = Git::clone(&e.git);
     for argv in [&["add", "-A"][..], &["commit", "-q", "-m", "work"]] {
-        wt.run(&pa, argv, Duration::from_secs(30)).unwrap();
+        wt.raw(&pa, argv, Duration::from_secs(30)).unwrap();
     }
     let (r, _) = retire(&e.git, &e.access(), &e.owned(a, &pa));
     let Ok(Retired::Kept(k @ Kept::Unmerged { .. })) = r else {
@@ -750,7 +750,7 @@ fn close_keeps_unmerged_and_unreachable_work() {
     let b = e.session(None);
     let pb = e.prepare(b, None).unwrap().path;
     let argv = ["commit", "-q", "--allow-empty", "-m", "own"];
-    wt.run(&pb, &argv, Duration::from_secs(30)).unwrap();
+    wt.raw(&pb, &argv, Duration::from_secs(30)).unwrap();
     let (r, _) = retire(&e.git, &e.access(), &e.owned(b, &pb));
     let Ok(Retired::Kept(Kept::Unmerged { branch, .. })) = r else {
         panic!("{r:?}")
@@ -769,7 +769,7 @@ fn close_keeps_unmerged_and_unreachable_work() {
     let c = e.session(Some(w.id));
     let pc = e.prepare(c, Some(&on_main)).unwrap().path;
     let argv = ["commit", "-q", "--allow-empty", "-m", "loose"];
-    wt.run(&pc, &argv, Duration::from_secs(30)).unwrap();
+    wt.raw(&pc, &argv, Duration::from_secs(30)).unwrap();
     let (r, _) = retire(&e.git, &e.access(), &e.owned(c, &pc));
     assert_eq!(r, Ok(Retired::Kept(Kept::Unreachable)));
 }
@@ -806,7 +806,7 @@ fn drop_asks_once_for_lost_work_and_never_touches_locked_or_foreign() {
     let c = e.session(None);
     let pc = e.prepare(c, Some(&t)).unwrap().path;
     let argv = ["commit", "-q", "--allow-empty", "-m", "on the branch"];
-    e.git.run(&pc, &argv, Duration::from_secs(30)).unwrap();
+    e.git.raw(&pc, &argv, Duration::from_secs(30)).unwrap();
     let (r, _) = drop_worktree(&e.git, &e.access(), &e.owned(c, &pc), None);
     assert_eq!(r, Ok(Retired::Removed), "unmerged but kept on its branch");
     let root = e.root();
@@ -1405,7 +1405,7 @@ impl Origin {
     fn push(&self, e: &Env, subject: &str) {
         let run = |argv: &[&str]| {
             e.git
-                .run(&self.peer, argv, Duration::from_secs(30))
+                .raw(&self.peer, argv, Duration::from_secs(30))
                 .unwrap()
         };
         std::fs::write(self.peer.join(subject), "x\n").unwrap();
@@ -1449,7 +1449,7 @@ fn a_main_behind_origin_is_fast_forwarded_and_the_branch_starts_at_its_tip() {
     let branch = p.branch.unwrap();
     assert_eq!(e.subjects(&branch), ["upstream work", "base"]);
     let merge = format!("branch.{branch}.merge");
-    let tracked = e.git.run(
+    let tracked = e.git.raw(
         &e.root(),
         &["config", "--get", &merge],
         Duration::from_secs(5),
@@ -1612,7 +1612,9 @@ fn the_base_memo_is_kept_per_project_and_a_bad_row_reads_empty() {
     assert_eq!(load_memo(&store, a), memo);
     assert_eq!(load_memo(&store, b), Memo::default(), "per project");
     let scope = mono_core::settings::Scope::Repo(a).text();
-    mono_core::store::settings::set_text(store.conn(), &scope, MEMO_KEY, "\"x\"").unwrap();
+    State::BaseRefreshMemo
+        .write(store.conn(), &scope, "\"x\"")
+        .unwrap();
     assert_eq!(load_memo(&store, a), Memo::default(), "an unreadable row");
 }
 
@@ -1622,7 +1624,7 @@ fn a_dropped_session_worktree_keeps_its_unmerged_branch() {
     let a = e.session(None);
     let pa = e.prepare(a, None).unwrap().path;
     let argv = ["commit", "-q", "--allow-empty", "-m", "own"];
-    e.git.run(&pa, &argv, Duration::from_secs(30)).unwrap();
+    e.git.raw(&pa, &argv, Duration::from_secs(30)).unwrap();
     let (r, steps) = drop_worktree(&e.git, &e.access(), &e.owned(a, &pa), None);
     assert_eq!(r, Ok(Retired::Removed));
     let name = session_branch(a);

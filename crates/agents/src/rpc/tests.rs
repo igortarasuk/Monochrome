@@ -53,6 +53,8 @@ struct Rig {
     node: InfraNode,
     bus: Bus,
     session: SessionId,
+    chat: SessionId,
+    store: Arc<Mutex<Store>>,
     seen: Seen,
     archive: Arc<AuditStore>,
     stop: Option<oneshot::Sender<()>>,
@@ -140,7 +142,7 @@ impl Rig {
             &["init", "-q", "-b", "main"][..],
             &["commit", "-q", "--allow-empty", "-m", "base"],
         ] {
-            git.run(&work, argv, WAIT).unwrap();
+            git.raw(&work, argv, WAIT).unwrap();
         }
         let repo = Repo {
             id: RepoId::new(),
@@ -182,10 +184,21 @@ impl Rig {
         let bus = Bus::new();
         let gate = Arc::new(Gatekeeper::new(Some(archive.clone())));
         let services = (Some(archive.clone()), Some(gate));
-        let (stop, served) = start(&socket, store, git, &bus, limits, Some(broker), services);
+        let store = Arc::new(Mutex::new(store));
+        let (stop, served) = start(
+            &socket,
+            store.clone(),
+            git,
+            &bus,
+            limits,
+            Some(broker),
+            services,
+        );
         Rig {
             bus,
             session: session.id,
+            chat: chat.id,
+            store,
             seen,
             archive,
             dir,
@@ -198,6 +211,10 @@ impl Rig {
             stop: Some(stop),
             served,
         }
+    }
+
+    fn token(&self) -> String {
+        token_of(self.session)
     }
 
     fn secret_cards(&self) -> Vec<broker::Card> {
@@ -236,6 +253,13 @@ impl Rig {
 
 type Seen = Arc<Mutex<Vec<Asked>>>;
 
+fn token_of(session: SessionId) -> String {
+    broker::proof::mint(&session.0.to_string())
+        .unwrap()
+        .expose()
+        .to_owned()
+}
+
 fn approving_broker(dir: &Path, repo: RepoId) -> (Broker, Arc<Approver>, Seen) {
     let vault = Vault::open(&dir.join("secrets.db"), &mock()).unwrap();
     vault
@@ -269,7 +293,7 @@ fn approving_broker(dir: &Path, repo: RepoId) -> (Broker, Arc<Approver>, Seen) {
 
 fn start(
     socket: &Path,
-    store: Store,
+    store: Arc<Mutex<Store>>,
     git: Git,
     bus: &Bus,
     limits: Limits,
@@ -278,7 +302,7 @@ fn start(
 ) -> (oneshot::Sender<()>, JoinHandle<std::io::Result<()>>) {
     let server = Server::bind(Config {
         socket: socket.to_owned(),
-        store: Arc::new(Mutex::new(store)),
+        store,
         git,
         bus: bus.clone(),
         limits,
@@ -325,7 +349,7 @@ async fn every_method_in_the_table_answers_over_the_socket() {
             "task.list" => rig.ok(m.name, json!({})).await.as_array().unwrap().len() == 2,
             "task.children" => rig.ok(m.name, json!({"id": root})).await[0]["title"] == "Child",
             "task.note" => {
-                let p = json!({"task": root, "text": "acme note", "session": rig.session});
+                let p = json!({"task": root, "text": "acme note", "session": rig.session, "token": rig.token()});
                 let made = rig.ok(m.name, p).await;
                 let alone = rig
                     .ok(m.name, json!({"task": root, "text": "by the task"}))
@@ -368,26 +392,38 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                 ws["branch"] == "eng-1-root" && rig.code(m.name, p).await == code::REFUSED
             }
             "skill.list" => {
-                let me = rig.session;
+                let (me, token) = (rig.session, rig.token());
                 rig.ok(m.name, json!({})).await == json!([])
-                    && rig.ok(m.name, json!({"session": me})).await
+                    && rig.ok(m.name, json!({"session": me, "token": token})).await
                         == json!([rig
-                            .ok("skill.get", json!({"name": "fresh", "session": me}))
+                            .ok(
+                                "skill.get",
+                                json!({"name": "fresh", "session": me, "token": token})
+                            )
                             .await])
             }
             "skill.get" => {
-                let me = rig.session;
+                let (me, token) = (rig.session, rig.token());
                 rig.ok(m.name, json!({"name": "fresh"})).await.is_null()
                     && rig
-                        .ok(m.name, json!({"name": "old", "session": me}))
+                        .ok(
+                            m.name,
+                            json!({"name": "old", "session": me, "token": token}),
+                        )
                         .await
                         .is_null()
                     && rig
-                        .ok(m.name, json!({"name": "held", "session": me}))
+                        .ok(
+                            m.name,
+                            json!({"name": "held", "session": me, "token": token}),
+                        )
                         .await
                         .is_null()
                     && rig
-                        .ok(m.name, json!({"name": "fresh", "session": me}))
+                        .ok(
+                            m.name,
+                            json!({"name": "fresh", "session": me, "token": token}),
+                        )
                         .await["body"]
                         == "b"
             }
@@ -413,7 +449,12 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                 rig.code(m.name, json!({"id": rig.node.id})).await == code::NOT_IMPLEMENTED
             }
             "secret.list" => {
-                let mine = rig.ok(m.name, json!({"session": rig.session})).await;
+                let mine = rig
+                    .ok(
+                        m.name,
+                        json!({"session": rig.session, "token": rig.token()}),
+                    )
+                    .await;
                 let listed = mine["secrets"].as_array().unwrap().clone();
                 let none = rig.ok(m.name, json!({})).await;
                 listed.len() == 1
@@ -428,18 +469,23 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                     && none["secrets"].as_array().unwrap().is_empty()
             }
             "secret.run" => {
-                let p = |session: Value| {
+                let p = |session: Value, token: Value| {
                     json!({"name": "acme-token", "env_var": "TOKEN",
-                        "argv": ["printenv", "TOKEN"], "session": session})
+                        "argv": ["printenv", "TOKEN"], "session": session, "token": token})
                 };
-                let ran = rig.ok(m.name, p(json!(rig.session))).await;
-                let unscoped = match rig.call(m.name, p(Value::Null)).await {
+                let ran = rig
+                    .ok(m.name, p(json!(rig.session), json!(rig.token())))
+                    .await;
+                let unscoped = match rig.call(m.name, p(Value::Null, Value::Null)).await {
                     Err(ClientError::Rpc(e)) => {
                         e.code == code::REFUSED && e.message.contains("no such secret")
                     }
                     _ => false,
                 };
-                let stranger = rig.code(m.name, p(json!(SessionId::new()))).await;
+                let other = SessionId::new();
+                let stranger = rig
+                    .code(m.name, p(json!(other), json!(token_of(other))))
+                    .await;
                 ran["exit_code"] == 0
                     && ran["stdout"] == "[redacted]\n"
                     && !ran.to_string().contains(VALUE)
@@ -448,7 +494,8 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                     && rig.secret_cards().len() == 1
             }
             "secret.reveal" => {
-                let p = json!({"name": "acme-token", "session": rig.session});
+                let p = json!({"name": "acme-token", "session": rig.session,
+                    "token": rig.token()});
                 let shown = rig.ok(m.name, p).await;
                 shown["value"] == VALUE && rig.secret_cards().len() == 2
             }
@@ -483,9 +530,9 @@ async fn every_method_in_the_table_answers_over_the_socket() {
             }
             "note.write" => {
                 let p = json!({"kind": "gotcha", "text": "run gen first",
-                    "paths": ["src/main.rs"], "session": rig.session});
+                    "paths": ["src/main.rs"], "session": rig.session, "token": rig.token()});
                 let made = rig.ok(m.name, p).await;
-                let idea = json!({"kind": "idea", "text": "t", "session": rig.session});
+                let idea = json!({"kind": "idea", "text": "t", "session": rig.session, "token": rig.token()});
                 let bad = rig.code(m.name, idea).await;
                 let lone = rig.code(m.name, json!({"kind": "note", "text": "t"})).await;
                 made["kind"] == "gotcha"
@@ -495,40 +542,46 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                     && lone == code::REFUSED
             }
             "memory.search" => {
-                let p = json!({"kind": "note", "text": "acme target", "session": rig.session});
+                let p = json!({"kind": "note", "text": "acme target", "session": rig.session, "token": rig.token()});
                 rig.ok("note.write", p).await;
-                let q = json!({"query": "target", "session": rig.session});
+                let q = json!({"query": "target", "session": rig.session, "token": rig.token()});
                 let hits = rig.ok(m.name, q).await;
-                let zero = json!({"query": "", "limit": 0, "session": rig.session});
+                let zero =
+                    json!({"query": "", "limit": 0, "session": rig.session, "token": rig.token()});
                 hits.as_array().unwrap().len() == 1
                     && hits[0]["text"] == "acme target"
                     && rig.code(m.name, zero).await == code::INVALID_PARAMS
             }
             "infra.tools" => {
-                let mine = rig.ok(m.name, json!({"session": rig.session})).await;
+                let mine = rig
+                    .ok(
+                        m.name,
+                        json!({"session": rig.session, "token": rig.token()}),
+                    )
+                    .await;
                 mine == json!([]) && rig.code(m.name, json!({})).await == code::REFUSED
             }
             "infra.call" => {
                 let p = json!({"tool": "nope", "method": "GET", "path": "/",
-                    "session": rig.session});
+                    "session": rig.session, "token": rig.token()});
                 rig.code(m.name, p).await == code::INVALID_PARAMS
             }
             "session.start" => {
-                let p = json!({"repo": path, "prompt": "go", "session": rig.session});
+                let p = json!({"repo": path, "prompt": "go", "session": rig.session, "token": rig.token()});
                 rig.code(m.name, p).await == code::REFUSED
             }
             "session.wait" | "session.result" => {
-                let p = json!({"id": 1, "session": rig.session});
+                let p = json!({"id": 1, "session": rig.session, "token": rig.token()});
                 rig.code(m.name, p).await == code::INVALID_PARAMS
             }
             "report.append" => {
-                let p = json!({"repo": path, "text": "proxies up", "session": rig.session});
+                let p = json!({"repo": path, "text": "proxies up", "session": rig.session, "token": rig.token()});
                 let made = rig.ok(m.name, p).await;
                 let lone = json!({"repo": path, "text": "t"});
                 made["id"].is_i64() && rig.code(m.name, lone).await == code::REFUSED
             }
             "lint.report" => {
-                let unwired = json!({"session": rig.session});
+                let unwired = json!({"session": rig.session, "token": rig.token()});
                 rig.code(m.name, unwired).await == code::INTERNAL
                     && rig.code(m.name, json!({})).await == code::REFUSED
             }
@@ -537,11 +590,15 @@ async fn every_method_in_the_table_answers_over_the_socket() {
             | "linear.tag" | "linear.plan" | "linear.hygiene" => {
                 let p = match m.name {
                     "linear.catalog" | "linear.sprint" => json!({}),
-                    "linear.hygiene" => json!({"session": rig.session}),
-                    "linear.create" => json!({"title": "Rotate keys", "session": rig.session}),
+                    "linear.hygiene" => json!({"session": rig.session, "token": rig.token()}),
+                    "linear.create" => {
+                        json!({"title": "Rotate keys", "session": rig.session, "token": rig.token()})
+                    }
                     "linear.close" => json!({"id": "ENG-1", "comment": "done"}),
                     "linear.comment" => json!({"id": "ENG-1", "body": "note"}),
-                    "linear.plan" => json!({"items": [{"title": "Step"}], "session": rig.session}),
+                    "linear.plan" => {
+                        json!({"items": [{"title": "Step"}], "session": rig.session, "token": rig.token()})
+                    }
                     _ => json!({"id": "ENG-1"}),
                 };
                 rig.code(m.name, p).await == code::INTERNAL
@@ -562,11 +619,234 @@ async fn every_method_in_the_table_answers_over_the_socket() {
     rig.stop().await;
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Outcome {
+    Answers,
+    Fails(i64),
+}
+
+use Outcome::{Answers, Fails};
+
+const CLAIMS: [(&str, Outcome, Outcome); 22] = [
+    ("task.note", Answers, Answers),
+    ("task.stage", Answers, Answers),
+    ("skill.list", Answers, Answers),
+    ("skill.get", Answers, Answers),
+    ("skill.propose", Answers, Answers),
+    ("infra.upsert", Answers, Answers),
+    ("infra.tools", Answers, Fails(code::REFUSED)),
+    (
+        "infra.call",
+        Fails(code::INVALID_PARAMS),
+        Fails(code::REFUSED),
+    ),
+    ("session.start", Fails(code::REFUSED), Fails(code::REFUSED)),
+    (
+        "session.wait",
+        Fails(code::INVALID_PARAMS),
+        Fails(code::REFUSED),
+    ),
+    (
+        "session.result",
+        Fails(code::INVALID_PARAMS),
+        Fails(code::REFUSED),
+    ),
+    ("report.append", Answers, Fails(code::REFUSED)),
+    ("secret.list", Answers, Answers),
+    ("secret.run", Answers, Fails(code::REFUSED)),
+    ("secret.reveal", Answers, Fails(code::REFUSED)),
+    ("note.write", Answers, Fails(code::REFUSED)),
+    ("memory.search", Answers, Fails(code::REFUSED)),
+    ("lint.report", Fails(code::INTERNAL), Fails(code::REFUSED)),
+    (
+        "linear.create",
+        Fails(code::INTERNAL),
+        Fails(code::INTERNAL),
+    ),
+    ("linear.tag", Fails(code::INTERNAL), Fails(code::INTERNAL)),
+    ("linear.plan", Fails(code::INTERNAL), Fails(code::INTERNAL)),
+    (
+        "linear.hygiene",
+        Fails(code::INTERNAL),
+        Fails(code::INTERNAL),
+    ),
+];
+
+fn claim_params(rig: &Rig, method: &str, n: usize) -> Value {
+    let root = json!(rig.root.id);
+    let path = rig.repo.path.to_str().unwrap().to_owned();
+    match method {
+        "task.note" => json!({"task": root, "text": format!("proof note {n}")}),
+        "task.stage" => json!({"workstream": rig.ws.id, "stage": "review", "note": "seen"}),
+        "skill.list" | "infra.tools" | "secret.list" | "lint.report" | "linear.hygiene" => {
+            json!({})
+        }
+        "skill.get" => json!({"name": "fresh"}),
+        "skill.propose" => json!({"name": format!("proof-{n}"), "body": "b", "sources": []}),
+        "infra.upsert" => {
+            let mut node = rig.node.clone();
+            node.id = InfraNodeId::new();
+            node.name = format!("acme-proof-{n}");
+            json!({"node": node})
+        }
+        "infra.call" => json!({"tool": "nope", "method": "GET", "path": "/"}),
+        "session.start" => json!({"repo": path, "prompt": "go"}),
+        "session.wait" | "session.result" => json!({"id": 1}),
+        "report.append" => json!({"repo": path, "text": format!("proxies up {n}")}),
+        "secret.run" => json!({"name": "acme-token", "env_var": "TOKEN",
+            "argv": ["printenv", "TOKEN"]}),
+        "secret.reveal" => json!({"name": "acme-token"}),
+        "note.write" => json!({"kind": "note", "text": format!("proof {n}")}),
+        "memory.search" => json!({"query": "proof"}),
+        "linear.create" => json!({"title": "Rotate keys"}),
+        "linear.tag" => json!({"id": "ENG-1"}),
+        "linear.plan" => json!({"items": [{"title": "Step"}]}),
+        other => panic!("no proof case for {other}"),
+    }
+}
+
+fn claimed(params: &Value, session: SessionId, token: Option<&str>) -> Value {
+    let mut p = params.clone();
+    p["session"] = json!(session);
+    if let Some(t) = token {
+        p["token"] = json!(t);
+    }
+    p
+}
+
+type Footprint = (usize, usize, usize, usize, Stage, usize);
+
+fn footprint(rig: &Rig) -> Footprint {
+    use mono_core::store::{memory, notes};
+    let s = rig.store.lock().unwrap();
+    let c = s.conn();
+    (
+        memory::list(c, rig.repo.id).unwrap().len(),
+        notes::list(c, rig.repo.id, &notes::Filter::default())
+            .unwrap()
+            .len(),
+        skills::list(c).unwrap().len(),
+        infra::list(c).unwrap().len(),
+        workstreams::get(c, rig.ws.id).unwrap().unwrap().stage,
+        tasks::list(c).unwrap().len(),
+    )
+}
+
+async fn outcome(rig: &Rig, method: &str, params: Value) -> Result<(), ClientError> {
+    rig.call(method, params).await.map(drop)
+}
+
+fn matches_outcome(got: &Result<(), ClientError>, want: Outcome) -> bool {
+    match (got, want) {
+        (Ok(()), Answers) => true,
+        (Err(ClientError::Rpc(e)), Fails(code)) => {
+            e.code == code && !e.message.contains("not proven")
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn every_route_that_takes_a_session_is_in_the_proof_table() {
+    let mut taking: Vec<&str> = METHODS
+        .iter()
+        .chain(super::proto::INTERNAL)
+        .filter(|m| m.takes_session())
+        .map(|m| m.name)
+        .collect();
+    let mut table: Vec<&str> = CLAIMS.iter().map(|c| c.0).collect();
+    taking.sort_unstable();
+    table.sort_unstable();
+    assert_eq!(taking, table);
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_session_id_is_taken_as_given_by_any_local_client() {
+async fn a_call_that_names_a_session_runs_only_with_that_sessions_proof() {
     let rig = Rig::new(Limits::default());
-    let listed = rig.ok("secret.list", json!({"session": rig.session})).await;
-    assert_eq!(listed["secrets"][0]["name"], "acme-token");
+    let mut bus = rig.bus.subscribe();
+    let stranger = token_of(rig.chat);
+    let garbage = ["not-a-token", "", "AAAA"];
+    for (n, (method, right, alone)) in CLAIMS.into_iter().enumerate() {
+        let params = claim_params(&rig, method, n);
+        let before = footprint(&rig);
+        let cards = rig.secret_cards().len();
+        let mut bad = vec![
+            claimed(&params, rig.session, None),
+            claimed(&params, rig.session, Some(&stranger)),
+            claimed(&params, SessionId::new(), Some(&rig.token())),
+        ];
+        for g in garbage {
+            bad.push(claimed(&params, rig.session, Some(g)));
+            bad.push(claimed(&params, SessionId::new(), Some(g)));
+        }
+        let mut replies = Vec::new();
+        for p in bad {
+            match rig.call(method, p.clone()).await {
+                Err(ClientError::Rpc(e)) => {
+                    assert_eq!(e.code, code::REFUSED, "{method} {p}");
+                    assert!(e.message.contains("not proven"), "{method}: {}", e.message);
+                    replies.push(e.message);
+                }
+                other => panic!("{method} {p}: {other:?}"),
+            }
+        }
+        replies.dedup();
+        assert_eq!(
+            replies.len(),
+            1,
+            "{method}: one reply, known session or not"
+        );
+        assert_eq!(footprint(&rig), before, "{method}: an unproven call wrote");
+        assert_eq!(
+            rig.secret_cards().len(),
+            cards,
+            "{method}: an unproven call asked"
+        );
+        assert!(
+            bus.try_recv().is_err(),
+            "{method}: an unproven call announced"
+        );
+
+        let proven = claimed(&params, rig.session, Some(&rig.token()));
+        let got = outcome(&rig, method, proven).await;
+        assert!(
+            matches_outcome(&got, right),
+            "{method} with its proof: {got:?}"
+        );
+        let got = outcome(&rig, method, claim_params(&rig, method, n + 100)).await;
+        assert!(
+            matches_outcome(&got, alone),
+            "{method} without a session: {got:?}"
+        );
+        while bus.try_recv().is_ok() {}
+    }
+    rig.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_writes_carry_their_session_and_cli_writes_the_engineer() {
+    let rig = Rig::new(Limits::default());
+    let agent = Author::Agent {
+        harness: "claude".into(),
+        model: "acme-model".into(),
+    };
+    for (session, author) in [(Some(rig.session), agent), (None, Author::Engineer)] {
+        let mut node = rig.node.clone();
+        node.id = InfraNodeId::new();
+        node.name = format!("acme-{}", session.is_some());
+        let mut p = json!({"node": node});
+        if let Some(id) = session {
+            p = claimed(&p, id, Some(&rig.token()));
+        }
+        rig.ok("infra.upsert", p).await;
+        let read = infra::get(rig.store.lock().unwrap().conn(), node.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (read.provenance.author, read.provenance.session),
+            (author, session)
+        );
+    }
     rig.stop().await;
 }
 
@@ -709,7 +989,7 @@ async fn a_stale_socket_is_replaced_and_a_live_one_refused() {
     let store = Store::open_in_memory().unwrap();
     let (stop, served) = start(
         &socket,
-        store,
+        Arc::new(Mutex::new(store)),
         git.clone(),
         &Bus::new(),
         Limits::default(),
@@ -741,7 +1021,7 @@ async fn secret_calls_without_a_broker_are_internal_errors() {
     let git = Git::new(PathBuf::from("/bin/false"));
     let (stop, served) = start(
         &socket,
-        store,
+        Arc::new(Mutex::new(store)),
         git,
         &Bus::new(),
         Limits::default(),
@@ -994,7 +1274,7 @@ async fn a_secret_run_has_no_time_limit_and_dies_when_the_caller_hangs_up() {
     let exec = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
     std::fs::set_permissions(&script, exec).unwrap();
     let params = json!({"name": "acme-token", "env_var": "TOKEN",
-        "argv": [script.display().to_string()], "session": rig.session});
+        "argv": [script.display().to_string()], "session": rig.session, "token": rig.token()});
     let (r, mut w) = raw(&rig.socket).await;
     let line = crate::rpc::proto::encode_request(1, "secret.run", &params);
     w.write_all(&line).await.unwrap();
@@ -1035,7 +1315,7 @@ async fn a_secret_run_card_reaches_the_approver_and_allow_runs_the_child() {
     std::fs::set_permissions(&script, exec).unwrap();
     let argv = json!([script.display().to_string()]);
     let params = json!({"name": "acme-token", "env_var": "TOKEN", "argv": argv,
-        "session": rig.session});
+        "session": rig.session, "token": rig.token()});
     let ran = rig.ok("secret.run", params).await;
     assert_eq!(
         (ran["exit_code"].as_i64(), ran["stdout"].as_str()),

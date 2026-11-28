@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mono_core::domain::{Repo, RepoId, RepoMeta};
 use mono_core::embed::Fake;
 use mono_core::memory::{Draft, Kind as RecordKind, Source};
+use mono_core::redact::Redacted;
 use mono_core::store::{memory, notes, repos};
 use time::macros::datetime;
 
@@ -46,9 +47,9 @@ fn note(s: &Store, repo: RepoId) {
         repo,
         T0,
         &notes::NewNote {
-            title: "release".into(),
-            body: "tag, then push the tag".into(),
-            kind: "note".into(),
+            title: Redacted::archive("release"),
+            body: Redacted::archive("tag, then push the tag"),
+            kind: Redacted::archive("note"),
             source: notes::Source::Engineer,
             session: None,
             event: None,

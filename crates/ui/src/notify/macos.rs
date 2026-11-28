@@ -78,7 +78,7 @@ fn center() -> Option<Retained<UNUserNotificationCenter>> {
     Some(UNUserNotificationCenter::currentNotificationCenter())
 }
 
-pub(crate) fn initialize() -> bool {
+pub(crate) fn initialize(_: &mono_core::environment::Launch) -> bool {
     if MainThreadMarker::new().is_none() {
         return false;
     }
@@ -217,7 +217,7 @@ pub(crate) fn open_settings() -> Result<(), String> {
     let id = NSBundle::mainBundle().bundleIdentifier().ok_or(NO_BUNDLE)?;
     let url =
         format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={id}");
-    mono_git::run::spawn_detached(std::path::Path::new("/usr/bin/open"), &[url])
+    mono_core::process::spawn_detached(std::path::Path::new("/usr/bin/open"), &[url])
         .map(drop)
         .map_err(|e| e.to_string())
 }

@@ -7,7 +7,7 @@ use iced::{Element, Length, mouse};
 use super::Message;
 use crate::icons::ui::{self, Ui};
 use crate::keymap::Action;
-use crate::kit::button::icon_button;
+use crate::kit::button::{hot, icon_button};
 use crate::kit::chip::chip;
 use crate::layout::Pane;
 use crate::theme::{self, Look, color};
@@ -32,8 +32,7 @@ fn window_button<'a>(l: Look, icon: Ui, msg: Message, danger: bool) -> Element<'
     .padding(0)
     .on_press(msg)
     .style(move |_, status| {
-        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let fill = match (hot, danger) {
+        let fill = match (hot(status), danger) {
             (true, true) => Some(color(theme::REMOVED).into()),
             (true, false) => Some(color(l.raised()).into()),
             (false, _) => None,

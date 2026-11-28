@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mono_core::domain::{MergeRequest, MergeRequestState};
-use mono_git::run::{Git, GitError, redact};
+use mono_core::process::{Error as ProcessError, Program};
+use mono_git::read;
+use mono_git::run::{Git, GitError, git_environment, redact};
 
 pub mod create_mr;
 mod github;
@@ -79,21 +81,22 @@ pub type RunnerFor = Arc<dyn Fn(Forge) -> Result<Box<dyn Runner>, Error> + Send 
 #[derive(Clone, Debug)]
 pub struct ToolRunner {
     tool: &'static str,
-    runner: Git,
+    program: Program,
 }
 
 impl ToolRunner {
     pub fn new(tool: &'static str, binary: PathBuf) -> Self {
-        let runner = Git::new(binary)
+        let program = git_environment(Program::new(binary))
             .with_env("GH_PROMPT_DISABLED", "1")
             .with_env("NO_PROMPT", "1")
             .with_env("NO_COLOR", "1");
-        Self { tool, runner }
+        Self { tool, program }
     }
 
     pub fn locate(forge: Forge, path: &OsStr) -> Result<Self, Error> {
         let tool = forge.tool();
-        let binary = find_in(path, tool).ok_or(Error::MissingTool(tool))?;
+        let binary =
+            mono_core::process::find_on_path(path, tool).ok_or(Error::MissingTool(tool))?;
         Ok(Self::new(tool, binary))
     }
 }
@@ -102,7 +105,7 @@ impl Runner for ToolRunner {
     fn run(&self, cwd: &Path, argv: &[String], timeout: Duration) -> Result<Vec<u8>, Error> {
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
         let out = self
-            .runner
+            .program
             .run(cwd, &argv, timeout)
             .map_err(|e| Error::Tool {
                 tool: self.tool,
@@ -112,21 +115,8 @@ impl Runner for ToolRunner {
     }
 }
 
-#[allow(clippy::disallowed_methods, reason = "boot-time read")]
-pub fn path_runners() -> RunnerFor {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+pub fn path_runners(path: std::ffi::OsString) -> RunnerFor {
     Arc::new(move |forge| Ok(Box::new(ToolRunner::locate(forge, &path)?) as Box<dyn Runner>))
-}
-
-pub(crate) fn find_in(path: &OsStr, name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path)
-        .filter(|d| d.is_absolute())
-        .map(|d| d.join(name))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
 }
 
 pub(crate) fn host_of(url: &str) -> Option<String> {
@@ -157,10 +147,10 @@ pub fn detect(url: &str) -> Option<Forge> {
     }
 }
 
-pub(crate) fn describe(e: &GitError) -> String {
+pub(crate) fn describe(e: &ProcessError) -> String {
     let text = match e {
-        GitError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        GitError::Failed { code, stderr, .. } => {
+        ProcessError::Timeout { after, .. } => format!("timed out after {after:?}"),
+        ProcessError::Failed { code, stderr, .. } => {
             let said = json_error(stderr).unwrap_or_else(|| {
                 let lines: Vec<&str> = stderr
                     .lines()
@@ -173,9 +163,8 @@ pub(crate) fn describe(e: &GitError) -> String {
             let code = code.map_or_else(|| "a signal".to_owned(), |c| c.to_string());
             format!("exited with {code}: {said}")
         }
-        GitError::Io { source, .. } => format!("cannot run: {source}"),
-        GitError::OutputLimit { limit, .. } => format!("printed more than {limit} bytes"),
-        other => other.to_string(),
+        ProcessError::Io { source, .. } => format!("cannot run: {source}"),
+        ProcessError::OutputLimit { limit, .. } => format!("printed more than {limit} bytes"),
     };
     redact(&text)
 }
@@ -189,18 +178,7 @@ pub(crate) fn json_error(stderr: &str) -> Option<String> {
 }
 
 pub fn forge_remote(git: &Git, repo: &Path, default: &str) -> String {
-    let configured = |branch: &str| {
-        let key = format!("branch.{branch}.remote");
-        let out = git.run(repo, &["config", "--get", &key], QUERY).ok()?;
-        let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        (!name.is_empty() && name != ".").then_some(name)
-    };
-    let branch = git
-        .run(repo, &["symbolic-ref", "--short", "-q", "HEAD"], QUERY)
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .filter(|b| !b.is_empty());
-    let own = branch.and_then(|b| configured(&b));
+    let own = read::current_branch(git, repo).and_then(|b| read::branch_remote(git, repo, &b));
     let followed = mono_git::base::remote_for(git, repo, default);
     mono_git::base::choose_remote(own.as_deref(), followed.as_deref())
 }
@@ -209,8 +187,7 @@ pub fn origin_url(git: &Git, repo: &Path, default: Option<&str>) -> Result<Strin
     let guessed = default.map_or_else(|| mono_git::base::guess_default(git, repo), str::to_owned);
     let default = guessed.as_str();
     let remote = forge_remote(git, repo, default);
-    let out = git.run(repo, &["remote", "get-url", &remote], QUERY)?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    Ok(read::remote_url(git, repo, &remote)?)
 }
 
 pub(crate) fn pick(mut found: Vec<MergeRequest>) -> Option<MergeRequest> {

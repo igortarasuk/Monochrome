@@ -1019,3 +1019,66 @@ fn the_session_argv_carries_the_rules_block_and_the_where_to_write_hint() {
     );
     assert!(told.contains("never write one fact to both"), "{told}");
 }
+
+#[test]
+fn a_stored_review_comment_reaches_the_agent_with_its_sha_and_without_its_secret() {
+    let sha = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+    let store = Store::open_in_memory().unwrap();
+    let session = mono_core::domain::SessionId::new();
+    let at = datetime!(2026-11-14 09:00:00 UTC);
+    mono_core::store::sessions::insert(
+        store.conn(),
+        &mono_core::domain::Session {
+            id: session,
+            workstream: None,
+            harness: "claude".into(),
+            model: "m".into(),
+            started_at: at,
+            ended_at: None,
+            transcript_path: "/t/x.jsonl".into(),
+        },
+    )
+    .unwrap();
+    let c = mono_core::store::review_comments::add(
+        store.conn(),
+        &mono_core::store::review_comments::New {
+            session,
+            path: "src/a.rs".into(),
+            side: CommentSide::New,
+            line: 3,
+            part: CommentPart::Unstaged,
+            hunk: "@@".into(),
+            anchor: "let x = 1;".into(),
+            anchor_before: None,
+            anchor_after: None,
+            body: format!("revert {sha}, then drop TOKEN=abc123fake"),
+            at,
+        },
+    )
+    .unwrap();
+    let out = review_comments_block(&[comment(c.id.0, &c.path, c.side, c.line, &c.body)]);
+    assert!(
+        out.contains(&format!("revert {sha}, then drop TOKEN=")),
+        "{out}"
+    );
+    assert!(!out.contains("abc123fake"), "{out}");
+}
+
+#[test]
+fn a_task_block_keeps_the_hash_in_the_title_and_purpose_and_masks_a_key() {
+    let sha = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+    let validator = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    let key = "ghp_FAKEfakeFAKEfake0123456789abcdefABCD";
+    let mut s = seed();
+    s.task.title = format!("Revert {sha}");
+    s.task.purpose = format!("validator {validator} double-signed; key {key}");
+    tasks::update(s.store.conn(), &s.task).unwrap();
+    let stored = tasks::get(s.store.conn(), s.task.id).unwrap().unwrap();
+    let out = task_block(&s.store, &stored, &s.ws).unwrap();
+    assert!(out.contains(&format!("Revert {sha}")), "{out}");
+    assert!(
+        out.contains(&format!("validator {validator} double-signed")),
+        "{out}"
+    );
+    assert!(!out.contains(key), "{out}");
+}

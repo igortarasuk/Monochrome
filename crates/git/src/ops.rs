@@ -2,16 +2,14 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::limit::{self, TooLarge};
 use crate::parse::ParseError;
 use crate::parse::blame::{BlameLine, parse_blame};
 use crate::parse::stash::{Stash, parse_stash_list, stash_ref};
-use crate::run::{Git, GitError};
+use crate::run::{Git, GitError, HOOKS, LOCAL, NETWORK};
 use crate::snapshot::{SnapshotError, head_state, snapshot};
 use crate::state::{ChangeKind, Conflict, HeadState, Op, Snapshot};
-
-pub(crate) const LOCAL: Duration = Duration::from_secs(30);
-pub(crate) const HOOKS: Duration = Duration::from_secs(300);
-const NETWORK: Duration = Duration::from_secs(300);
+use crate::sync::is_ancestor;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpRequest {
@@ -50,12 +48,10 @@ impl OpRequest {
     pub fn op(&self) -> Op {
         match self {
             Self::Commit { .. } => Op::Commit,
-            Self::Stage { .. } => Op::Stage,
-            Self::Unstage { .. } => Op::Unstage,
+            Self::Stage { .. } | Self::StagePatch { .. } => Op::Stage,
+            Self::Unstage { .. } | Self::UnstagePatch { .. } => Op::Unstage,
             Self::Discard { .. } | Self::DiscardAll { .. } => Op::Discard,
             Self::Amend { .. } => Op::Amend,
-            Self::StagePatch { .. } => Op::Stage,
-            Self::UnstagePatch { .. } => Op::Unstage,
             Self::DeleteMergedBranch { .. } => Op::DeleteBranch,
             Self::Push { .. } => Op::Push,
             Self::Pull { .. } => Op::Pull,
@@ -131,6 +127,8 @@ pub enum Error {
     #[error(transparent)]
     Git(#[from] GitError),
     #[error(transparent)]
+    TooLarge(#[from] TooLarge),
+    #[error(transparent)]
     State(#[from] SnapshotError),
     #[error(transparent)]
     Head(#[from] ParseError),
@@ -145,7 +143,7 @@ pub fn apply(
     repo: &Path,
     snapshot: &Snapshot,
     policy: &Policy,
-    req: OpRequest,
+    req: &OpRequest,
 ) -> Result<OpOutcome> {
     let op = req.op();
     let live = head_state(git, repo)?;
@@ -163,7 +161,7 @@ pub fn apply(
         git.run(repo, argv, t)?;
         Ok(OpOutcome::Done)
     };
-    match &req {
+    match req {
         OpRequest::Commit { message } => commit(git, repo, message, false),
         OpRequest::Amend { message } => {
             if !policy.on_default(&snapshot.head)
@@ -193,9 +191,7 @@ pub fn apply(
         OpRequest::UnstagePatch { patch } => apply_patch(git, repo, patch, true),
         OpRequest::DeleteMergedBranch { name, oid } => {
             check_branch(git, repo, name)?;
-            if oid.len() < 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return invalid("commit id", "not a full object id");
-            }
+            check_oid(oid)?;
             if matches!(&snapshot.head, HeadState::OnBranch { name: cur } if cur == name) {
                 return invalid("branch", "it is checked out");
             }
@@ -221,13 +217,8 @@ pub fn apply(
                     reason: format!("{name:?} is not merged into {:?}", policy.default_branch),
                 });
             }
-            let full = format!("refs/heads/{name}");
-            git.run(repo, &["update-ref", "-d", &full, oid], LOCAL)?;
-            let section = format!("branch.{name}");
-            match git.run(repo, &["config", "--remove-section", &section], LOCAL) {
-                Ok(_) | Err(GitError::Failed { .. }) => Ok(OpOutcome::Done),
-                Err(e) => Err(e.into()),
-            }
+            delete_branch(git, repo, name, oid)?;
+            Ok(OpOutcome::Done)
         }
         OpRequest::Push { remote, confirmed } => {
             check_remote(remote)?;
@@ -326,16 +317,58 @@ fn commit(git: &Git, repo: &Path, message: &str, amend: bool) -> Result<OpOutcom
     Ok(OpOutcome::Done)
 }
 
-fn is_ancestor(git: &Git, repo: &Path, a: &str, b: &str) -> std::result::Result<bool, String> {
-    let argv = ["merge-base", "--is-ancestor", a, b];
-    let out = git
-        .run_any(repo, &argv, LOCAL, None)
-        .map_err(|e| e.to_string())?;
-    match out.status.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
-        _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
+pub fn fetch(
+    git: &Git,
+    repo: &Path,
+    remote: &str,
+    timeout: Duration,
+) -> std::result::Result<(), GitError> {
+    git.run(repo, &["fetch", "--quiet", "--no-tags", remote], timeout)
+        .map(drop)
+}
+
+/// Creates `name` and switches to it: from `from` without tracking it, or from HEAD.
+pub fn switch_new(
+    git: &Git,
+    repo: &Path,
+    name: &str,
+    from: Option<&str>,
+) -> std::result::Result<(), GitError> {
+    let mut argv = vec!["switch"];
+    if from.is_some() {
+        argv.push("--no-track");
     }
+    argv.extend(["-c", name]);
+    argv.extend(from);
+    git.run(repo, &argv, LOCAL).map(drop)
+}
+
+pub fn force_branch(
+    git: &Git,
+    repo: &Path,
+    name: &str,
+    to: &str,
+) -> std::result::Result<(), GitError> {
+    git.run(repo, &["branch", "-f", name, to], LOCAL).map(drop)
+}
+
+pub fn delete_branch(
+    git: &Git,
+    repo: &Path,
+    name: &str,
+    oid: &str,
+) -> std::result::Result<(), GitError> {
+    let full = format!("refs/heads/{name}");
+    git.run(repo, &["update-ref", "-d", &full, oid], LOCAL)?;
+    let section = format!("branch.{name}");
+    match git.run(repo, &["config", "--remove-section", &section], LOCAL) {
+        Ok(_) | Err(GitError::Failed { .. }) => {}
+        Err(e) => tracing::warn!(
+            branch = name,
+            "branch deleted, its config section stays: {e}"
+        ),
+    }
+    Ok(())
 }
 
 fn has_commit(git: &Git, repo: &Path, rev: &str) -> std::result::Result<bool, String> {
@@ -370,7 +403,7 @@ fn published_on(git: &Git, repo: &Path) -> std::result::Result<Option<String>, S
     if read(&["config", "--get", &key])?.is_none() {
         return Ok(None);
     }
-    if !is_ancestor(git, repo, "HEAD", "@{u}")? {
+    if !is_ancestor(git, repo, "HEAD", "@{u}").map_err(|e| e.to_string())? {
         return Ok(None);
     }
     let name = read(&["rev-parse", "--abbrev-ref", "@{u}"])?;
@@ -400,7 +433,7 @@ fn amend_refusal(git: &Git, repo: &Path, policy: &Policy) -> Option<String> {
             Ok(true) => {}
         }
         match is_ancestor(git, repo, "HEAD", &base) {
-            Err(why) => return Some(cannot(why)),
+            Err(why) => return Some(cannot(why.to_string())),
             Ok(true) => {
                 return Some(format!(
                     "the branch has no commit of its own: HEAD is already on {base}"
@@ -598,7 +631,7 @@ fn pick(git: &Git, repo: &Path, argv: &[&str], picks: usize) -> Result<OpOutcome
 }
 
 fn check_oid(oid: &str) -> Result<()> {
-    if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !crate::read::is_full_oid(oid) {
         return invalid("commit id", "not a full object id");
     }
     Ok(())
@@ -626,7 +659,7 @@ fn apply_patch(git: &Git, repo: &Path, patch: &[u8], reverse: bool) -> Result<Op
         f.write_all(b"\n")?;
     }
     f.flush()?;
-    let path = f.path().to_str().ok_or_else(|| Error::Invalid {
+    let file = f.path().to_str().ok_or_else(|| Error::Invalid {
         what: "patch file",
         reason: "temp path is not UTF-8".into(),
     })?;
@@ -634,7 +667,7 @@ fn apply_patch(git: &Git, repo: &Path, patch: &[u8], reverse: bool) -> Result<Op
     if reverse {
         argv.push("--reverse");
     }
-    argv.extend(["--", path]);
+    argv.extend(["--", file]);
     git.run(repo, &argv, LOCAL)?;
     Ok(OpOutcome::Done)
 }
@@ -677,7 +710,7 @@ fn check_remote(r: &str) -> Result<()> {
 }
 
 pub(crate) fn check_rev(r: &str) -> Result<()> {
-    if r.is_empty() || r.starts_with('-') || r.contains('\0') {
+    if !crate::read::is_rev(r) {
         return invalid("revision", "empty or starts with '-'");
     }
     Ok(())
@@ -713,8 +746,14 @@ pub fn blame(git: &Git, repo: &Path, rel_path: &str, timeout: Duration) -> Resul
     if rel_path.is_empty() || rel_path.contains('\0') {
         return invalid("path", "empty or contains a NUL byte");
     }
-    let argv = ["blame", "--line-porcelain", "--", rel_path];
-    let out = git.run(repo, &argv, timeout)?;
+    let argv = [
+        "--no-optional-locks",
+        "blame",
+        "--line-porcelain",
+        "--",
+        rel_path,
+    ];
+    let out = limit::run::<Error>(git, repo, &argv, timeout, ("the blame", limit::BLAME))?;
     Ok(parse_blame(&out.stdout)?)
 }
 

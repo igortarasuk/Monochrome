@@ -9,7 +9,7 @@ use crate::widgets::tree::{Expanded, Node, Row, flatten};
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-pub enum Section {
+pub(crate) enum Section {
     Conflicted,
     Staged,
     Unstaged,
@@ -17,13 +17,13 @@ pub enum Section {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Group {
+pub(crate) enum Group {
     Changes,
     Staged,
 }
 
 impl Group {
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Group::Changes => "Changes",
             Group::Staged => "Staged",
@@ -32,14 +32,14 @@ impl Group {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Layout {
+pub(crate) enum Layout {
     #[default]
     Tree,
     List,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum TreeId {
+pub(crate) enum TreeId {
     Section(Group),
     Dir(Group, String),
     File {
@@ -184,7 +184,7 @@ fn flat(list: Vec<Entry>) -> Vec<Node<TreeId>> {
         .collect()
 }
 
-pub fn build_tree(snapshot: &Snapshot, layout: Layout) -> Vec<Node<TreeId>> {
+pub(crate) fn build_tree(snapshot: &Snapshot, layout: Layout) -> Vec<Node<TreeId>> {
     let all = entries(snapshot);
     if all.is_empty() {
         return Vec::new();
@@ -216,7 +216,7 @@ pub fn build_tree(snapshot: &Snapshot, layout: Layout) -> Vec<Node<TreeId>> {
     }
 }
 
-pub fn tree_rows<S: BuildHasher>(
+pub(crate) fn tree_rows<S: BuildHasher>(
     nodes: &[Node<TreeId>],
     collapsed: &HashSet<TreeId, S>,
 ) -> Vec<Row<TreeId>> {
@@ -264,14 +264,14 @@ fn marks(nodes: &[Node<TreeId>]) -> (HashMap<TreeId, &'static str>, Vec<(Group, 
     (dots, groups)
 }
 
-pub fn first_file(nodes: &[Node<TreeId>]) -> Option<(Section, String)> {
+pub(crate) fn first_file(nodes: &[Node<TreeId>]) -> Option<(Section, String)> {
     nodes.iter().find_map(|n| match &n.id {
         TreeId::File { section, path, .. } => Some((*section, path.clone())),
         _ => first_file(&n.children),
     })
 }
 
-pub fn in_snapshot(snapshot: &Snapshot, section: Section, path: &str) -> bool {
+pub(crate) fn in_snapshot(snapshot: &Snapshot, section: Section, path: &str) -> bool {
     match section {
         Section::Conflicted => snapshot.conflicted.iter().any(|c| c.path == path),
         Section::Staged => snapshot.staged.iter().any(|c| c.path == path),
@@ -281,7 +281,7 @@ pub fn in_snapshot(snapshot: &Snapshot, section: Section, path: &str) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TreeDoc {
+pub(crate) struct TreeDoc {
     pub nodes: Arc<Vec<Node<TreeId>>>,
     pub rows: Vec<Row<TreeId>>,
     pub dots: Arc<HashMap<TreeId, &'static str>>,
@@ -290,19 +290,19 @@ pub struct TreeDoc {
 }
 
 impl TreeDoc {
-    pub fn count(&self, group: Group) -> usize {
+    pub(crate) fn count(&self, group: Group) -> usize {
         self.groups
             .iter()
             .find(|(g, _)| *g == group)
             .map_or(0, |(_, n)| *n)
     }
 
-    pub fn dot(&self, id: &TreeId) -> Option<&'static str> {
+    pub(crate) fn dot(&self, id: &TreeId) -> Option<&'static str> {
         self.dots.get(id).copied()
     }
 }
 
-pub fn tree_doc<S: BuildHasher>(
+pub(crate) fn tree_doc<S: BuildHasher>(
     snapshot: &Snapshot,
     collapsed: &HashSet<TreeId, S>,
     layout: Layout,
@@ -319,7 +319,7 @@ pub fn tree_doc<S: BuildHasher>(
     }
 }
 
-pub fn refold<S: BuildHasher>(doc: &TreeDoc, collapsed: &HashSet<TreeId, S>) -> TreeDoc {
+pub(crate) fn refold<S: BuildHasher>(doc: &TreeDoc, collapsed: &HashSet<TreeId, S>) -> TreeDoc {
     TreeDoc {
         rows: tree_rows(&doc.nodes, collapsed),
         ..doc.clone()

@@ -43,6 +43,7 @@ impl RepoView {
             repo: self.repo_id(),
             session: self.session.clone(),
             audit: self.wiring.audit.clone(),
+            gate: self.wiring.gate.clone(),
             now: 0,
             known: self.start.loaded.known(),
             sync: self.sync_dir(),
@@ -125,14 +126,14 @@ impl RepoView {
             None => Task::none(),
         };
         let prompt = match &m {
-            session::Msg::AgentStarted(id, r, _) => {
+            session::Msg::AgentStarted(id, _, r, _) => {
                 let mine = self.start.pending.take_if(|(p, _)| p == id);
                 mine.map(|(id, text)| (id, text, r.is_ok()))
             }
             _ => None,
         };
         let reload = match &m {
-            session::Msg::AgentStarted(id, r, _) => {
+            session::Msg::AgentStarted(id, _, r, _) => {
                 let fresh = self.session_page.model.agent(*id).is_some_and(|a| a.fresh);
                 if let (true, Err(e)) = (fresh, r) {
                     self.start.notice = Some(e.text.clone());
@@ -164,8 +165,8 @@ impl RepoView {
     fn sync_dir(&self) -> Option<std::path::PathBuf> {
         let data = self.db.as_deref()?.parent()?;
         let profile = self.session_page.window_launch_profile();
-        let home = crate::wiring::current().home;
-        let identity = mono_agents::harness::profiles::identity(profile.as_ref(), &home)?;
+        let home = &self.wiring.home;
+        let identity = mono_agents::harness::profiles::identity(profile.as_ref(), home)?;
         Some(mono_sync::local::dir(data, Some(identity.as_str())))
     }
 

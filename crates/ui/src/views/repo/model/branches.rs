@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use super::words::age;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Binding {
+pub(crate) enum Binding {
     Task {
         task: TaskId,
         identifier: Option<String>,
@@ -23,7 +23,7 @@ pub enum Binding {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Card {
+pub(crate) struct Card {
     pub name: String,
     pub oid: String,
     pub current: bool,
@@ -39,7 +39,7 @@ pub struct Card {
 }
 
 #[derive(Clone, Debug)]
-pub struct CardCtx<'a> {
+pub(crate) struct CardCtx<'a> {
     pub default: Option<&'a str>,
     pub merged: Option<bool>,
     pub binding: Binding,
@@ -47,7 +47,7 @@ pub struct CardCtx<'a> {
     pub now_unix: i64,
 }
 
-pub fn remotes_or_error<E: std::fmt::Display>(
+pub(crate) fn remotes_or_error<E: std::fmt::Display>(
     read: Result<Vec<RemoteBranch>, E>,
 ) -> (Vec<RemoteBranch>, Option<String>) {
     match read {
@@ -67,7 +67,7 @@ pub(super) fn when(t: OffsetDateTime) -> String {
     )
 }
 
-pub fn card(b: &Branch, ctx: CardCtx<'_>) -> Card {
+pub(crate) fn card(b: &Branch, ctx: CardCtx<'_>) -> Card {
     let default = ctx.default == Some(b.name.as_str());
     let tracking = match (&b.upstream, b.upstream_gone) {
         (_, true) => "upstream gone".to_owned(),
@@ -97,7 +97,7 @@ pub fn card(b: &Branch, ctx: CardCtx<'_>) -> Card {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteBranch {
+pub(crate) struct RemoteBranch {
     pub name: String,
     pub local: String,
     pub age: String,
@@ -105,7 +105,7 @@ pub struct RemoteBranch {
     pub subject: String,
 }
 
-pub fn remote_branch(b: &Branch, now_unix: i64) -> Option<RemoteBranch> {
+pub(crate) fn remote_branch(b: &Branch, now_unix: i64) -> Option<RemoteBranch> {
     let name = b.name.strip_prefix("refs/remotes/")?;
     let (_, local) = name.split_once('/')?;
     if local == "HEAD" {
@@ -121,7 +121,7 @@ pub fn remote_branch(b: &Branch, now_unix: i64) -> Option<RemoteBranch> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BranchDoc {
+pub(crate) struct BranchDoc {
     pub cards: Vec<Card>,
     pub remotes: Vec<RemoteBranch>,
     pub remote_error: Option<String>,
@@ -136,10 +136,10 @@ pub struct BranchDoc {
     pub roots_more: usize,
 }
 
-pub const MAX_ROOTS: usize = 30;
+pub(crate) const MAX_ROOTS: usize = 30;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OrphanRow {
+pub(crate) struct OrphanRow {
     pub branch: String,
     pub oid: String,
     pub merged: bool,
@@ -149,12 +149,12 @@ pub struct OrphanRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RootTask {
+pub(crate) struct RootTask {
     pub id: TaskId,
     pub label: String,
 }
 
-pub fn orphan_row(
+pub(crate) fn orphan_row(
     o: &Orphan,
     oid: &str,
     head: bool,
@@ -181,14 +181,14 @@ pub fn orphan_row(
     }
 }
 
-pub fn task_label(t: &Task) -> String {
+pub(crate) fn task_label(t: &Task) -> String {
     match &t.source {
         TaskSource::Linear { identifier, .. } => format!("[{identifier}] {}", t.title),
         TaskSource::Local => t.title.clone(),
     }
 }
 
-pub fn attach_block(t: &Task) -> Option<&'static str> {
+pub(crate) fn attach_block(t: &Task) -> Option<&'static str> {
     if t.tags.iter().any(|tag| tag == "canceled") {
         Some("the task is canceled")
     } else if t.stage == Stage::Verified {
@@ -198,7 +198,7 @@ pub fn attach_block(t: &Task) -> Option<&'static str> {
     }
 }
 
-pub fn root_tasks(mut roots: Vec<Task>) -> (Vec<RootTask>, usize) {
+pub(crate) fn root_tasks(mut roots: Vec<Task>) -> (Vec<RootTask>, usize) {
     roots.retain(|t| attach_block(t).is_none());
     roots.reverse();
     let more = roots.len().saturating_sub(MAX_ROOTS);

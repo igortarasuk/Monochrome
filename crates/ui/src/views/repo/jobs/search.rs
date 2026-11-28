@@ -14,7 +14,7 @@ use super::Session;
 
 const MAX_BYTES: u64 = 4 << 20;
 
-pub fn list_files(s: &Session) -> Result<Arc<Vec<PathBuf>>, String> {
+pub(crate) fn list_files(s: &Session) -> Result<Arc<Vec<PathBuf>>, String> {
     if !s.handle.tracked() {
         return Ok(Arc::new(search::walk_files(&s.root)));
     }
@@ -23,7 +23,7 @@ pub fn list_files(s: &Session) -> Result<Arc<Vec<PathBuf>>, String> {
         .map_err(mono_core::err::text)
 }
 
-pub fn list_files_in(s: &Session, tree: Option<&Path>) -> Result<Arc<Vec<PathBuf>>, String> {
+pub(crate) fn list_files_in(s: &Session, tree: Option<&Path>) -> Result<Arc<Vec<PathBuf>>, String> {
     let Some(tree) = tree else {
         return list_files(s);
     };
@@ -57,7 +57,7 @@ pub(super) fn read_text(root: &Path, rel: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub fn run(root: &Path, job: &SearchJob) -> Result<SearchOut, String> {
+pub(crate) fn run(root: &Path, job: &SearchJob) -> Result<SearchOut, String> {
     let limits = Limits {
         max_hits: crate::views::repo::model::MAX_HITS,
     };
@@ -76,12 +76,12 @@ pub fn run(root: &Path, job: &SearchJob) -> Result<SearchOut, String> {
     })
 }
 
-pub fn context(root: &Path, job: &ContextJob) -> Option<(Vec<(u32, String)>, u32)> {
+pub(crate) fn context(root: &Path, job: &ContextJob) -> Option<(Vec<(u32, String)>, u32)> {
     let text = read_text(root, &job.path)?;
     Some(line_range(&text, job.from, job.to))
 }
 
-pub fn replace(s: &Session, job: &ReplaceJob) -> (Result<Replaced, String>, u64) {
+pub(crate) fn replace(s: &Session, job: &ReplaceJob) -> (Result<Replaced, String>, u64) {
     let done = search::replace(&s.root, &job.files, &job.fields.query(), &job.replacement)
         .map_err(mono_core::err::text);
     let wait_for = match s.handle.refresh(&s.git) {

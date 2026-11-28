@@ -138,7 +138,7 @@ fn calls(r: &Rig) -> Vec<String> {
 
 fn pushed(r: &Rig) -> bool {
     r.w.git
-        .run(
+        .raw(
             &r.w.bare,
             &[
                 "rev-parse",

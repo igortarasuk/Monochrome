@@ -5,6 +5,7 @@ mod general;
 mod linear;
 mod notify;
 mod repos;
+mod state;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,9 +21,12 @@ use crate::domain::{Repo, RepoId};
 use crate::store::{self, Store, repos as repo_rows};
 
 pub use agents::{AgentSettings, Checkout, Chosen, GitIdentity, ProfileLine, parse_profile};
+#[cfg(test)]
+use audit::write_shrinking;
 pub use audit::{
-    AuditSettings, DEFAULT_UPSTREAM, Fault, SessionAudit, loopback, parse_rules, pin_to_project,
-    project_key, rules_for, stored_rules, stored_rules_marked, write_shrinking,
+    AuditSettings, DEFAULT_UPSTREAM, EditError, Fault, SessionAudit, edit_rules, edit_rules_marked,
+    loopback, parse_rules, pin_to_project, project_key, rules_for, stored_rules,
+    stored_rules_marked,
 };
 pub use env::{
     Branches, EnvKind, EnvLoad, EnvOp, EnvRow, EnvSettings, EnvValue, EnvVar, MASK_MIN, ScopeRows,
@@ -35,7 +39,10 @@ pub use linear::{
     LinearSettings, PLANNER as LINEAR_PLANNER, REFRESH_DEFAULT as LINEAR_REFRESH_DEFAULT,
 };
 pub use notify::NotifySettings;
+#[cfg(any(test, feature = "test-support"))]
+pub use repos::plant_shelf;
 pub use repos::{GroupMeta, RepositorySettings, Shelf};
+pub use state::{State, issue_labels};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
@@ -1027,13 +1034,7 @@ fn immediate<T>(
     f: impl FnOnce(&rusqlite::Connection) -> Result<T>,
 ) -> Result<T> {
     let store = settings.store();
-    let tx = rusqlite::Transaction::new_unchecked(
-        store.conn(),
-        rusqlite::TransactionBehavior::Immediate,
-    )?;
-    let out = f(&tx)?;
-    tx.commit()?;
-    Ok(out)
+    store::atomic(store.conn(), || f(store.conn()))
 }
 
 pub struct Settings {
@@ -1181,7 +1182,19 @@ impl Settings {
         })
     }
 
+    /// Writes one setting. The redaction rule list is refused: it changes only through
+    /// [`edit_rules`] and [`edit_rules_marked`], which hold the write lock around the read.
     pub fn write(&self, scope: &Scope, setting: Setting, value: &Parsed) -> Result<()> {
+        if setting == Setting::AuditRules {
+            return Err(Error::Invalid(format!(
+                "{} is changed through edit_rules",
+                setting.name()
+            )));
+        }
+        self.write_unlocked(scope, setting, value)
+    }
+
+    fn write_unlocked(&self, scope: &Scope, setting: Setting, value: &Parsed) -> Result<()> {
         setting.check_scope(scope)?;
         apply(self.store().conn(), scope, setting, &value.0)?;
         self.notify(setting.name(), scope);
@@ -1289,6 +1302,14 @@ fn apply(
         }
     }
     Ok(())
+}
+
+/// For tests of how a reader treats a row that stopped parsing: a typed write would refuse it.
+#[cfg(any(test, feature = "test-support"))]
+impl Setting {
+    pub fn plant(self, conn: &rusqlite::Connection, text: &str) -> store::Result<()> {
+        store::settings::set_text(conn, &Scope::Global.text(), self.name(), text)
+    }
 }
 
 #[cfg(test)]

@@ -36,13 +36,11 @@ struct Waiting<'a> {
 }
 
 fn first_free(lanes: &mut Vec<Option<Waiting<'_>>>) -> usize {
-    match lanes.iter().position(Option::is_none) {
-        Some(i) => i,
-        None => {
-            lanes.push(None);
-            lanes.len() - 1
-        }
+    if let Some(i) = lanes.iter().position(Option::is_none) {
+        return i;
     }
+    lanes.push(None);
+    lanes.len() - 1
 }
 
 pub fn layout(commits: &[Commit]) -> Graph {
@@ -64,13 +62,12 @@ pub fn layout(commits: &[Commit]) -> Graph {
             .map(|(i, _)| i)
             .collect();
         let tip = waiting.is_empty();
-        let (lane, colour) = match waiting.first() {
-            Some(&l) => (l, lanes[l].map_or(0, |w| w.colour)),
-            None => {
-                let l = first_free(&mut lanes);
-                next_colour += 1;
-                (l, next_colour - 1)
-            }
+        let (lane, colour) = if let Some(&l) = waiting.first() {
+            (l, lanes[l].map_or(0, |w| w.colour))
+        } else {
+            let l = first_free(&mut lanes);
+            next_colour += 1;
+            (l, next_colour - 1)
         };
         let through: Vec<Lane> = lanes
             .iter()
@@ -83,7 +80,7 @@ pub fn layout(commits: &[Commit]) -> Graph {
             })
             .collect();
 
-        let mut free_after: Vec<usize> = waiting.clone();
+        let mut free_after: Vec<usize> = waiting;
         let mut edges = Vec::with_capacity(c.parents.len());
         let mut claimed = false;
         for p in &c.parents {
@@ -361,7 +358,7 @@ mod tests {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            (seed % m as u64) as usize
+            usize::try_from(seed % u64::try_from(m).unwrap()).unwrap()
         };
         let mut out: Vec<Commit> = vec![c("c0", &[])];
         let mut heads = vec![0usize];

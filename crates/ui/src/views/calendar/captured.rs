@@ -6,7 +6,7 @@ use std::time::Duration;
 use mono_agents::linear::client::{Client, Secret};
 use mono_agents::linear::sprint::Which;
 use mono_core::settings::LinearSettings;
-use time::UtcOffset;
+use mono_core::zone::LocalZone;
 use time::macros::datetime;
 
 use super::jobs::fetch_with;
@@ -55,7 +55,7 @@ fn serve(listener: &TcpListener) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn doc(offset: UtcOffset) -> Result<Arc<SprintDoc>, Box<dyn std::error::Error>> {
+pub(crate) fn doc(zone: &LocalZone) -> Result<Arc<SprintDoc>, Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
     let server = std::thread::spawn(move || serve(&listener));
@@ -65,7 +65,7 @@ pub(crate) fn doc(offset: UtcOffset) -> Result<Arc<SprintDoc>, Box<dyn std::erro
         ..LinearSettings::default()
     };
     let now = datetime!(2026-10-16 08:00 UTC);
-    let got = fetch_with(&client, &linear, offset, now, Which::Active);
+    let got = fetch_with(&client, &linear, zone, now, Which::Active);
     match server.join() {
         Ok(result) => result?,
         Err(_) => return Err("the captured listener stopped".into()),
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn the_captured_cycle_is_read_through_the_real_client() {
-        let doc = doc(UtcOffset::UTC).unwrap();
+        let doc = doc(&LocalZone::utc()).unwrap();
         let cycle = doc.cycle.as_ref().unwrap();
         assert_eq!((cycle.number, cycle.name.as_str()), (76, "2026 | Week 42"));
         assert_eq!(doc.issues.len(), 18);

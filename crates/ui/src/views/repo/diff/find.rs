@@ -6,7 +6,7 @@ use super::{DiffDoc, Mode, Row};
 const MAX_LINES: usize = 10_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DiffHits {
+pub(crate) struct DiffHits {
     pub seq: u64,
     pub query: String,
     pub rows: [Vec<usize>; 2],
@@ -36,7 +36,7 @@ fn row_lines(row: &Row) -> [Option<usize>; 2] {
     }
 }
 
-pub fn search(doc: &DiffDoc, query: &str, seq: u64) -> DiffHits {
+pub(crate) fn search(doc: &DiffDoc, query: &str, seq: u64) -> DiffHits {
     let mut marks = HashMap::new();
     for (ix, line) in doc.lines.iter().enumerate() {
         let found = matches(&line.text, query);

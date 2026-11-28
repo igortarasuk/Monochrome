@@ -98,6 +98,8 @@ pub struct Session {
     events: mpsc::Receiver<SessionEvent>,
     input: Box<dyn Input>,
     recorder: Option<Recorder>,
+    /// The span the session was started in: what a call from another thread (the app's) acts in.
+    span: tracing::Span,
 }
 
 impl Session {
@@ -110,6 +112,7 @@ impl Session {
             events,
             input,
             recorder,
+            span: tracing::Span::current(),
         }
     }
 
@@ -122,6 +125,7 @@ impl Session {
     }
 
     pub fn send_images(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.send(text, images)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -130,6 +134,7 @@ impl Session {
     }
 
     pub fn control(&mut self, change: &Change) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.control(change)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -142,6 +147,7 @@ impl Session {
         request_id: &str,
         answer: &Permission,
     ) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.answer(request_id, answer)?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -150,6 +156,7 @@ impl Session {
     }
 
     pub fn interrupt(&mut self) -> std::io::Result<()> {
+        let _in = self.span.enter();
         let line = self.input.interrupt()?;
         if let Some(r) = &self.recorder {
             r.append(&line)?;
@@ -158,6 +165,7 @@ impl Session {
     }
 
     pub fn kill(&mut self) -> bool {
+        let _in = self.span.enter();
         self.input.kill()
     }
 
@@ -168,6 +176,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let _in = self.span.enter();
         let _ = self.input.kill();
     }
 }
@@ -195,8 +204,10 @@ pub(crate) struct Pumped {
 enum Line {
     Eof,
     Text(String),
-    Overlong,
+    Overlong(String),
 }
+
+const PREFIX_MAX: usize = 4096;
 
 fn read_line<R: BufRead>(r: &mut R, cap: usize) -> std::io::Result<Line> {
     let mut buf: Vec<u8> = Vec::new();
@@ -207,7 +218,7 @@ fn read_line<R: BufRead>(r: &mut R, cap: usize) -> std::io::Result<Line> {
         if chunk.is_empty() {
             return Ok(match (seen, over) {
                 (false, _) => Line::Eof,
-                (true, true) => Line::Overlong,
+                (true, true) => Line::Overlong(lossy(&buf)),
                 (true, false) => Line::Text(lossy(&buf)),
             });
         }
@@ -219,7 +230,10 @@ fn read_line<R: BufRead>(r: &mut R, cap: usize) -> std::io::Result<Line> {
         if !over {
             if buf.len() + take > cap {
                 over = true;
-                buf.clear();
+                let keep = PREFIX_MAX.min(cap);
+                buf.truncate(keep);
+                let room = keep - buf.len();
+                buf.extend_from_slice(&chunk[..take.min(room)]);
             } else {
                 buf.extend_from_slice(&chunk[..take]);
             }
@@ -227,7 +241,7 @@ fn read_line<R: BufRead>(r: &mut R, cap: usize) -> std::io::Result<Line> {
         r.consume(take + usize::from(found));
         if found {
             return Ok(if over {
-                Line::Overlong
+                Line::Overlong(lossy(&buf))
             } else {
                 Line::Text(lossy(&buf))
             });
@@ -263,6 +277,7 @@ pub(crate) struct Masks<'a> {
     pub vars: Option<&'a mono_core::redact::Rules>,
     pub files: Option<&'a mono_core::redact::Rules>,
     pub raw: Option<&'a dyn Fn(&str)>,
+    pub overlong: Option<&'a dyn Fn(&str)>,
 }
 
 #[derive(Default)]
@@ -359,7 +374,10 @@ pub(crate) fn pump_masked<R: BufRead>(
                 };
                 reads.line(files, l)
             }
-            Ok(Line::Overlong) => {
+            Ok(Line::Overlong(prefix)) => {
+                if let Some(tap) = masks.overlong {
+                    tap(&prefix);
+                }
                 let message = format!("a line over {LINE_MAX} bytes was dropped");
                 if !emit(SessionEvent::Error { message }) {
                     return Pumped {
@@ -390,8 +408,10 @@ pub(crate) fn pump_masked<R: BufRead>(
         let parsed = parse(&line);
         if let (Some(r), Some(events)) = (&recorder, &parsed) {
             for e in events {
-                if let SessionEvent::Started { session, .. } = e {
-                    let _ = r.append_conversation(session);
+                if let SessionEvent::Started { session, .. } = e
+                    && let Err(e) = r.append_conversation(session)
+                {
+                    tracing::warn!("conversation id not recorded: {e}");
                 }
             }
         }

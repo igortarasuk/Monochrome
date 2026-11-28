@@ -7,7 +7,7 @@ use super::super::branch_view::local_row;
 use super::super::model::fixtures::{linear, on_feature, open_mr, orphan};
 use super::super::model::{Gen, MrEnd, MrLink, OpEnd};
 use super::*;
-use crate::views::repo::jobs::Pool;
+use crate::pool::Pool;
 use mono_core::events::{Bus, Event};
 
 const L: Look = Look::DEFAULT;
@@ -21,8 +21,9 @@ fn view_with(model: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)
@@ -303,7 +304,7 @@ fn a_tooltip_is_the_kit_tip_box_shown_on_hover_only() {
         ui.find("the branch is not merged").is_err(),
         "hidden at rest"
     );
-    let mut tip_ui = simulator(crate::kit::button::tip_box::<Msg>(
+    let mut tip_ui = simulator(crate::kit::tip::tip_box::<Msg>(
         L,
         "the branch is not merged".into(),
     ));
@@ -534,8 +535,9 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
         "repo".into(),
         dir.join("repo"),
         Some(db),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     pump(&mut v, |v| v.boot());
     (v, rt, task.id)
@@ -600,7 +602,7 @@ fn a_create_mr_that_cannot_push_ends_as_a_card_and_frees_the_panel() {
     let git = crate::testing::isolated_git(&dir.path().join("home"));
     let work = dir.path().join("repo");
     let run = |argv: &[&str]| {
-        git.run(&work, argv, std::time::Duration::from_secs(30))
+        git.raw(&work, argv, std::time::Duration::from_secs(30))
             .unwrap();
     };
     run(&["switch", "-q", "feat"]);

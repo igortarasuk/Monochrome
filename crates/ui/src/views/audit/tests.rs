@@ -1,3 +1,4 @@
+use crate::wiring::Trust;
 use std::sync::Arc;
 
 use mono_agents::audit::{AuditStore, Entry, Kind, Source};
@@ -23,7 +24,12 @@ fn page(store: Option<Arc<AuditStore>>) -> (AuditView, tokio::runtime::Runtime) 
         .enable_time()
         .build()
         .unwrap();
-    let v = AuditView::new(Pool(rt.handle().clone()), store, None, UtcOffset::UTC);
+    let v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::audited(store),
+        None,
+        LocalZone::utc(),
+    );
     (v, rt)
 }
 
@@ -51,15 +57,15 @@ fn the_jobs_read_the_stream_a_path_what_arrived_and_one_event() {
     let b = add(&s, "ls", None);
     s.flush().unwrap();
     let now = datetime!(2026-10-20 12:00 UTC);
-    let all = jobs::query(Some(&s), &Query::default(), None, now, UtcOffset::UTC).unwrap();
+    let all = jobs::query(Some(&s), &Query::default(), None, now, &LocalZone::utc()).unwrap();
     assert_eq!(all.iter().map(|h| h.id).collect::<Vec<_>>(), [b, a]);
     let why = Query {
         path: Some("/w/acme/src/a.rs".into()),
         ..Query::default()
     };
-    let hits = jobs::query(Some(&s), &why, None, now, UtcOffset::UTC).unwrap();
+    let hits = jobs::query(Some(&s), &why, None, now, &LocalZone::utc()).unwrap();
     assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), [a]);
-    let since = jobs::live(Some(&s), &Query::default(), a, now, UtcOffset::UTC).unwrap();
+    let since = jobs::live(Some(&s), &Query::default(), a, now, &LocalZone::utc()).unwrap();
     assert_eq!(since.iter().map(|h| h.id).collect::<Vec<_>>(), [b]);
     let d = jobs::detail(Some(&s), a).unwrap().unwrap();
     assert!(
@@ -67,11 +73,11 @@ fn the_jobs_read_the_stream_a_path_what_arrived_and_one_event() {
         "as stored: redacted"
     );
     assert_eq!(
-        jobs::query(None, &Query::default(), None, now, UtcOffset::UTC),
+        jobs::query(None, &Query::default(), None, now, &LocalZone::utc()),
         Err(jobs::NO_ARCHIVE.into())
     );
     assert_eq!(jobs::detail(None, 1), Err(jobs::NO_ARCHIVE.into()));
-    assert!(jobs::live(None, &Query::default(), 0, now, UtcOffset::UTC).is_err());
+    assert!(jobs::live(None, &Query::default(), 0, now, &LocalZone::utc()).is_err());
 }
 
 #[test]
@@ -108,7 +114,14 @@ fn the_commit_after_an_event_is_the_earliest_later_one() {
         None
     );
     assert!(
-        jobs::commit(None, &root, None, "yesterday").is_err(),
+        jobs::commit(
+            None,
+            &crate::testing::git_search(),
+            &root,
+            None,
+            "yesterday"
+        )
+        .is_err(),
         "a bad stamp"
     );
 }
@@ -390,7 +403,12 @@ fn a_pause_in_typing_ends_with_the_settle_message_itself() {
         .enable_time()
         .build()
         .unwrap();
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, None, UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        None,
+        LocalZone::utc(),
+    );
     let _guard = rt.enter();
     let (t, _) = v.apply(M::Text("curl".into()));
     let ticket = v.model.generation();
@@ -420,8 +438,8 @@ fn a_broken_archive_fails_every_read_with_the_stores_words() {
         ..Query::default()
     };
     for q in [Query::default(), by_path] {
-        assert!(jobs::query(Some(&s), &q, None, now, UtcOffset::UTC).is_err());
-        assert!(jobs::live(Some(&s), &q, 0, now, UtcOffset::UTC).is_err());
+        assert!(jobs::query(Some(&s), &q, None, now, &LocalZone::utc()).is_err());
+        assert!(jobs::live(Some(&s), &q, 0, now, &LocalZone::utc()).is_err());
     }
     assert!(jobs::detail(Some(&s), 1).is_err());
 }
@@ -463,9 +481,9 @@ fn a_pool_that_is_gone_ends_every_effect_with_its_own_words() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let pool = Pool(rt.handle().clone());
+    let pool = Pool::new(rt.handle().clone());
     drop(rt);
-    let mut v = AuditView::new(pool, None, None, UtcOffset::UTC);
+    let mut v = AuditView::new(pool, Trust::default(), None, LocalZone::utc());
     let effects = [
         Effect::Query {
             generation: 1,
@@ -759,10 +777,10 @@ fn a_rule_made_from_a_stored_request_masks_the_next_one_through_the_proxy() {
             .build()
             .unwrap();
         let v = AuditView::new(
-            Pool(page_rt.handle().clone()),
-            Some(s.clone()),
+            Pool::new(page_rt.handle().clone()),
+            Trust::audited(Some(s.clone())),
             Some(db.clone()),
-            UtcOffset::UTC,
+            LocalZone::utc(),
         );
         (v, page_rt)
     };
@@ -859,7 +877,9 @@ fn a_refused_stored_rule_list_reads_marked_and_saves_without_the_rule() {
     stored.insert(0, bad);
     let text = serde_json::to_string(&serde_json::to_string(&stored).unwrap()).unwrap();
     let store = mono_core::store::Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
     drop(store);
     let settings = Settings::open_at(&db).unwrap();
     assert!(SessionAudit::load(&settings, &Scope::Global).is_err());
@@ -954,7 +974,12 @@ fn the_rules_page_shows_the_list_and_its_form_sends_what_is_typed() {
         .build()
         .unwrap();
     let db = dir.path().join("settings.db");
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1181,7 +1206,12 @@ fn the_test_hits_are_a_virtual_list_and_only_the_visible_rows_are_built() {
         .build()
         .unwrap();
     let db = dir.path().join("settings.db");
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1219,7 +1249,12 @@ fn the_rules_page_re_masks_the_archive_off_the_ui_thread_and_says_what_changed()
         .unwrap();
     let db = dir.path().join("monochrome.db");
     let s = store(dir.path());
-    let mut v = AuditView::new(Pool(rt.handle().clone()), Some(s), Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::audited(Some(s)),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1254,7 +1289,12 @@ fn rules_page() -> (AuditView, tokio::runtime::Runtime, tempfile::TempDir) {
         .build()
         .unwrap();
     let db = dir.path().join("settings.db");
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1582,7 +1622,12 @@ fn the_rules_page_words_every_state_it_can_be_in() {
         .build()
         .unwrap();
     let db = dir.path().join("settings.db");
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let _ = v.apply(M::Section(super::shape::Section::Rules));
     let shows = |v: &AuditView, text: &str| {
@@ -1687,7 +1732,12 @@ fn a_press_on_a_rules_switch_asks_to_toggle_that_rule() {
         .build()
         .unwrap();
     let db = dir.path().join("settings.db");
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1720,7 +1770,12 @@ fn a_secret_rule_is_drawn_above_an_allow_placed_first_and_says_so() {
     list.extend(base.iter().cloned());
     list.push(Rule::new("db-mask", Match::Secret("db".into())));
     jobs::save_rules(Some(&db), None, &base, &list).unwrap();
-    let mut v = AuditView::new(Pool(rt.handle().clone()), None, Some(db), UtcOffset::UTC);
+    let mut v = AuditView::new(
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
+        Some(db),
+        LocalZone::utc(),
+    );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
     settle(&mut v, t);
@@ -1755,13 +1810,15 @@ fn the_rules_page_marks_a_refused_stored_rule_and_removing_it_saves() {
     stored.insert(0, bad);
     let text = serde_json::to_string(&serde_json::to_string(&stored).unwrap()).unwrap();
     let store = mono_core::store::Store::open(&db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
     drop(store);
     let mut v = AuditView::new(
-        Pool(rt.handle().clone()),
-        None,
+        Pool::new(rt.handle().clone()),
+        Trust::default(),
         Some(db.clone()),
-        UtcOffset::UTC,
+        LocalZone::utc(),
     );
     open(&mut v);
     let (t, _) = v.apply(M::Section(super::shape::Section::Rules));
@@ -1786,7 +1843,9 @@ fn the_rules_page_marks_a_refused_stored_rule_and_removing_it_saves() {
 fn store_rules_row(db: &std::path::Path, list: &[mono_core::redact::Rule]) {
     let text = serde_json::to_string(&serde_json::to_string(list).unwrap()).unwrap();
     let store = mono_core::store::Store::open(db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
 }
 
 #[test]

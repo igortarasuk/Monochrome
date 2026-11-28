@@ -1,22 +1,22 @@
 use mono_git::parse::diff::{FileDiff, Hunk, Line, LineKind};
 use mono_git::read::CONTEXT;
 
-pub const MORE: u32 = 10;
+pub(crate) const MORE: u32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
+pub(crate) enum Side {
     Top,
     Bottom,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Text {
+pub(crate) struct Text {
     pub lines: Vec<Vec<u8>>,
     pub no_newline: bool,
 }
 
 impl Text {
-    pub fn of(bytes: &[u8]) -> Self {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
         if bytes.is_empty() {
             return Self::default();
         }
@@ -28,7 +28,7 @@ impl Text {
         }
     }
 
-    pub fn count(&self) -> u32 {
+    pub(crate) fn count(&self) -> u32 {
         u32::try_from(self.lines.len()).unwrap_or(u32::MAX)
     }
 }

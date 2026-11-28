@@ -12,7 +12,7 @@ use super::{Effect, ErrorCard, Primary, RepoModel, WorkspaceTab};
 const URL_MAX: usize = 2048;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MrAsk {
+pub(crate) struct MrAsk {
     pub generation: u64,
     pub branch: String,
     pub title: String,
@@ -24,8 +24,7 @@ pub struct MrAsk {
 }
 
 #[derive(Clone, Debug)]
-pub struct MrJob {
-    pub generation: u64,
+pub(crate) struct MrJob {
     pub branch: String,
     pub policy: Policy,
     pub base: String,
@@ -35,14 +34,14 @@ pub struct MrJob {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MrLink {
+pub(crate) struct MrLink {
     pub branch: String,
     pub number: u64,
     pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MrEnd {
+pub(crate) struct MrEnd {
     pub end: OpEnd,
     pub created: Option<MrLink>,
 }
@@ -102,27 +101,27 @@ pub(super) fn is_web_url(url: &str) -> bool {
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-pub fn failure(e: &CreateMrError) -> ErrorCard {
+pub(crate) fn failure(e: &CreateMrError) -> ErrorCard {
     ErrorCard::plain("Create MR failed", redact(&e.to_string()))
 }
 
 impl RepoModel {
-    pub fn mr_ask(&self) -> Option<&MrAsk> {
+    pub(crate) fn mr_ask(&self) -> Option<&MrAsk> {
         self.confirm_mr.as_ref()
     }
 
-    pub fn mr_link(&self) -> Option<&MrLink> {
+    pub(crate) fn mr_link(&self) -> Option<&MrLink> {
         let HeadState::OnBranch { name } = &self.snapshot.as_ref()?.head else {
             return None;
         };
         self.mr_link.as_ref().filter(|l| l.branch == *name)
     }
 
-    pub fn mr_running(&self) -> bool {
+    pub(crate) fn mr_running(&self) -> bool {
         matches!(&self.pending, Some(p) if p.op == Op::CreateMr && !p.finished)
     }
 
-    pub fn branches_live(&self) -> bool {
+    pub(crate) fn branches_live(&self) -> bool {
         self.branches.live(self.latest()).is_some()
     }
 
@@ -144,7 +143,7 @@ impl RepoModel {
         })
     }
 
-    pub fn current_mr(&self) -> Option<&MergeRequest> {
+    pub(crate) fn current_mr(&self) -> Option<&MergeRequest> {
         let HeadState::OnBranch { name } = &self.snapshot.as_ref()?.head else {
             return None;
         };
@@ -261,7 +260,6 @@ impl RepoModel {
             finished: false,
         });
         vec![Effect::PushMr(Box::new(MrJob {
-            generation,
             branch: ask.branch,
             policy,
             base: ask.base.trim().to_owned(),
@@ -583,7 +581,6 @@ mod tests {
         m.update(Msg::MrBase(" release ".into()));
         let fx = answer(&mut m, 1, true);
         let j = job(&fx);
-        assert_eq!(j.generation, 1);
         assert_eq!(j.branch, "feat/x");
         assert_eq!((j.title.as_str(), j.base.as_str()), ("fix it", "release"));
         assert_eq!(

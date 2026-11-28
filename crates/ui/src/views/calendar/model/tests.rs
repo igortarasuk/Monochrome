@@ -6,8 +6,9 @@ use mono_core::rules::plan_draft::Check;
 use mono_core::rules::planning::PlanSource;
 use mono_core::rules::sprint::{Cycle, SprintIssue, StateKind, WorkflowState};
 use mono_core::store::planning::Entry;
+use mono_core::zone::LocalZone;
 use time::macros::{date, datetime};
-use time::{Date, OffsetDateTime, UtcOffset};
+use time::{Date, OffsetDateTime};
 
 use super::detail::*;
 use super::doc::*;
@@ -127,7 +128,7 @@ pub(crate) fn sample_doc() -> SprintDoc {
     labels[2].is_group = true;
     labels[3].team = Some("t2".into());
     let settings = SprintSettings { target: 40 };
-    build_doc(sample_sprint(), &labels, settings, UtcOffset::UTC, NOW)
+    build_doc(sample_sprint(), &labels, settings, &LocalZone::utc(), NOW)
 }
 
 pub(crate) fn calendar() -> CalendarModel {
@@ -239,7 +240,13 @@ fn a_long_cycle_keeps_five_columns_and_puts_later_days_aside() {
         Some(date!(2026 - 10 - 21)),
         Some(2),
     ));
-    let d = build_doc(sprint, &[], SprintSettings::default(), UtcOffset::UTC, NOW);
+    let d = build_doc(
+        sprint,
+        &[],
+        SprintSettings::default(),
+        &LocalZone::utc(),
+        NOW,
+    );
     assert_eq!(d.plan.days.len(), 5);
     assert!(d.plan.unscheduled.iter().any(|i| i.identifier == "ENG-8"));
     assert_eq!(d.placed_day(d.issue("id-8").unwrap()), None);
@@ -278,7 +285,13 @@ fn a_done_card_off_its_due_day_says_when_it_was_due() {
     let late = &mut sprint.issues[2];
     late.due = Some(date!(2026 - 10 - 09));
     late.completed_at = Some(datetime!(2026-10-13 10:00 UTC));
-    let d = build_doc(sprint, &[], SprintSettings::default(), UtcOffset::UTC, NOW);
+    let d = build_doc(
+        sprint,
+        &[],
+        SprintSettings::default(),
+        &LocalZone::utc(),
+        NOW,
+    );
     let i = d.issue("id-3").unwrap();
     assert_eq!(done_off_due(&d, i), Some((date!(2026 - 10 - 09), true)));
     assert_eq!(done_off_due(&d, d.issue("id-1").unwrap()), None);
@@ -367,7 +380,13 @@ fn an_issue_that_left_the_cycle_closes_its_panel() {
     let mut m = selected("id-1");
     let mut sprint = sample_sprint();
     sprint.issues.remove(0);
-    let doc = build_doc(sprint, &[], SprintSettings::default(), UtcOffset::UTC, NOW);
+    let doc = build_doc(
+        sprint,
+        &[],
+        SprintSettings::default(),
+        &LocalZone::utc(),
+        NOW,
+    );
     m.update(Msg::Action(A::Refresh));
     loaded(&mut m, 2, Which::Active, doc);
     assert!(m.selected.is_none());
@@ -479,7 +498,13 @@ fn closing_needs_a_comment_and_starts_an_unstarted_issue() {
 fn a_team_without_a_done_state_cannot_close() {
     let mut sprint = sample_sprint();
     sprint.states.retain(|s| s.kind != StateKind::Completed);
-    let doc = build_doc(sprint, &[], SprintSettings::default(), UtcOffset::UTC, NOW);
+    let doc = build_doc(
+        sprint,
+        &[],
+        SprintSettings::default(),
+        &LocalZone::utc(),
+        NOW,
+    );
     let mut m = selected("id-1");
     m.update(Msg::Action(A::Refresh));
     loaded(&mut m, 2, Which::Active, doc);
@@ -1849,7 +1874,7 @@ fn subtasks_share_their_epic_colour_and_epics_get_distinct_ones() {
         sprint,
         &[],
         super::doc::SprintSettings { target: 40 },
-        UtcOffset::UTC,
+        &LocalZone::utc(),
         NOW,
     );
     let tones = &doc.parent_tones;
@@ -1944,4 +1969,18 @@ fn a_plan_for_another_cycle_brings_that_cycle_up() {
         ),
         "{fx:?}"
     );
+}
+
+#[test]
+fn today_follows_the_zone_on_both_sides_of_midnight_and_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    let today = |now| {
+        build_doc(sample_sprint(), &[], SprintSettings::default(), &kyiv, now)
+            .today()
+            .to_string()
+    };
+    assert_eq!(today(datetime!(2026-01-15 21:59:59 UTC)), "2026-01-15");
+    assert_eq!(today(datetime!(2026-01-15 22:00 UTC)), "2026-01-16");
+    assert_eq!(today(datetime!(2026-07-15 20:59:59 UTC)), "2026-07-15");
+    assert_eq!(today(datetime!(2026-07-15 21:00 UTC)), "2026-07-16");
 }

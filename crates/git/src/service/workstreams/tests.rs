@@ -257,7 +257,7 @@ fn create_worktree_for_task(
         stage: Stage::Doing,
     };
     match workstreams::insert(store.conn(), &w) {
-        Ok(_) => Ok(w),
+        Ok(()) => Ok(w),
         Err(row) => Err(refuse_task_row(git, repo, (path, &name, &oid), row)),
     }
 }

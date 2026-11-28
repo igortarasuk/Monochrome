@@ -7,64 +7,63 @@ use iced::Color;
 use iced::theme::Palette;
 use mono_core::settings::{FileIcons, GeneralSettings, Theme};
 
-pub mod motion;
+pub(crate) mod motion;
 
-pub const BG: u32 = 0x1c1b19;
-pub const SURFACE: u32 = 0x161513;
-pub const BG_BLACK: u32 = 0x100f0e;
-pub const SURFACE_BLACK: u32 = 0x0b0a09;
-pub const SURFACE_HI: u32 = 0x23211e;
-pub const SURFACE_HI_BLACK: u32 = 0x1d1b19;
-pub const BORDER: u32 = 0x2c2a26;
-pub const BORDER_STRONG: u32 = 0x3d3a35;
-pub const BORDER_BLACK: u32 = 0x211f1c;
-pub const BORDER_STRONG_BLACK: u32 = 0x34312d;
-pub const TEXT: u32 = 0xc9c4bc;
-pub const TEXT_STRONG: u32 = 0xefebe4;
-pub const TEXT_MUTED: u32 = 0x948e85;
-pub const TEXT_FAINT: u32 = 0x67625b;
-pub const DIFF_HEADER_BG: u32 = 0x23211e;
-pub const ACCENT: u32 = 0x8e9cf5;
-pub const ACCENT_TEXT: u32 = 0x161513;
-pub const ACCENT_TEXT_BLACK: u32 = 0x0b0a09;
-pub const BG_SELECTED: u32 = 0x34312d;
-pub const BG_SELECTED_BLACK: u32 = 0x2b2925;
+pub(crate) const BG: u32 = 0x1c1b19;
+pub(crate) const SURFACE: u32 = 0x161513;
+pub(crate) const BG_BLACK: u32 = 0x100f0e;
+pub(crate) const SURFACE_BLACK: u32 = 0x0b0a09;
+pub(crate) const SURFACE_HI: u32 = 0x23211e;
+pub(crate) const SURFACE_HI_BLACK: u32 = 0x1d1b19;
+pub(crate) const BORDER: u32 = 0x2c2a26;
+pub(crate) const BORDER_STRONG: u32 = 0x3d3a35;
+pub(crate) const BORDER_BLACK: u32 = 0x211f1c;
+pub(crate) const BORDER_STRONG_BLACK: u32 = 0x34312d;
+pub(crate) const TEXT: u32 = 0xc9c4bc;
+pub(crate) const TEXT_STRONG: u32 = 0xefebe4;
+pub(crate) const TEXT_MUTED: u32 = 0x948e85;
+pub(crate) const TEXT_FAINT: u32 = 0x67625b;
+pub(crate) const ACCENT: u32 = 0x8e9cf5;
+pub(crate) const ACCENT_TEXT: u32 = 0x161513;
+pub(crate) const ACCENT_TEXT_BLACK: u32 = 0x0b0a09;
+pub(crate) const BG_SELECTED: u32 = 0x34312d;
+pub(crate) const BG_SELECTED_BLACK: u32 = 0x2b2925;
 
-pub const ADDED: u32 = 0x74c27a;
-pub const REMOVED: u32 = 0xef6b5f;
-pub const MODIFIED: u32 = 0xe48c34;
-pub const UNTRACKED: u32 = 0xa39b8f;
-pub const TAG: u32 = 0xa992cf;
-pub const LANES: [u32; 8] = [
+pub(crate) const ADDED: u32 = 0x74c27a;
+pub(crate) const REMOVED: u32 = 0xef6b5f;
+pub(crate) const MODIFIED: u32 = 0xe48c34;
+pub(crate) const UNTRACKED: u32 = 0xa39b8f;
+pub(crate) const TAG: u32 = 0xa992cf;
+pub(crate) const LANES: [u32; 8] = [
     0xd4c48e, 0xb5b06a, 0xa9c48a, 0x8fc0a6, 0x7fbdb4, 0xb9a3d6, 0xcf9fc9, 0xb08aa8,
 ];
-pub const EPICS: [u32; 8] = [
+pub(crate) const EPICS: [u32; 8] = [
     0xd8c879, 0x79d8d0, 0xd879d8, 0xb0d879, 0x79b8d8, 0xd879a8, 0x79d8a8, 0xa079d8,
 ];
-pub const COMMIT: u32 = 0xd6b98a;
-pub const ERROR: u32 = REMOVED;
-pub const INFO: u32 = 0x0061_afef;
+pub(crate) const COMMIT: u32 = 0xd6b98a;
+pub(crate) const ERROR: u32 = REMOVED;
+pub(crate) const INFO: u32 = 0x0061_afef;
 
-pub const WAITING: u32 = 0xe8cc4a;
-pub const QUESTION: u32 = 0xe08fb0;
-pub const WARNING: u32 = WAITING;
-pub const WORKING: u32 = ACCENT;
-pub const DONE: u32 = ADDED;
-pub const FAILED: u32 = REMOVED;
-pub const IDLE: u32 = TEXT_MUTED;
+pub(crate) const WAITING: u32 = 0xe8cc4a;
+pub(crate) const QUESTION: u32 = 0xe08fb0;
+pub(crate) const WARNING: u32 = WAITING;
+pub(crate) const WORKING: u32 = ACCENT;
+pub(crate) const DONE: u32 = ADDED;
+pub(crate) const FAILED: u32 = REMOVED;
+pub(crate) const IDLE: u32 = TEXT_MUTED;
 
-pub const SYN_KEYWORD: u32 = 0xc678dd;
-pub const SYN_STRING: u32 = 0x98c379;
-pub const SYN_NUMBER: u32 = 0xd19a66;
-pub const SYN_TYPE: u32 = 0xe5c07b;
-pub const SYN_FUNCTION: u32 = 0x61afef;
-pub const SYN_PROPERTY: u32 = 0xe57d85;
-pub const SYN_COMMENT: u32 = 0x969696;
-pub const SYN_PUNCT: u32 = 0xabb2bf;
-pub const SYN_TAG: u32 = 0xe57d85;
-pub const SYN_ATTRIBUTE: u32 = 0xd19a66;
+pub(crate) const SYN_KEYWORD: u32 = 0xc678dd;
+pub(crate) const SYN_STRING: u32 = 0x98c379;
+pub(crate) const SYN_NUMBER: u32 = 0xd19a66;
+pub(crate) const SYN_TYPE: u32 = 0xe5c07b;
+pub(crate) const SYN_FUNCTION: u32 = 0x61afef;
+pub(crate) const SYN_PROPERTY: u32 = 0xe57d85;
+pub(crate) const SYN_COMMENT: u32 = 0x969696;
+pub(crate) const SYN_PUNCT: u32 = 0xabb2bf;
+pub(crate) const SYN_TAG: u32 = 0xe57d85;
+pub(crate) const SYN_ATTRIBUTE: u32 = 0xd19a66;
 #[cfg(test)]
-pub(crate) const CHROME: [u32; 19] = [
+pub(crate) const CHROME: [u32; 18] = [
     BG,
     SURFACE,
     SURFACE_HI,
@@ -76,7 +75,6 @@ pub(crate) const CHROME: [u32; 19] = [
     TEXT_STRONG,
     TEXT_MUTED,
     TEXT_FAINT,
-    DIFF_HEADER_BG,
     BG_BLACK,
     SURFACE_BLACK,
     SURFACE_HI_BLACK,
@@ -99,14 +97,14 @@ pub(crate) const SYNTAX: [u32; 10] = [
     SYN_ATTRIBUTE,
 ];
 
-pub const DIFF_TINT: f32 = 0.14;
-pub const DIFF_WORD_TINT: f32 = 0.32;
-pub const CONFLICT_TINT: f32 = 0.18;
-pub const SELECTION_TINT: f32 = 0.22;
-pub const RAISED_SHADOW_ALPHA: f32 = 0.35;
+pub(crate) const DIFF_TINT: f32 = 0.14;
+pub(crate) const DIFF_WORD_TINT: f32 = 0.32;
+pub(crate) const CONFLICT_TINT: f32 = 0.18;
+pub(crate) const SELECTION_TINT: f32 = 0.22;
+pub(crate) const RAISED_SHADOW_ALPHA: f32 = 0.35;
 const RAISED_SHADOW: (f32, f32) = (2.0, 4.0);
 
-pub fn raised_shadow() -> iced::Shadow {
+pub(crate) fn raised_shadow() -> iced::Shadow {
     iced::Shadow {
         color: Color {
             a: RAISED_SHADOW_ALPHA,
@@ -117,18 +115,18 @@ pub fn raised_shadow() -> iced::Shadow {
     }
 }
 
-pub const ENDED_ALPHA: f32 = 0.55;
-pub const PLATE_FILL_ALPHA: f32 = 0.2;
-pub const PLATE_RING_ALPHA: f32 = 0.6;
-pub const DIM_ALPHA: f32 = 0.45;
+pub(crate) const ENDED_ALPHA: f32 = 0.55;
+pub(crate) const PLATE_FILL_ALPHA: f32 = 0.2;
+pub(crate) const PLATE_RING_ALPHA: f32 = 0.6;
+pub(crate) const DIM_ALPHA: f32 = 0.45;
 
-pub const CURSOR_ALPHA: f32 = 0.6;
+pub(crate) const CURSOR_ALPHA: f32 = 0.6;
 
-pub const DISABLED: f32 = 0.4;
-pub const LANE_DIM: f32 = 0.55;
+pub(crate) const DISABLED: f32 = 0.4;
+pub(crate) const LANE_DIM: f32 = 0.55;
 
-pub const UI_FONT: &str = "IBM Plex Sans";
-pub const MONO_FONT: &str = "JetBrains Mono";
+pub(crate) const UI_FONT: &str = "IBM Plex Sans";
+pub(crate) const MONO_FONT: &str = "JetBrains Mono";
 pub(crate) const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
@@ -138,9 +136,9 @@ pub(crate) const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf"),
 ];
-pub const MAX_PAD: f32 = 8.0;
-pub const DOC_PAD: f32 = 24.0;
-pub const DOC_CODE_PAD: f32 = 12.0;
+pub(crate) const MAX_PAD: f32 = 8.0;
+pub(crate) const DOC_PAD: f32 = 24.0;
+pub(crate) const DOC_CODE_PAD: f32 = 12.0;
 
 const HEADER: f32 = 36.0;
 const TAB: f32 = 34.0;
@@ -161,7 +159,7 @@ const BOX_FONT: f32 = 14.0;
 const TEXT_FONT: f32 = 13.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
+pub(crate) struct Look {
     pub black: bool,
     pub ui: f32,
     pub mono: f32,
@@ -192,12 +190,12 @@ impl Default for Look {
 }
 
 impl Look {
-    pub const DEFAULT: Look = DEFAULT_LOOK;
-    pub const WRAP_LINES: usize = 8;
+    pub(crate) const DEFAULT: Look = DEFAULT_LOOK;
+    pub(crate) const WRAP_LINES: usize = 8;
 }
 
 impl Look {
-    pub fn of(g: &GeneralSettings) -> Self {
+    pub(crate) fn of(g: &GeneralSettings) -> Self {
         Self {
             black: g.theme == Theme::Black,
             ui: f32::from(g.ui_font_size),
@@ -219,93 +217,93 @@ impl Look {
         (px * self.ui / TEXT_FONT).round()
     }
 
-    pub fn header(self) -> f32 {
+    pub(crate) fn header(self) -> f32 {
         self.boxed(HEADER)
     }
 
-    pub fn tab(self) -> f32 {
+    pub(crate) fn tab(self) -> f32 {
         self.boxed(TAB)
     }
 
-    pub fn row_h(self) -> f32 {
+    pub(crate) fn row_h(self) -> f32 {
         self.boxed(ROW)
     }
 
-    pub fn row2(self) -> f32 {
+    pub(crate) fn row2(self) -> f32 {
         self.boxed(ROW2)
     }
 
-    pub fn ctrl(self) -> f32 {
+    pub(crate) fn ctrl(self) -> f32 {
         self.boxed(CTRL)
     }
 
-    pub fn chip(self) -> f32 {
+    pub(crate) fn chip(self) -> f32 {
         self.boxed(CHIP)
     }
 
-    pub fn pill(self) -> f32 {
+    pub(crate) fn pill(self) -> f32 {
         self.boxed(PILL)
     }
 
-    pub fn mini(self) -> f32 {
+    pub(crate) fn mini(self) -> f32 {
         self.boxed(MINI)
     }
 
-    pub fn status(self) -> f32 {
+    pub(crate) fn status(self) -> f32 {
         self.boxed(STATUS)
     }
 
-    pub fn radius(self) -> f32 {
+    pub(crate) fn radius(self) -> f32 {
         self.boxed(RADIUS)
     }
 
-    pub fn radius_row(self) -> f32 {
+    pub(crate) fn radius_row(self) -> f32 {
         self.boxed(RADIUS_INNER)
     }
 
-    pub fn radius_popover(self) -> f32 {
+    pub(crate) fn radius_popover(self) -> f32 {
         self.radius()
     }
 
-    pub fn radius_card(self) -> f32 {
+    pub(crate) fn radius_card(self) -> f32 {
         self.radius()
     }
 
-    pub fn icon(self) -> f32 {
+    pub(crate) fn icon(self) -> f32 {
         self.glyph(ICON)
     }
 
-    pub fn icon_sm(self) -> f32 {
+    pub(crate) fn icon_sm(self) -> f32 {
         self.glyph(ICON_SM)
     }
 
-    pub fn meta(self) -> f32 {
+    pub(crate) fn meta(self) -> f32 {
         (self.ui * 12.0 / 13.0).round()
     }
 
-    pub fn title(self) -> f32 {
+    pub(crate) fn title(self) -> f32 {
         (self.ui * 15.0 / 13.0).round()
     }
 
-    pub fn lane(self) -> f32 {
+    pub(crate) fn lane(self) -> f32 {
         self.boxed(LANE)
     }
 
-    pub fn side(self) -> f32 {
+    pub(crate) fn side(self) -> f32 {
         self.boxed(SIDE)
     }
 }
 
 impl Look {
-    pub fn bg(self) -> u32 {
+    pub(crate) fn bg(self) -> u32 {
         if self.black { BG_BLACK } else { BG }
     }
 
-    pub fn surface(self) -> u32 {
+    pub(crate) fn surface(self) -> u32 {
         if self.black { SURFACE_BLACK } else { SURFACE }
     }
 
-    pub fn raised(self) -> u32 {
+    pub(crate) fn raised(self) -> u32 {
         if self.black {
             SURFACE_HI_BLACK
         } else {
@@ -313,11 +311,11 @@ impl Look {
         }
     }
 
-    pub fn border(self) -> u32 {
+    pub(crate) fn border(self) -> u32 {
         if self.black { BORDER_BLACK } else { BORDER }
     }
 
-    pub fn border_strong(self) -> u32 {
+    pub(crate) fn border_strong(self) -> u32 {
         if self.black {
             BORDER_STRONG_BLACK
         } else {
@@ -326,7 +324,7 @@ impl Look {
     }
 
     #[must_use]
-    pub fn themed(self, tone: u32) -> u32 {
+    pub(crate) fn themed(self, tone: u32) -> u32 {
         if !self.black {
             return tone;
         }
@@ -341,7 +339,7 @@ impl Look {
         }
     }
 
-    pub fn accent_text(self) -> u32 {
+    pub(crate) fn accent_text(self) -> u32 {
         if self.black {
             ACCENT_TEXT_BLACK
         } else {
@@ -349,7 +347,7 @@ impl Look {
         }
     }
 
-    pub fn selected(self) -> u32 {
+    pub(crate) fn selected(self) -> u32 {
         if self.black {
             BG_SELECTED_BLACK
         } else {
@@ -357,14 +355,14 @@ impl Look {
         }
     }
 
-    pub fn text<'a>(
+    pub(crate) fn text<'a>(
         self,
         content: impl iced::widget::text::IntoFragment<'a>,
     ) -> iced::widget::Text<'a> {
         iced::widget::text(content).size(self.ui)
     }
 
-    pub fn iced_theme(self) -> iced::Theme {
+    pub(crate) fn iced_theme(self) -> iced::Theme {
         iced::Theme::custom(
             "Monochrome",
             Palette {
@@ -379,24 +377,24 @@ impl Look {
     }
 }
 
-pub fn ui_font() -> iced::Font {
+pub(crate) fn ui_font() -> iced::Font {
     iced::Font::with_name(UI_FONT)
 }
 
-pub fn mono_font() -> iced::Font {
+pub(crate) fn mono_font() -> iced::Font {
     iced::Font::with_name(MONO_FONT)
 }
 
-pub fn color(hex: u32) -> Color {
+pub(crate) fn color(hex: u32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
     Color::from_rgb8(r, g, b)
 }
 
-pub fn alpha(hex: u32, a: f32) -> Color {
+pub(crate) fn alpha(hex: u32, a: f32) -> Color {
     Color { a, ..color(hex) }
 }
 
-pub fn mix(base: u32, top: u32, a: f32) -> Color {
+pub(crate) fn mix(base: u32, top: u32, a: f32) -> Color {
     let (b, t) = (color(base), color(top));
     Color {
         r: b.r + (t.r - b.r) * a,
@@ -406,31 +404,31 @@ pub fn mix(base: u32, top: u32, a: f32) -> Color {
     }
 }
 
-pub fn selection() -> Color {
+pub(crate) fn selection() -> Color {
     alpha(ACCENT, SELECTION_TINT)
 }
 
-pub fn hover_tint() -> Color {
+pub(crate) fn hover_tint() -> Color {
     alpha(TEXT, 0.05)
 }
 
-pub fn scroller(hot: bool) -> Color {
+pub(crate) fn scroller(hot: bool) -> Color {
     alpha(TEXT, if hot { 0.32 } else { 0.14 })
 }
 
-pub fn bracket_pair() -> Color {
+pub(crate) fn bracket_pair() -> Color {
     alpha(ACCENT, 0.28)
 }
 
-pub fn find_match() -> Color {
+pub(crate) fn find_match() -> Color {
     alpha(ACCENT, 0.12)
 }
 
-pub fn hit_span() -> Color {
+pub(crate) fn hit_span() -> Color {
     alpha(ACCENT, 0.35)
 }
 
-pub fn chip_on() -> Color {
+pub(crate) fn chip_on() -> Color {
     alpha(ACCENT, 0.28)
 }
 
@@ -466,7 +464,7 @@ pub(crate) fn pixel(rgba: u32, alpha: f32) -> Color {
     Color::from_rgba8(r, g, b, f32::from(a) / 255.0 * alpha)
 }
 
-pub fn marker(letter: &str) -> u32 {
+pub(crate) fn marker(letter: &str) -> u32 {
     match letter {
         "A" => ADDED,
         "D" | "!" | "C" => REMOVED,

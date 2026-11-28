@@ -119,42 +119,42 @@ fn blame_follows_the_saved_line_and_hides_on_touched_or_stale_lines() {
 #[test]
 fn the_cursor_line_shows_author_and_age_and_a_card() {
     let mut m = crate::testing::editor_model("a.rs", "x\ny\nz\n");
-    let utc2 = UtcOffset::from_hms(2, 0, 0).unwrap();
+    let utc2 = LocalZone::fixed(time::UtcOffset::from_hms(2, 0, 0).unwrap());
     let mut blames = Blames::default();
-    let b = inline_blame(&m, &blames, &three(), NOW, utc2).unwrap();
+    let b = inline_blame(&m, &blames, &three(), NOW, &utc2).unwrap();
     assert_eq!(b.text, "Ann, 11 months ago");
     assert_eq!(b.line, 0);
     let card = b.card.unwrap();
     assert_eq!(card.author, "Ann");
     assert_eq!(card.email, "a@example.com");
     assert_eq!(card.message, "Add the parser", "the subject at once");
-    assert_eq!(card.date, card_date(NOW - 330 * DAY, utc2));
+    assert_eq!(card.date, card_date(NOW - 330 * DAY, &utc2));
     assert_eq!(card.short(), "c0ffee0");
     assert_eq!(card.oid, OID);
     blames.ask_message(OID).unwrap();
     blames.message_done(OID, Some("Add the parser\n\nWith a body.\n".into()));
-    let b = inline_blame(&m, &blames, &three(), NOW, utc2).unwrap();
+    let b = inline_blame(&m, &blames, &three(), NOW, &utc2).unwrap();
     assert_eq!(b.card.unwrap().message, "Add the parser\n\nWith a body.");
     m.go_to(2, 0);
-    let b = inline_blame(&m, &blames, &three(), NOW, utc2).unwrap();
+    let b = inline_blame(&m, &blames, &three(), NOW, &utc2).unwrap();
     assert_eq!(b.text, "Not committed yet");
     assert_eq!(b.card, None, "no card for an uncommitted line");
     m.go_to(3, 0);
     assert_eq!(
-        inline_blame(&m, &blames, &three(), NOW, utc2),
+        inline_blame(&m, &blames, &three(), NOW, &utc2),
         None,
         "past the blame"
     );
     m.go_to(0, 0);
     let wrong = vec![line(7, Some(OID), "Ann", NOW, "s")];
-    assert_eq!(inline_blame(&m, &blames, &wrong, NOW, utc2), None);
+    assert_eq!(inline_blame(&m, &blames, &wrong, NOW, &utc2), None);
 }
 
 #[test]
 fn card_dates_are_day_month_year_at_the_offset() {
-    let utc2 = UtcOffset::from_hms(2, 0, 0).unwrap();
-    assert_eq!(card_date(1_760_000_000, utc2), "09/10/2025 10:53");
-    assert_eq!(card_date(i64::MAX, utc2), "", "out of range");
+    let utc2 = LocalZone::fixed(time::UtcOffset::from_hms(2, 0, 0).unwrap());
+    assert_eq!(card_date(1_760_000_000, &utc2), "09/10/2025 10:53");
+    assert_eq!(card_date(i64::MAX, &utc2), "", "out of range");
 }
 
 #[test]
@@ -227,13 +227,23 @@ fn blame_is_asked_on_open_after_a_save_and_when_head_moves() {
     });
     assert!(fx.is_empty());
     let group = m.tabs.focus_group();
-    let shown = m.inline_blame_of(group, "a.rs", UtcOffset::UTC);
+    let shown = m.inline_blame_of(group, "a.rs", &LocalZone::utc());
     assert_eq!(shown.map(|b| b.text), Some("Ann, 11 months ago".into()));
-    assert_eq!(m.inline_blame_of(group + 1, "a.rs", UtcOffset::UTC), None);
+    assert_eq!(
+        m.inline_blame_of(group + 1, "a.rs", &LocalZone::utc()),
+        None
+    );
     assert!(m.update(Msg::InlineBlame(false)).is_empty());
-    assert_eq!(m.inline_blame_of(group, "a.rs", UtcOffset::UTC), None);
+    assert_eq!(m.inline_blame_of(group, "a.rs", &LocalZone::utc()), None);
     assert_eq!(kinds(&m.update(Msg::InlineBlame(true))), ["blame"]);
     assert!(m.update(Msg::InlineBlame(true)).is_empty(), "already on");
     let rels = m.open_files();
     assert_eq!(rels, ["a.rs"]);
+}
+
+#[test]
+fn card_dates_wear_the_offset_of_their_own_side_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    assert_eq!(card_date(1_784_116_800, &kyiv), "15/07/2026 15:00");
+    assert_eq!(card_date(1_768_478_400, &kyiv), "15/01/2026 14:00");
 }

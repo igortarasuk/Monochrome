@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 
-use crate::forge::find_in;
+use mono_core::process::{find_on_path, is_executable};
 
 const PIPE_GRACE: Duration = Duration::from_millis(200);
 
@@ -51,17 +51,19 @@ pub(crate) fn resolve(program: &str, path_env: &str) -> Result<PathBuf, String> 
     if program.contains('/') || program.is_empty() {
         return Err("the command must be a name or an absolute path".into());
     }
-    find_in(path_env.as_ref(), program).ok_or_else(|| "the command is not on PATH".into())
+    find_on_path(path_env.as_ref(), program).ok_or_else(|| "the command is not on PATH".into())
 }
 
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
+#[cfg(test)]
 pub(crate) fn run(spec: &Spec<'_>) -> std::io::Result<Raw> {
+    run_as(spec, None)
+}
+
+pub(crate) fn run_as(spec: &Spec<'_>, arg0: Option<&Path>) -> std::io::Result<Raw> {
     let mut cmd = Command::new(spec.binary);
+    if let Some(name) = arg0 {
+        cmd.arg0(name);
+    }
     cmd.args(spec.args)
         .current_dir(spec.cwd)
         .env_clear()
@@ -87,13 +89,13 @@ pub(crate) fn run(spec: &Spec<'_>) -> std::io::Result<Raw> {
                 }
                 break s.code().map_or(Exit::Signal, Exit::Code);
             }
-            Ok(None) if let Some(why) = ended(spec, start) => {
-                let _ = killpg(pgid, Signal::SIGKILL);
-                let _ = child.wait();
-                drain(&done_rx, readers, PIPE_GRACE);
-                break why;
-            }
             Ok(None) => {
+                if let Some(why) = ended(spec, start) {
+                    let _ = killpg(pgid, Signal::SIGKILL);
+                    let _ = child.wait();
+                    drain(&done_rx, readers, PIPE_GRACE);
+                    break why;
+                }
                 std::thread::sleep(nap);
                 nap = (nap * 2).min(Duration::from_millis(5));
             }

@@ -8,7 +8,7 @@ use super::markdown::{self, LinkTo, MdDoc};
 use super::{Doc, Effect, ErrorCard, RepoModel, SplitAct, Tab};
 
 #[derive(Debug, Default)]
-pub struct Preview {
+pub(crate) struct Preview {
     pub doc: Option<Arc<MdDoc>>,
     pub version: Option<u64>,
     asking: Option<u64>,
@@ -18,12 +18,12 @@ pub struct Preview {
 }
 
 #[derive(Debug, Default)]
-pub struct Previews {
+pub(crate) struct Previews {
     map: HashMap<String, Preview>,
 }
 
 impl Previews {
-    pub fn get(&self, rel: &str) -> Option<&Preview> {
+    pub(crate) fn get(&self, rel: &str) -> Option<&Preview> {
         self.map.get(rel)
     }
 
@@ -44,7 +44,7 @@ impl Previews {
 type Source = Arc<dyn Fn() -> String + Send + Sync>;
 
 #[derive(Clone)]
-pub struct PreviewJob {
+pub(crate) struct PreviewJob {
     pub rel: String,
     pub version: u64,
     source: Source,
@@ -60,13 +60,13 @@ impl std::fmt::Debug for PreviewJob {
 }
 
 impl PreviewJob {
-    pub fn run(&self) -> MdDoc {
+    pub(crate) fn run(&self) -> MdDoc {
         markdown::parse(&(self.source)())
     }
 }
 
 #[derive(Clone, Debug)]
-pub enum PreviewMsg {
+pub(crate) enum PreviewMsg {
     Open {
         rel: String,
         group: u32,
@@ -123,7 +123,7 @@ impl PreviewMsg {
     }
 }
 
-pub fn is_markdown(rel: &str) -> bool {
+pub(crate) fn is_markdown(rel: &str) -> bool {
     detect(rel, None) == Some(Lang::Markdown)
 }
 

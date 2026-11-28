@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use mono_core::domain::{Mono, MonoId, Repo, RepoMeta, Session, ToolId, ToolSecret};
+use mono_core::redact::Redacted;
 use mono_core::store::repos;
 
 use super::*;
@@ -207,7 +208,7 @@ fn only_a_top_mono_session_starts_runs_and_at_most_four_at_once() {
     }
     let full = start(top).unwrap_err();
     assert!(full.message.contains("unfinished runs"), "{}", full.message);
-    mono_runs::fail(s.conn(), first, "gone", now).unwrap();
+    mono_runs::fail(s.conn(), first, &Redacted::precise("gone"), now).unwrap();
     assert!(start(top).is_ok(), "a failed run frees its place");
     let plain = session(&s, a.id, Path::new("/t"), false);
     assert_eq!(start(plain).unwrap_err().code, code::REFUSED);
@@ -221,7 +222,7 @@ fn a_failed_run_settles_its_wait_with_the_reason() {
     let id = start_run(&s, Some(top), &path, "check".into(), now).unwrap();
     let (p, _) = progress(&s, Some(top), id).unwrap();
     assert!(!p.settled());
-    mono_runs::fail(s.conn(), id, "acme is archived", now).unwrap();
+    mono_runs::fail(s.conn(), id, &Redacted::precise("acme is archived"), now).unwrap();
     let (p, _) = progress(&s, Some(top), id).unwrap();
     assert_eq!(
         (p.state, p.error.as_deref()),
@@ -302,9 +303,10 @@ async fn session_wait_answers_when_the_child_ends_not_at_its_timeout() {
         ender.bus.publish(Event::SessionEnded(child));
     });
     let started = std::time::Instant::now();
-    let p: Map<String, Value> =
+    let mut p: Map<String, Value> =
         serde_json::from_value(json!({"id": run, "timeout": 20, "session": top})).unwrap();
-    let out = session_wait(&state, &p).await.unwrap();
+    let who = super::super::caller::proven("session.wait", &mut p);
+    let out = session_wait(&state, who, &p).await.unwrap();
     assert_eq!(out["state"], "ended");
     assert!(
         started.elapsed() < Duration::from_secs(5),

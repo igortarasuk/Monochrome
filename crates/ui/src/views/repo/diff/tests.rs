@@ -1,5 +1,5 @@
 use super::*;
-use mono_git::parse::diff::parse_diff;
+use mono_git::parse::diff::{Content, parse_diff};
 use std::fmt::Write as _;
 
 const CACHED: &[u8] = include_bytes!("../../../../../../tests/fixtures/git/diff/diff-cached.txt");
@@ -404,7 +404,7 @@ fn one_file(path: &str, new_start: u32, lines: &[(LineKind, &str)]) -> FileDiff 
         old_path: None,
         new_path: Some(path.into()),
         status: FileStatus::Added,
-        binary: false,
+        content: Content::Text,
         header: Vec::new(),
         hunks: vec![Hunk {
             old_start: 0,
@@ -790,5 +790,103 @@ fn the_combined_tab_heads_each_hunk_and_a_file_diff_does_not() {
     assert_eq!(
         empty.rows(Mode::Mirror),
         [Row::Note("working tree clean".into())]
+    );
+}
+
+#[test]
+fn a_diff_git_printed_too_much_of_is_a_note_not_an_empty_diff() {
+    let e = TooLarge {
+        what: "the diff",
+        limit: 32 << 20,
+    };
+    let key = DiffKey::Path {
+        section: Section::Unstaged,
+        path: "big.lock".into(),
+    };
+    let d = too_large(key, None, &e);
+    let note = Row::Note("diff too large to display (over 32 MiB)".into());
+    assert_eq!(d.rows(Mode::Mirror), std::slice::from_ref(&note));
+    assert_eq!(d.rows(Mode::Stacked), [note]);
+    assert!(d.files.is_empty());
+}
+
+fn left_out(path: &str) -> FileDiff {
+    FileDiff {
+        content: Content::TooLarge(TooLarge {
+            what: "the file",
+            limit: 8 << 20,
+        }),
+        ..FileDiff {
+            old_path: Some(path.into()),
+            new_path: Some(path.into()),
+            status: FileStatus::Modified,
+            content: Content::Text,
+            header: Vec::new(),
+            hunks: Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn a_file_left_out_as_too_large_is_a_note_in_its_place_in_both_modes() {
+    let normal = one_file("a.rs", 1, &[(LineKind::Added, "fn a() {}")]);
+    let files = vec![normal, left_out("lock.json")];
+    let commit = mono_git::parse::log::Commit {
+        id: "a".repeat(40),
+        parents: Vec::new(),
+        author: "Acme Dev".into(),
+        time: time::macros::datetime!(2026-10-16 09:05 +03:00),
+        subject: "Add a lock file".into(),
+        refs: Vec::new(),
+    };
+    let card = CommitCard::new(&commit, None);
+    let key = DiffKey::Commit(card.id.clone());
+    let d = build(key, Some(card), files, HunkOp::None, LONG_LINE);
+    let note = Row::Note("file too large to display (over 8 MiB)".into());
+    for mode in [Mode::Mirror, Mode::Stacked] {
+        let rows = d.rows(mode);
+        assert_eq!(rows[0], Row::Author, "the commit card stays");
+        let head = d.header_row(mode, 1).unwrap();
+        assert!(matches!(rows[head], Row::FileHeader { file: 1, .. }));
+        assert_eq!(rows[head + 1], note);
+        assert_eq!(rows.len(), head + 2, "nothing else follows the note");
+        assert!((head..rows.len()).all(|ix| d.hunk_at(mode, ix).is_none()));
+        assert_eq!(d.file_at(mode, head + 1), Some(1));
+    }
+    assert_eq!(d.stats[1], (0, 0));
+}
+
+#[test]
+fn no_hunk_action_is_offered_for_a_file_left_out_as_too_large() {
+    let only = build(
+        DiffKey::Changes,
+        None,
+        vec![left_out("lock.json")],
+        HunkOp::Stage,
+        LONG_LINE,
+    );
+    assert!(!only.offers(HunkOp::Stage));
+    assert!(only.files[0].hunk_patch(0).is_none());
+    assert!(
+        !only
+            .rows(Mode::Mirror)
+            .iter()
+            .any(|r| matches!(r, Row::HunkHead { .. }))
+    );
+    let both = build_review(
+        DiffKey::Changes,
+        vec![
+            (
+                one_file("a.rs", 1, &[(LineKind::Added, "x")]),
+                HunkOp::Unstage,
+            ),
+            (left_out("lock.json"), HunkOp::Stage),
+        ],
+        LONG_LINE,
+    );
+    assert!(both.offers(HunkOp::Unstage));
+    assert!(
+        !both.offers(HunkOp::Stage),
+        "the only unstaged file has no hunks"
     );
 }

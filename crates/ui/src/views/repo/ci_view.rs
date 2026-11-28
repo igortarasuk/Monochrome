@@ -6,6 +6,7 @@ use iced::{Element, Length, Padding};
 use super::model::{self, CiRow};
 use super::{List, Msg, RepoView, faint};
 use crate::icons::ui::Ui;
+use crate::kit::button::{flat, hot};
 use crate::kit::line::HAIRLINE;
 use crate::kit::popover;
 use crate::kit::status::{self, Part};
@@ -17,7 +18,7 @@ pub(crate) const CARD_ID: &str = "repo-ci-popover";
 const MIN_WIDTH: f32 = 280.0;
 const SCROLLBAR: f32 = 12.0;
 const GAP: f32 = 4.0;
-const HEAD_GAP: f32 = 8.0;
+const HEAD_GAP: f32 = theme::MAX_PAD;
 const ROW_GAP: f32 = 6.0;
 const INDENT: f32 = 14.0;
 
@@ -252,16 +253,7 @@ pub(crate) fn stage_label(
 }
 
 fn row_style(l: Look, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: hot.then(|| color(l.raised()).into()),
-        text_color: color(theme::TEXT),
-        border: iced::Border {
-            radius: l.radius_row().into(),
-            ..iced::Border::default()
-        },
-        ..button::Style::default()
-    }
+    flat(l, hot(status).then(|| l.raised()), theme::TEXT)
 }
 
 fn glyph(tone: u32) -> Ui {

@@ -9,7 +9,7 @@ use crate::widgets::tree::Row;
 use mono_core::editor::EditorModel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExplorerKey {
+pub(crate) enum ExplorerKey {
     Up,
     Down,
     Left,
@@ -21,14 +21,14 @@ pub enum ExplorerKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PromptKind {
+pub(crate) enum PromptKind {
     NewFile,
     NewFolder,
     Rename,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Prompt {
+pub(crate) struct Prompt {
     pub kind: PromptKind,
     pub dir: String,
     pub target: String,
@@ -36,12 +36,12 @@ pub struct Prompt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Line {
+pub(crate) enum Line {
     Row(usize),
     Prompt { depth: usize },
 }
 
-pub fn lines(rows: &[Row<ExplorerId>], prompt: Option<&Prompt>) -> Vec<Line> {
+pub(crate) fn lines(rows: &[Row<ExplorerId>], prompt: Option<&Prompt>) -> Vec<Line> {
     let mut out: Vec<Line> = (0..rows.len()).map(Line::Row).collect();
     let Some(p) = prompt.filter(|p| p.kind != PromptKind::Rename) else {
         return out;
@@ -60,7 +60,7 @@ pub fn lines(rows: &[Row<ExplorerId>], prompt: Option<&Prompt>) -> Vec<Line> {
 }
 
 impl RepoModel {
-    pub fn explorer_takes_keys(&self) -> bool {
+    pub(crate) fn explorer_takes_keys(&self) -> bool {
         let x = &self.explorer;
         self.workspace == WorkspaceTab::Explorer
             && x.focused
@@ -73,7 +73,7 @@ impl RepoModel {
         self.explorer.doc.get().map_or(&[], |d| d.rows.as_slice())
     }
 
-    pub fn current_dir(&self) -> String {
+    pub(crate) fn current_dir(&self) -> String {
         let Some(sel) = &self.explorer.selected else {
             return String::new();
         };
@@ -375,6 +375,13 @@ impl RepoModel {
         let done = match result {
             Ok(done) => done,
             Err(e) => {
+                if let FsError::Partway { moved, .. } = &e {
+                    let targets = op.cut_targets();
+                    for (from, to) in targets.iter().take(*moved) {
+                        self.retarget(from, to);
+                    }
+                    self.spend(op, *moved);
+                }
                 self.explorer.notice = Some(e.to_string());
                 return fx;
             }
@@ -385,10 +392,10 @@ impl RepoModel {
                 mode: ClipMode::Cut,
                 ..
             } => {
-                let spent = Some((ClipMode::Cut, paths.clone()));
-                if self.explorer.clipboard == spent {
-                    self.explorer.clipboard = None;
+                for (from, to) in op.cut_targets() {
+                    self.retarget(&from, &to);
                 }
+                self.spend(op, paths.len());
             }
             FsOp::Rename { from, .. } => {
                 if let Some(to) = &done.made {
@@ -418,6 +425,25 @@ impl RepoModel {
         fx
     }
 
+    /// Drops the first `n` paths of a cut-paste from the clipboard that held them.
+    fn spend(&mut self, op: &FsOp, n: usize) {
+        let FsOp::Paste {
+            paths,
+            mode: ClipMode::Cut,
+            ..
+        } = op
+        else {
+            return;
+        };
+        if self.explorer.clipboard != Some((ClipMode::Cut, paths.clone())) {
+            return;
+        }
+        self.explorer.clipboard = paths
+            .get(n..)
+            .filter(|rest| !rest.is_empty())
+            .map(|rest| (ClipMode::Cut, rest.to_vec()));
+    }
+
     fn retarget(&mut self, from: &str, to: &str) {
         let map = |p: &str| moved(p, from, to);
         self.tabs.rename(|t| match t {
@@ -435,6 +461,21 @@ impl RepoModel {
             .into_iter()
             .map(|((g, k), v)| ((g, map(&k).unwrap_or(k)), v))
             .collect();
+        e.pdfs = std::mem::take(&mut e.pdfs)
+            .into_iter()
+            .map(|(k, d)| (map(&k).unwrap_or(k), d))
+            .collect();
+        e.blames.rekey(map);
+        let x = &mut self.explorer;
+        x.expanded = std::mem::take(&mut x.expanded)
+            .into_iter()
+            .map(|d| map(&d).unwrap_or(d))
+            .collect();
+        x.listings = std::mem::take(&mut x.listings)
+            .into_iter()
+            .map(|(d, l)| (map(&d).unwrap_or(d), l))
+            .collect();
+        let e = &mut self.editors;
         for bar in e.bars.values_mut() {
             if let Some((rel, _)) = &mut bar.found
                 && let Some(new) = map(rel)

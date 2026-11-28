@@ -2,7 +2,9 @@ use std::cmp::Ordering;
 
 use time::format_description::FormatItem;
 use time::macros::format_description;
-use time::{Date, Duration, OffsetDateTime, UtcOffset, Weekday};
+use time::{Date, Duration, OffsetDateTime, Weekday};
+
+use crate::zone::LocalZone;
 
 pub const DAY_HOURS: u32 = 8;
 
@@ -90,15 +92,13 @@ pub fn parse_instant(text: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()
 }
 
-pub fn weekdays(cycle: &Cycle, offset: UtcOffset) -> Vec<Date> {
+pub fn weekdays(cycle: &Cycle, zone: &LocalZone) -> Vec<Date> {
     if cycle.ends_at <= cycle.starts_at {
         return Vec::new();
     }
-    let last = (cycle.ends_at - Duration::nanoseconds(1))
-        .to_offset(offset)
-        .date();
+    let last = zone.date_at(cycle.ends_at - Duration::nanoseconds(1));
     let mut days = Vec::new();
-    let mut day = Some(cycle.starts_at.to_offset(offset).date());
+    let mut day = Some(zone.date_at(cycle.starts_at));
     while let Some(d) = day.filter(|d| *d <= last && days.len() < MAX_DAYS) {
         if !matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday) {
             days.push(d);
@@ -124,11 +124,11 @@ pub fn is_overdue(issue: &SprintIssue, today: Date) -> bool {
     is_open(issue) && issue.due.is_some_and(|due| due < today)
 }
 
-pub fn placement(issue: &SprintIssue, offset: UtcOffset) -> Option<Date> {
+pub fn placement(issue: &SprintIssue, zone: &LocalZone) -> Option<Date> {
     if is_done(issue)
         && let Some(at) = issue.completed_at
     {
-        return Some(at.to_offset(offset).date());
+        return Some(zone.date_at(at));
     }
     issue.due
 }
@@ -145,19 +145,19 @@ fn identifier_order(a: &str, b: &str) -> Ordering {
 
 pub const WEEK_DAYS: usize = 5;
 
-pub fn week_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], offset: UtcOffset) -> Plan {
-    let mut plan = build_plan(cycle, issues, offset);
+pub fn week_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZone) -> Plan {
+    let mut plan = build_plan(cycle, issues, zone);
     for day in plan.days.split_off(plan.days.len().min(WEEK_DAYS)) {
         plan.unscheduled.extend(day.issues);
     }
     plan
 }
 
-pub fn build_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], offset: UtcOffset) -> Plan {
+pub fn build_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZone) -> Plan {
     let mut sorted: Vec<&SprintIssue> = issues.iter().collect();
     sorted.sort_by(|a, b| identifier_order(&a.identifier, &b.identifier));
     let mut days: Vec<Day> = cycle
-        .map(|c| weekdays(c, offset))
+        .map(|c| weekdays(c, zone))
         .unwrap_or_default()
         .into_iter()
         .map(|date| Day {
@@ -187,7 +187,7 @@ pub fn build_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], offset: UtcOffs
         if is_done(issue) {
             plan.done_hours += hours;
         }
-        let day = placement(issue, offset).and_then(|d| days.iter_mut().find(|x| x.date == d));
+        let day = placement(issue, zone).and_then(|d| days.iter_mut().find(|x| x.date == d));
         match day {
             Some(day) => {
                 day.hours += hours;

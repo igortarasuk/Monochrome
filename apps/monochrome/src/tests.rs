@@ -1,6 +1,5 @@
 use super::*;
 use mono_agents::vault::KeyringError;
-use mono_core::store::{Store, secrets};
 use zeroize::Zeroizing;
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -8,15 +7,16 @@ fn args(a: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_known_offset_is_kept_and_an_unknown_one_becomes_utc_with_a_warning() {
-    let plus_two = time::UtcOffset::from_hms(2, 0, 0).unwrap();
-    assert_eq!(or_utc(Ok::<_, String>(plus_two)), (plus_two, None));
-    let (offset, warning) = or_utc(Err("no tz database"));
-    assert_eq!(offset, time::UtcOffset::UTC);
-    assert_eq!(
-        warning.as_deref(),
-        Some("local time offset unknown, using UTC: no tz database")
-    );
+fn a_store_that_matches_the_migrations_has_no_drift_and_a_stray_table_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mono.db");
+    let store = Store::open(&path).unwrap();
+    assert!(store_drift(&store).is_empty());
+    store
+        .conn()
+        .execute_batch("CREATE TABLE stray (x)")
+        .unwrap();
+    assert_eq!(store_drift(&store), ["stray: not in the migrations"]);
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn the_cli_talks_to_a_running_app_and_fails_in_one_line_without_one() {
 #[allow(clippy::disallowed_methods, reason = "tokio::test macro")]
 async fn mcp_refuses_to_start_when_the_app_is_not_running() {
     let dir = tempfile::tempdir().unwrap();
-    let err = run_mcp(dir.path().join("monochrome.sock"), None)
+    let err = run_mcp(dir.path().join("monochrome.sock"), None, None)
         .await
         .unwrap_err();
     assert!(err.to_string().contains("not running"), "{err}");
@@ -301,7 +301,7 @@ fn boot_wiring_reads_no_keyring_and_the_first_need_reads_it_once() {
         .unwrap();
     let slot = VaultSlot::default();
     let vault = lazy_vault(Some(db.clone()), keyring, WAIT, &slot);
-    let config = broker_config(None, None, None);
+    let config = broker_config(&Launch::default());
     let broker = Broker::new(vault.clone(), Arc::new(broker::DenySink), config);
     let resolve: Arc<Resolve> = Arc::new(|_| Err("no settings".into()));
     let hub = Hub::new(rt.handle().clone(), None, resolve).with_vault(vault);
@@ -487,11 +487,13 @@ fn a_failed_install_names_its_step_and_leaves_the_plain_table() {
 #[test]
 fn the_broker_gets_boot_path_and_home_and_nothing_else() {
     let run = tempfile::tempdir().unwrap();
-    let c = broker_config(
-        Some("/usr/bin:/bin".into()),
-        Some("/home/acme".into()),
-        Some(run.path().as_os_str()),
-    );
+    let c = broker_config(&Launch {
+        path: Some("/usr/bin:/bin".into()),
+        home: Some("/home/acme".into()),
+        runtime_dir: Some(run.path().as_os_str().to_owned()),
+        temp_dir: "/boot/temp".into(),
+        ..Launch::default()
+    });
     assert_eq!(c.secret_dir, run.path());
     let env: Vec<(&str, &str)> = c
         .env
@@ -507,8 +509,12 @@ fn the_broker_gets_boot_path_and_home_and_nothing_else() {
         ]
     );
     assert_eq!(c.cwd, PathBuf::from("/home/acme"));
-    let bare = broker_config(None, Some("relative".into()), None);
-    assert_eq!(bare.secret_dir, std::env::temp_dir());
+    let bare = broker_config(&Launch {
+        home: Some("relative".into()),
+        temp_dir: "/boot/temp".into(),
+        ..Launch::default()
+    });
+    assert_eq!(bare.secret_dir, PathBuf::from("/boot/temp"));
     assert_eq!(bare.env.len(), 2, "{:?}", bare.env);
     assert_eq!(bare.cwd, PathBuf::from("/"));
 }
@@ -577,7 +583,7 @@ fn a_migration_that_cannot_write_the_vault_file_names_its_step() {
     std::fs::write(blocker.join("x"), b"x").unwrap();
     let slot = VaultSlot::default();
     let keyring = Box::new(MemKeyring::default());
-    let err = install_vault(Some(db.clone()), keyring, WAIT, &slot).unwrap_err();
+    let err = install_vault(Some(db), keyring, WAIT, &slot).unwrap_err();
     assert!(err.starts_with("vault migrate:"), "{err}");
     assert!(!err.contains("tok-plain-value"), "{err}");
     assert!(slot.get().is_none());
@@ -639,11 +645,11 @@ fn boot_names_every_stored_value_it_cannot_read_and_keeps_the_defaults() {
     let s = Settings::open_at(&db).unwrap();
     drop(s);
     let store = mono_core::store::Store::open(&db).unwrap();
-    for (key, json) in [
-        ("general.log_level", "\"loud\""),
-        ("audit.retention_days", "\"many\""),
+    for (setting, json) in [
+        (mono_core::settings::Setting::LogLevel, "\"loud\""),
+        (mono_core::settings::Setting::AuditRetentionDays, "\"many\""),
     ] {
-        mono_core::store::settings::set_text(store.conn(), "global", key, json).unwrap();
+        setting.plant(store.conn(), json).unwrap();
     }
     let b = read_boot(Some(&db));
     assert_eq!(

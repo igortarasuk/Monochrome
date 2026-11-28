@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,33 +7,68 @@ use mono_agents::forge::RunnerFor;
 use mono_agents::forge::refresh::{Handle, spawn_refresher};
 use mono_core::domain::RepoId;
 use mono_core::events::Bus;
-use mono_core::settings::Settings;
+use mono_core::settings::{Scope, Settings};
 use mono_core::store::Store;
-use mono_git::settings::forge_refresh_secs;
+use mono_git::settings::{GitSettings, forge_refresh_secs};
 
 use crate::views::repo::jobs;
 
 pub(crate) mod pipeline;
 
-pub(crate) const DEFAULT_SECS: u64 = 60;
+/// The core default, widened: the refresher has no default of its own.
+pub(crate) const DEFAULT_SECS: u64 = mono_core::settings::FORGE_REFRESH_DEFAULT as u64;
 
-pub(crate) fn read_secs(db: &Path) -> u64 {
-    Settings::open_at(db)
-        .ok()
-        .and_then(|s| forge_refresh_secs(&s).ok())
-        .map_or(DEFAULT_SECS, u64::from)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Period {
+    pub(crate) secs: u64,
+    pub(crate) git: String,
+}
+
+impl Default for Period {
+    fn default() -> Self {
+        Self {
+            secs: DEFAULT_SECS,
+            git: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Period {
+    pub(crate) fn every(secs: u64) -> Self {
+        Self {
+            secs,
+            git: String::new(),
+        }
+    }
+}
+
+pub(crate) fn read_period(db: &Path) -> Period {
+    let Ok(settings) = Settings::open_at(db) else {
+        return Period::default();
+    };
+    Period {
+        secs: forge_refresh_secs(&settings).map_or(DEFAULT_SECS, u64::from),
+        git: GitSettings::load(&settings, &Scope::Global)
+            .map_or_else(|_| String::new(), |g| g.binary),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
     pub(crate) secs: u64,
+    pub(crate) git: String,
     pub(crate) repos: Vec<RepoId>,
 }
 
-pub(crate) fn wanted(secs: u64, has_db: bool, mut repos: Vec<RepoId>) -> Option<Key> {
+pub(crate) fn wanted(period: &Period, has_db: bool, mut repos: Vec<RepoId>) -> Option<Key> {
     repos.sort_by_key(|r| r.0);
     repos.dedup();
-    (secs > 0 && has_db && !repos.is_empty()).then_some(Key { secs, repos })
+    (period.secs > 0 && has_db && !repos.is_empty()).then(|| Key {
+        secs: period.secs,
+        git: period.git.clone(),
+        repos,
+    })
 }
 
 #[derive(Clone)]
@@ -67,6 +103,15 @@ impl Refresher {
             self.handle = Some(handle.0);
         } else {
             handle.0.stop();
+        }
+    }
+
+    /// A start that failed leaves nothing running, so the next `want` of the
+    /// same key tries again. A failure of an older start says nothing about
+    /// the newer one.
+    pub(crate) fn failed(&mut self, seq: u64) {
+        if seq == self.seq {
+            self.key = None;
         }
     }
 
@@ -106,14 +151,15 @@ impl Drop for Refresher {
 
 pub(crate) fn start(
     db: &Path,
+    search: &OsStr,
     bus: Bus,
     runners: RunnerFor,
     key: &Key,
     pool: &tokio::runtime::Handle,
 ) -> Result<Started, String> {
     let settings = jobs::open_settings_at(db);
-    let git =
-        jobs::git_from(settings.as_ref()).map_err(|c| format!("{}: {}", c.title, c.detail))?;
+    let git = jobs::git_from(settings.as_ref(), search)
+        .map_err(|c| format!("{}: {}", c.title, c.detail))?;
     let store = Store::open(db).map_err(|e| format!("{e:#}"))?;
     let _entered = pool.enter();
     let handle = spawn_refresher(
@@ -141,7 +187,7 @@ mod tests {
     }
 
     fn key(secs: u64) -> Key {
-        wanted(secs, true, vec![RepoId::new()]).unwrap()
+        wanted(&Period::every(secs), true, vec![RepoId::new()]).unwrap()
     }
 
     fn no_tools() -> RunnerFor {
@@ -151,41 +197,91 @@ mod tests {
     }
 
     fn begin(rt: &tokio::runtime::Runtime, dir: &Path, key: &Key) -> Started {
-        start(&dir.join("m.db"), Bus::new(), no_tools(), key, rt.handle()).unwrap()
+        let search = crate::testing::git_search();
+        start(
+            &dir.join("m.db"),
+            &search,
+            Bus::new(),
+            no_tools(),
+            key,
+            rt.handle(),
+        )
+        .unwrap()
     }
 
     #[test]
     fn the_period_is_read_from_the_setting_or_defaults() {
-        use mono_core::settings::{Scope, Setting};
+        use mono_core::settings::Setting;
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("m.db");
-        assert_eq!(read_secs(&db), DEFAULT_SECS, "nothing stored");
+        assert_eq!(read_period(&db), Period::default(), "nothing stored");
         let settings = Settings::open_at(&db).unwrap();
         for (text, want) in [("15", 15), ("0", 0), ("3600", 3600)] {
             let parsed = Setting::ForgeRefreshSecs.parse(text).unwrap();
             settings
                 .write(&Scope::Global, Setting::ForgeRefreshSecs, &parsed)
                 .unwrap();
-            assert_eq!(read_secs(&db), want, "{text}");
+            assert_eq!(read_period(&db).secs, want, "{text}");
         }
-        assert_eq!(read_secs(&dir.path().join("no/dir/m.db")), DEFAULT_SECS);
+        assert_eq!(
+            read_period(&dir.path().join("no/dir/m.db")),
+            Period::default()
+        );
+    }
+
+    #[test]
+    fn the_git_binary_is_read_with_the_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("m.db");
+        let settings = Settings::open_at(&db).unwrap();
+        let mut git = GitSettings::load(&settings, &Scope::Global).unwrap();
+        git.binary = "/opt/git/bin/git".into();
+        git.save(&settings, &Scope::Global).unwrap();
+        assert_eq!(read_period(&db).git, "/opt/git/bin/git");
+    }
+
+    #[test]
+    fn the_git_binary_is_part_of_the_key() {
+        let repos = vec![RepoId::new()];
+        let old = Period::every(60);
+        let new = Period {
+            git: "/opt/git/bin/git".into(),
+            ..old
+        };
+        assert_eq!(
+            wanted(&old, true, repos.clone()),
+            wanted(&old, true, repos.clone())
+        );
+        assert_ne!(wanted(&old, true, repos.clone()), wanted(&new, true, repos));
+        let mut r = Refresher::default();
+        let id = vec![RepoId::new()];
+        assert!(r.want(wanted(&old, true, id.clone())).is_some());
+        assert_eq!(r.want(wanted(&old, true, id.clone())), None, "unchanged");
+        let (seq, key) = r.want(wanted(&new, true, id)).unwrap();
+        assert_eq!((seq, key.git.as_str()), (2, "/opt/git/bin/git"));
     }
 
     #[test]
     fn nothing_runs_without_a_period_a_database_or_a_project() {
         let id = RepoId::new();
-        assert_eq!(wanted(0, true, vec![id]), None);
-        assert_eq!(wanted(60, false, vec![id]), None);
-        assert_eq!(wanted(60, true, Vec::new()), None);
-        let k = wanted(60, true, vec![id]).unwrap();
+        assert_eq!(wanted(&Period::every(0), true, vec![id]), None);
+        assert_eq!(wanted(&Period::every(60), false, vec![id]), None);
+        assert_eq!(wanted(&Period::every(60), true, Vec::new()), None);
+        let k = wanted(&Period::every(60), true, vec![id]).unwrap();
         assert_eq!((k.secs, k.repos), (60, vec![id]));
     }
 
     #[test]
     fn the_key_ignores_the_order_and_repeats_of_the_repositories() {
         let (a, b) = (RepoId::new(), RepoId::new());
-        assert_eq!(wanted(5, true, vec![a, b, a]), wanted(5, true, vec![b, a]));
-        assert_ne!(wanted(5, true, vec![a]), wanted(5, true, vec![b]));
+        assert_eq!(
+            wanted(&Period::every(5), true, vec![a, b, a]),
+            wanted(&Period::every(5), true, vec![b, a])
+        );
+        assert_ne!(
+            wanted(&Period::every(5), true, vec![a]),
+            wanted(&Period::every(5), true, vec![b])
+        );
     }
 
     #[test]
@@ -214,6 +310,19 @@ mod tests {
         assert_eq!(r.want(None), None);
         assert!(!r.running());
         assert!(ended(&rt, watch));
+    }
+
+    #[test]
+    fn a_failed_start_is_tried_again_by_the_next_want_of_the_same_key() {
+        let mut r = Refresher::default();
+        let k = key(60);
+        let (first, _) = r.want(Some(k.clone())).unwrap();
+        assert_eq!(r.want(Some(k.clone())), None, "still starting");
+        r.failed(first);
+        let (second, again) = r.want(Some(k.clone())).unwrap();
+        assert_eq!((second, again), (first + 1, k.clone()));
+        r.failed(first);
+        assert_eq!(r.want(Some(k)), None, "an older failure changes nothing");
     }
 
     #[test]
@@ -249,14 +358,21 @@ mod tests {
     fn a_start_that_cannot_open_the_database_says_so() {
         let rt = rt();
         let dir = tempfile::tempdir().unwrap();
-        let e = start(dir.path(), Bus::new(), no_tools(), &key(60), rt.handle()).err();
+        let search = crate::testing::git_search();
+        let e = start(
+            dir.path(),
+            &search,
+            Bus::new(),
+            no_tools(),
+            &key(60),
+            rt.handle(),
+        )
+        .err();
         assert!(e.is_some_and(|e| !e.is_empty()));
     }
 
     #[test]
     fn a_start_with_an_unusable_git_binary_says_so() {
-        use mono_core::settings::{Scope, Settings};
-        use mono_git::settings::GitSettings;
         let rt = rt();
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("m.db");
@@ -264,7 +380,15 @@ mod tests {
         let mut git = GitSettings::load(&settings, &Scope::Global).unwrap();
         git.binary = "/nonexistent/git".into();
         git.save(&settings, &Scope::Global).unwrap();
-        let e = start(&db, Bus::new(), no_tools(), &key(60), rt.handle()).err();
+        let e = start(
+            &db,
+            OsStr::new(""),
+            Bus::new(),
+            no_tools(),
+            &key(60),
+            rt.handle(),
+        )
+        .err();
         let e = e.unwrap();
         assert!(e.starts_with("Cannot open the repository: "), "{e}");
         assert!(e.contains("/nonexistent/git"), "{e}");

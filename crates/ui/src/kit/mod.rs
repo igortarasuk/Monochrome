@@ -15,3 +15,4 @@ pub(crate) mod scroll;
 pub(crate) mod section;
 pub(crate) mod status;
 pub(crate) mod tabs;
+pub(crate) mod tip;

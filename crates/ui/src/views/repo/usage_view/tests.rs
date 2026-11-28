@@ -5,8 +5,8 @@ use iced::widget::{Id, Row, container};
 use iced::{Rectangle, Size};
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::simulator;
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model;
 use crate::views::repo::model::fixtures::at;
 use crate::views::session::model::Header;
@@ -41,7 +41,7 @@ fn limits() -> Limits {
 }
 
 const TITLE: &str = "Fix limits window";
-const UTC: UtcOffset = UtcOffset::UTC;
+
 const IDLE: &Status = &Status {
     state: Refresh::Idle,
     unavailable: false,
@@ -75,8 +75,9 @@ fn view_with(limits: Option<Limits>) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     crate::testing::load_fonts();
     v.model.snapshot = Some(at(1));
@@ -283,7 +284,7 @@ fn the_popover_shows_every_line_the_owner_asked_for() {
     let close = Msg::ToggleUsage;
     let mut s = seen(limits());
     s.at = Some(NOW - 180);
-    let mut ui = simulator(body(L, &s, (NOW, UTC), IDLE, &close));
+    let mut ui = simulator(body(L, &s, (NOW, &LocalZone::utc()), IDLE, &close));
     for text in [
         "Claude Code usage",
         "Updated 07:57 · 3m ago",
@@ -311,7 +312,7 @@ fn a_window_without_a_share_shows_the_title_and_a_dash_only() {
         refused: None,
     };
     let close = Msg::ToggleUsage;
-    let mut ui = simulator(body(L, &seen(l), (NOW, UTC), IDLE, &close));
+    let mut ui = simulator(body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close));
     assert!(ui.find("Weekly opus limit").is_ok());
     assert!(ui.find("—").is_ok());
     assert!(ui.find(Id::new(BAR_IDS[0])).is_err(), "no bar");
@@ -323,7 +324,7 @@ fn a_refused_request_is_a_red_line_under_the_worst_window_only() {
     let mut l = limits();
     l.limited = true;
     let close = Msg::ToggleUsage;
-    let col = body(L, &seen(l), (NOW, UTC), IDLE, &close);
+    let col = body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close);
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, col);
     let line = ui
         .find("a request was refused for this limit")
@@ -344,7 +345,7 @@ fn a_reset_in_the_past_says_when_and_that_the_share_is_outdated() {
         refused: None,
     };
     let close = Msg::ToggleUsage;
-    let mut ui = simulator(body(L, &seen(l), (NOW, UTC), IDLE, &close));
+    let mut ui = simulator(body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close));
     assert!(ui.find("Reset at 07:59").is_ok());
     assert!(ui.find(OUTDATED).is_ok());
     assert!(ui.find("97 % used").is_ok(), "the old share stays, muted");
@@ -355,7 +356,10 @@ fn a_reset_in_the_past_says_when_and_that_the_share_is_outdated() {
 #[test]
 fn the_x_sends_the_toggle() {
     let close = Msg::ToggleUsage;
-    let sent = click(body(L, &seen(limits()), (NOW, UTC), IDLE, &close), "×");
+    let sent = click(
+        body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+        "×",
+    );
     assert!(sent[0].contains("ToggleUsage"), "{sent:?}");
 }
 
@@ -367,7 +371,7 @@ fn each_bar_fills_its_share_of_the_card_at_13_and_16_px() {
         let el = popover::card(
             l,
             CARD_ID,
-            body(l, &seen(limits()), (NOW, UTC), IDLE, &close),
+            body(l, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
             width(l),
             900.0,
         );
@@ -395,7 +399,7 @@ fn the_larger_font_makes_the_card_taller_and_wider() {
         let el = popover::card(
             l,
             CARD_ID,
-            body(l, &seen(limits()), (NOW, UTC), IDLE, &close),
+            body(l, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
             width(l),
             900.0,
         );
@@ -483,7 +487,13 @@ fn the_refusal_stands_under_the_window_the_event_names() {
     let mut l = limits();
     l.limited = true;
     l.refused = Some("five_hour".into());
-    let col = body(L, &seen(l), (NOW, UTC), IDLE, &Msg::ToggleUsage);
+    let col = body(
+        L,
+        &seen(l),
+        (NOW, &LocalZone::utc()),
+        IDLE,
+        &Msg::ToggleUsage,
+    );
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, col);
     let line = ui
         .find("a request was refused for this limit")
@@ -499,11 +509,23 @@ fn a_stored_report_says_so_with_the_date_it_was_recorded() {
     let mut s = seen(limits());
     s.stored = true;
     s.at = Some(NOW - 2 * 86_400);
-    let mut ui = simulator(body(L, &s, (NOW, UTC), IDLE, &Msg::ToggleUsage));
+    let mut ui = simulator(body(
+        L,
+        &s,
+        (NOW, &LocalZone::utc()),
+        IDLE,
+        &Msg::ToggleUsage,
+    ));
     assert!(ui.find("Stored session · Fix limits window").is_ok());
     assert!(ui.find("Updated 01-13 08:00 · 2d ago").is_ok());
     s.at = None;
-    let mut ui = simulator(body(L, &s, (NOW, UTC), IDLE, &Msg::ToggleUsage));
+    let mut ui = simulator(body(
+        L,
+        &s,
+        (NOW, &LocalZone::utc()),
+        IDLE,
+        &Msg::ToggleUsage,
+    ));
     assert!(ui.find("Updated: time unknown").is_ok());
     assert!(ui.find("Updated 08:00 · just now").is_err());
 }
@@ -622,11 +644,11 @@ fn on_disk(dir: &std::path::Path, name: &str, lines: &str) -> std::path::PathBuf
 
 #[test]
 fn a_local_clock_is_the_time_today_and_the_date_on_another_day() {
-    let kyiv = UtcOffset::from_hms(2, 0, 0).unwrap();
-    assert_eq!(clock(NOW - 60, NOW, UTC), "07:59");
-    assert_eq!(clock(NOW - 60, NOW, kyiv), "09:59");
-    assert_eq!(clock(NOW - 9 * 3600, NOW, UTC), "01-14 23:00");
-    assert_eq!(clock(NOW - 9 * 3600, NOW, kyiv), "01:00");
+    let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(2, 0, 0).unwrap());
+    assert_eq!(clock(NOW - 60, NOW, &LocalZone::utc()), "07:59");
+    assert_eq!(clock(NOW - 60, NOW, &kyiv), "09:59");
+    assert_eq!(clock(NOW - 9 * 3600, NOW, &LocalZone::utc()), "01-14 23:00");
+    assert_eq!(clock(NOW - 9 * 3600, NOW, &kyiv), "01:00");
 }
 
 #[test]
@@ -675,7 +697,7 @@ fn an_older_report_never_replaces_a_newer_one() {
 fn the_refresh_button_stands_left_of_the_x_and_sends_a_refresh() {
     let close = Msg::ToggleUsage;
     let glyph = Ui::ArrowsClockwise.glyph().to_string();
-    let el = body(L, &seen(limits()), (NOW, UTC), IDLE, &close);
+    let el = body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close);
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, el);
     let refresh = ui.find(glyph.as_str()).unwrap().bounds();
     let x = ui.find("×").unwrap().bounds();
@@ -684,7 +706,10 @@ fn the_refresh_button_stands_left_of_the_x_and_sends_a_refresh() {
         (refresh.center_y() - x.center_y()).abs() < 4.0,
         "{refresh:?} {x:?}"
     );
-    let sent = click(body(L, &seen(limits()), (NOW, UTC), IDLE, &close), &glyph);
+    let sent = click(
+        body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+        &glyph,
+    );
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains("RefreshUsage"), "{sent:?}");
 }
@@ -694,7 +719,13 @@ fn a_running_refresh_says_so_and_takes_no_second_press() {
     let close = Msg::ToggleUsage;
     let glyph = Ui::ArrowsClockwise.glyph().to_string();
     let running = status(Refresh::Running);
-    let mut ui = simulator(body(L, &seen(limits()), (NOW, UTC), &running, &close));
+    let mut ui = simulator(body(
+        L,
+        &seen(limits()),
+        (NOW, &LocalZone::utc()),
+        &running,
+        &close,
+    ));
     assert!(ui.find(REFRESHING).is_ok());
     let _ = ui.click(glyph.as_str());
     let sent: Vec<String> = ui.into_messages().map(|m| format!("{m:?}")).collect();
@@ -707,10 +738,22 @@ fn a_failed_refresh_is_a_line_and_a_check_says_nothing_newer() {
     let failed = status(Refresh::Failed(
         "cannot read the transcripts: denied".into(),
     ));
-    let mut ui = simulator(body(L, &seen(limits()), (NOW, UTC), &failed, &close));
+    let mut ui = simulator(body(
+        L,
+        &seen(limits()),
+        (NOW, &LocalZone::utc()),
+        &failed,
+        &close,
+    ));
     assert!(ui.find("cannot read the transcripts: denied").is_ok());
     let checked = status(Refresh::Checked(NOW));
-    let mut ui = simulator(body(L, &seen(limits()), (NOW, UTC), &checked, &close));
+    let mut ui = simulator(body(
+        L,
+        &seen(limits()),
+        (NOW, &LocalZone::utc()),
+        &checked,
+        &close,
+    ));
     assert!(ui.find("Checked 08:00 · nothing newer").is_ok());
 }
 
@@ -750,8 +793,9 @@ fn disk_view(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         Some(dir.join("m.db")),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     crate::testing::load_fonts();
     v.model.snapshot = Some(at(1));
@@ -850,7 +894,13 @@ fn the_account_data_names_its_source_and_fetch_time() {
     s.fetched = true;
     s.title = String::new();
     s.at = Some(NOW - 120);
-    let mut ui = simulator(body(L, &s, (NOW, UTC), IDLE, &Msg::ToggleUsage));
+    let mut ui = simulator(body(
+        L,
+        &s,
+        (NOW, &LocalZone::utc()),
+        IDLE,
+        &Msg::ToggleUsage,
+    ));
     assert!(ui.find("Account data from Claude Code").is_ok());
     assert!(ui.find("Updated 07:58 · 2m ago").is_ok());
     assert!(ui.find(UNAVAILABLE).is_err());
@@ -861,7 +911,7 @@ fn the_account_data_names_its_source_and_fetch_time() {
     let mut ui = simulator(body(
         L,
         &seen(limits()),
-        (NOW, UTC),
+        (NOW, &LocalZone::utc()),
         &fell_back,
         &Msg::ToggleUsage,
     ));
@@ -971,4 +1021,14 @@ fn a_switch_to_a_profile_shows_its_account_data_without_a_press() {
     assert_eq!(v.usage.seen, None, "Personal has no data, Work's is gone");
     let mut ui = simulator(v.usage_item(L).unwrap());
     assert!(ui.find(format!("Personal · {NO_DATA}").as_str()).is_ok());
+}
+
+#[test]
+fn a_clock_and_a_card_date_wear_the_offset_of_their_own_side_of_a_switch() {
+    let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
+    let summer = 1_784_116_800; // 2026-07-15 12:00 UTC
+    assert_eq!(clock(summer, summer, &kyiv), "15:00");
+    let winter = 1_768_478_400; // 2026-01-15 12:00 UTC
+    assert_eq!(clock(winter, winter, &kyiv), "14:00");
+    assert_eq!(clock(summer - 200 * 86_400, summer, &kyiv), "12-27 14:00");
 }

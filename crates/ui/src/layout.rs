@@ -1,3 +1,5 @@
+use mono_core::settings::State;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Pane {
     Workspace,
@@ -21,10 +23,6 @@ pub(crate) const RAIL_MAX: f32 = 320.0;
 pub(crate) const WORKSPACE_W: f32 = 280.0;
 pub(crate) const WORKSPACE_MIN: f32 = 240.0;
 pub(crate) const WORKSPACE_MAX: f32 = 300.0;
-const WIDTH_KEY: &str = "ui.workspace_width";
-const RAIL_KEY: &str = "ui.rail_width";
-const IGNORED_KEY: &str = "ui.explorer_show_ignored";
-const WINDOW_PROFILE_KEY: &str = "ui.window_profile";
 pub(crate) const DETAIL_W: f32 = 320.0;
 
 pub(crate) fn elide_start(s: &str, max: usize) -> String {
@@ -187,38 +185,56 @@ impl Splitter {
     }
 }
 
-fn read_row(path: &std::path::Path, key: &str) -> Option<String> {
+fn read_row(path: &std::path::Path, state: State) -> Option<String> {
     let store = mono_core::store::Store::open(path).ok()?;
-    mono_core::store::settings::get_text(store.conn(), "global", key).ok()?
+    state.read_global(store.conn()).ok()?
 }
 
-fn read_bounded(path: &std::path::Path, key: &str, bounds: Bounds) -> Option<f32> {
-    let w: f32 = read_row(path, key)?.trim().parse().ok()?;
+fn read_bounded(path: &std::path::Path, state: State, bounds: Bounds) -> Option<f32> {
+    let w: f32 = read_row(path, state)?.trim().parse().ok()?;
     w.is_finite().then(|| bounds.clamp(w))
 }
 
 pub(crate) fn read_width(path: &std::path::Path) -> Option<f32> {
-    read_bounded(path, WIDTH_KEY, Bounds::WORKSPACE)
+    read_bounded(path, State::WorkspaceWidth, Bounds::WORKSPACE)
 }
 
 pub(crate) fn read_rail_width(path: &std::path::Path) -> Option<f32> {
-    read_bounded(path, RAIL_KEY, Bounds::RAIL)
+    read_bounded(path, State::RailWidth, Bounds::RAIL)
 }
 
 pub(crate) fn read_show_ignored(path: &std::path::Path) -> Option<bool> {
-    read_row(path, IGNORED_KEY)?.trim().parse().ok()
+    read_row(path, State::ExplorerShowIgnored)?
+        .trim()
+        .parse()
+        .ok()
 }
 
 pub(crate) fn read_window_profile(path: &std::path::Path) -> Option<String> {
-    let name: String = serde_json::from_str(&read_row(path, WINDOW_PROFILE_KEY)?).ok()?;
+    let name: String = serde_json::from_str(&read_row(path, State::WindowProfile)?).ok()?;
     (!name.trim().is_empty()).then_some(name)
 }
 
 pub(crate) type WriteGate = std::sync::Arc<std::sync::Mutex<u64>>;
 
+/// The writes of one saved value: each takes the next number, and a writer that holds an older
+/// number than the newest one that went through writes nothing.
+#[derive(Default)]
+pub(crate) struct Saved {
+    seq: u64,
+    gate: WriteGate,
+}
+
+impl Saved {
+    pub(crate) fn next(&mut self) -> (u64, WriteGate) {
+        self.seq += 1;
+        (self.seq, self.gate.clone())
+    }
+}
+
 fn write_row(
     path: &std::path::Path,
-    key: &str,
+    state: State,
     json: &str,
     seq: u64,
     gate: &WriteGate,
@@ -231,7 +247,8 @@ fn write_row(
     }
     *newest = seq;
     let store = mono_core::store::Store::open(path).map_err(|e| format!("{e:#}"))?;
-    mono_core::store::settings::set_text(store.conn(), "global", key, json)
+    state
+        .write_global(store.conn(), json)
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -241,7 +258,13 @@ pub(crate) fn write_width(
     seq: u64,
     gate: &WriteGate,
 ) -> Result<(), String> {
-    write_row(path, WIDTH_KEY, &clamp_width(width).to_string(), seq, gate)
+    write_row(
+        path,
+        State::WorkspaceWidth,
+        &clamp_width(width).to_string(),
+        seq,
+        gate,
+    )
 }
 
 pub(crate) fn write_rail_width(
@@ -251,7 +274,7 @@ pub(crate) fn write_rail_width(
     gate: &WriteGate,
 ) -> Result<(), String> {
     let w = Bounds::RAIL.clamp(width);
-    write_row(path, RAIL_KEY, &w.to_string(), seq, gate)
+    write_row(path, State::RailWidth, &w.to_string(), seq, gate)
 }
 
 pub(crate) fn write_show_ignored(
@@ -260,7 +283,13 @@ pub(crate) fn write_show_ignored(
     seq: u64,
     gate: &WriteGate,
 ) -> Result<(), String> {
-    write_row(path, IGNORED_KEY, &show.to_string(), seq, gate)
+    write_row(
+        path,
+        State::ExplorerShowIgnored,
+        &show.to_string(),
+        seq,
+        gate,
+    )
 }
 
 pub(crate) fn write_window_profile(
@@ -270,7 +299,7 @@ pub(crate) fn write_window_profile(
     gate: &WriteGate,
 ) -> Result<(), String> {
     let json = serde_json::to_string(name).map_err(|e| e.to_string())?;
-    write_row(path, WINDOW_PROFILE_KEY, &json, seq, gate)
+    write_row(path, State::WindowProfile, &json, seq, gate)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -394,7 +423,9 @@ mod tests {
         write_rail_width(&db, 200.0, 1, &gate).unwrap();
         assert_eq!(read_rail_width(&db), Some(RAIL_MAX), "older write dropped");
         let store = mono_core::store::Store::open(&db).unwrap();
-        mono_core::store::settings::set_text(store.conn(), "global", RAIL_KEY, "\"wide\"").unwrap();
+        State::RailWidth
+            .write_global(store.conn(), "\"wide\"")
+            .unwrap();
         assert_eq!(read_rail_width(&db), None);
     }
 
@@ -541,7 +572,8 @@ mod tests {
             "the older write is dropped"
         );
         let store = mono_core::store::Store::open(&db).unwrap();
-        mono_core::store::settings::set_text(store.conn(), "global", IGNORED_KEY, "\"yes\"")
+        State::ExplorerShowIgnored
+            .write_global(store.conn(), "\"yes\"")
             .unwrap();
         assert_eq!(read_show_ignored(&db), None);
     }
@@ -558,7 +590,9 @@ mod tests {
         assert_eq!(read_width(&db), Some(WORKSPACE_MAX));
         let store = mono_core::store::Store::open(&db).unwrap();
         for bad in ["\"wide\"", "null", "1e999"] {
-            mono_core::store::settings::set_text(store.conn(), "global", WIDTH_KEY, bad).unwrap();
+            State::WorkspaceWidth
+                .write_global(store.conn(), bad)
+                .unwrap();
             assert_eq!(read_width(&db), None, "{bad}");
         }
         assert!(

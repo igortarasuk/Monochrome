@@ -2,6 +2,7 @@ use time::macros::datetime;
 
 use super::*;
 use crate::domain::{Repo, RepoMeta};
+use crate::redact::{Redacted, Rules};
 use crate::store::{Store, repos};
 
 fn store() -> (Store, RepoId) {
@@ -23,11 +24,19 @@ fn add_repo(s: &Store, name: &str) -> RepoId {
     repo.id
 }
 
+fn r(text: &str) -> Redacted {
+    Redacted::archive(text)
+}
+
+fn remask(conn: &rusqlite::Connection, rules: &Rules) -> usize {
+    crate::store::remask::all(conn, rules).unwrap().rows("note")
+}
+
 fn new(title: &str, body: &str, kind: &str) -> NewNote {
     NewNote {
-        title: title.into(),
-        body: body.into(),
-        kind: kind.into(),
+        title: r(title),
+        body: r(body),
+        kind: r(kind),
         source: Source::Engineer,
         session: None,
         event: None,
@@ -77,7 +86,7 @@ fn bodies_and_titles_are_masked_before_they_are_stored() {
             "{text}"
         );
     }
-    assert!(edit(s.conn(), id, "t", "TOKEN=abc123", "data", T1).unwrap());
+    assert!(edit(s.conn(), id, &r("t"), &r("TOKEN=abc123"), &r("data"), T1).unwrap());
     let got = get(s.conn(), id).unwrap().unwrap();
     assert!(!got.body.contains("abc123"), "{}", got.body);
 }
@@ -129,9 +138,9 @@ fn the_list_puts_pinned_first_then_the_last_edited() {
         edit(
             s.conn(),
             c,
-            "c",
-            "gamma 2",
-            "done",
+            &r("c"),
+            &r("gamma 2"),
+            &r("done"),
             datetime!(2026-11-02 12:00 UTC)
         )
         .unwrap()
@@ -175,13 +184,13 @@ fn search_matches_title_and_body_substrings_in_the_project_only() {
 fn edits_pins_and_deletes_report_a_missing_note() {
     let (s, repo) = store();
     let id = insert(s.conn(), repo, T0, &new("t", "b", "list")).unwrap();
-    assert!(edit(s.conn(), id, "New", "body", "todo", T1).unwrap());
+    assert!(edit(s.conn(), id, &r("New"), &r("body"), &r("todo"), T1).unwrap());
     let got = get(s.conn(), id).unwrap().unwrap();
     assert_eq!((got.title.as_str(), got.kind.as_str()), ("New", "todo"));
     assert_eq!((got.created_at, got.updated_at), (T0, T1));
     assert!(delete(s.conn(), id).unwrap());
     assert!(!delete(s.conn(), id).unwrap());
-    assert!(!edit(s.conn(), id, "x", "y", "z", T1).unwrap());
+    assert!(!edit(s.conn(), id, &r("x"), &r("y"), &r("z"), T1).unwrap());
     assert!(!set_pinned(s.conn(), id, true).unwrap());
     assert!(
         list(
@@ -230,7 +239,7 @@ fn append_files_an_agent_report_titled_by_its_first_line() {
         repo,
         None,
         "report",
-        "Proxies up\nTOKEN=abc123",
+        &r("Proxies up\nTOKEN=abc123"),
         T0,
     )
     .unwrap();
@@ -268,11 +277,11 @@ fn remask_rewrites_notes_and_leaves_no_old_token_in_the_index() {
     };
     assert_eq!(hits("hunter2"), 1);
     let rules = rules_with("hunter2-acme");
-    assert_eq!(remask(s.conn(), &rules).unwrap(), 1);
+    assert_eq!(remask(s.conn(), &rules), 1);
     assert!(!get(s.conn(), id).unwrap().unwrap().body.contains("hunter2"));
     assert_eq!(hits("hunter2"), 0, "the index forgot the value");
     assert_eq!(hits("deploy"), 1, "and kept the rest");
-    assert_eq!(remask(s.conn(), &rules).unwrap(), 0);
+    assert_eq!(remask(s.conn(), &rules), 0);
 }
 
 #[test]
@@ -284,10 +293,18 @@ fn remask_all_leaves_the_value_nowhere_in_the_file_or_the_wal() {
     let value = "hunter2-acme-fake";
     let long = format!("{}\n{value}", "padding line\n".repeat(400));
     insert(s.conn(), repo, T0, &new("t", &long, "data")).unwrap();
-    append(s.conn(), repo, None, "report", &format!("pass {value}"), T0).unwrap();
+    append(
+        s.conn(),
+        repo,
+        None,
+        "report",
+        &r(&format!("pass {value}")),
+        T0,
+    )
+    .unwrap();
     let rules = rules_with(value);
-    let (n, m) = remask_all(s.conn(), &rules).unwrap();
-    assert_eq!((n, m), (2, 0));
+    let done = crate::store::remask::all(s.conn(), &rules).unwrap();
+    assert_eq!((done.rows("note"), done.total()), (2, 2));
     let wal = dir.path().join("mono.db-wal");
     for file in [path.as_path(), wal.as_path()] {
         let bytes = std::fs::read(file).unwrap_or_default();

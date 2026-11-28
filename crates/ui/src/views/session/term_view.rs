@@ -19,7 +19,7 @@ type Renderer = iced::Renderer;
 
 const PROBE: usize = 32;
 
-pub(crate) fn measure(mono: f32) -> (f32, f32) {
+fn measure(mono: f32) -> (f32, f32) {
     use iced::advanced::text::Paragraph as _;
     type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
     let shaped = |content: &str| {
@@ -41,7 +41,7 @@ pub(crate) fn measure(mono: f32) -> (f32, f32) {
     (w.max(1.0), row.min_bounds().height.max(1.0))
 }
 
-pub(crate) fn cell(l: Look) -> (f32, f32) {
+pub(super) fn cell(l: Look) -> (f32, f32) {
     thread_local! {
         static SEEN: std::cell::Cell<Option<(u32, (f32, f32))>> =
             const { std::cell::Cell::new(None) };
@@ -62,7 +62,7 @@ pub(crate) fn cell(l: Look) -> (f32, f32) {
     clippy::cast_sign_loss,
     reason = "clamped to the grid"
 )]
-pub(crate) fn cell_at(p: Point, cell: (f32, f32), snap: &GridSnap) -> Pos {
+fn cell_at(p: Point, cell: (f32, f32), snap: &GridSnap) -> Pos {
     let pick = |v: f32, each: f32, n: u16| {
         let i = (v / each.max(1.0)).floor().max(0.0);
         (i as u16).min(n.saturating_sub(1))
@@ -70,7 +70,7 @@ pub(crate) fn cell_at(p: Point, cell: (f32, f32), snap: &GridSnap) -> Pos {
     (pick(p.y, cell.1, snap.rows), pick(p.x, cell.0, snap.cols))
 }
 
-pub(crate) fn app_keeps(key: &Key, mods: Modifiers) -> bool {
+fn app_keeps(key: &Key, mods: Modifiers) -> bool {
     let ctrl_only = mods.command() && !mods.alt();
     match key {
         Key::Character(_) if ctrl_only && !mods.shift() => matches!(letter(key), Some('w' | 'j')),
@@ -79,7 +79,7 @@ pub(crate) fn app_keeps(key: &Key, mods: Modifiers) -> bool {
     }
 }
 
-pub(crate) fn latin(key: &Key, physical: keyboard::key::Physical, mods: Modifiers) -> Key {
+fn latin(key: &Key, physical: keyboard::key::Physical, mods: Modifiers) -> Key {
     match key {
         Key::Character(c) if (mods.control() || mods.command()) && !c.is_ascii() => key
             .to_latin(physical)
@@ -88,7 +88,7 @@ pub(crate) fn latin(key: &Key, physical: keyboard::key::Physical, mods: Modifier
     }
 }
 
-pub(crate) fn letter(key: &Key) -> Option<char> {
+fn letter(key: &Key) -> Option<char> {
     let Key::Character(c) = key else {
         return None;
     };
@@ -98,12 +98,12 @@ pub(crate) fn letter(key: &Key) -> Option<char> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Clip {
+enum Clip {
     Copy,
     Paste,
 }
 
-pub(crate) fn clip_act(key: &Key, mods: Modifiers, selected: bool, plain: bool) -> Option<Clip> {
+fn clip_act(key: &Key, mods: Modifiers, selected: bool, plain: bool) -> Option<Clip> {
     let c = letter(key)?;
     if cfg!(target_os = "macos") {
         if !mods.logo() || mods.alt() || mods.control() {
@@ -129,7 +129,7 @@ const WHEEL_LINES: f32 = 3.0;
 const MIN_THUMB: f32 = 16.0;
 
 #[allow(clippy::cast_possible_truncation, reason = "a few lines per event")]
-pub(crate) fn wheel_lines(delta: mouse::ScrollDelta, line_h: f32) -> i32 {
+fn wheel_lines(delta: mouse::ScrollDelta, line_h: f32) -> i32 {
     let lines = match delta {
         mouse::ScrollDelta::Lines { y, .. } => y * WHEEL_LINES,
         mouse::ScrollDelta::Pixels { y, .. } => y / line_h.max(1.0),
@@ -138,7 +138,7 @@ pub(crate) fn wheel_lines(delta: mouse::ScrollDelta, line_h: f32) -> i32 {
 }
 
 #[allow(clippy::cast_precision_loss, reason = "line counts stay small")]
-pub(crate) fn bar(rail: Rectangle, rows: u16, history: usize, offset: usize) -> Option<Rectangle> {
+fn bar(rail: Rectangle, rows: u16, history: usize, offset: usize) -> Option<Rectangle> {
     if history == 0 || rows == 0 || rail.height <= 0.0 {
         return None;
     }
@@ -159,12 +159,7 @@ pub(crate) fn bar(rail: Rectangle, rows: u16, history: usize, offset: usize) -> 
     clippy::cast_sign_loss,
     reason = "the share is clamped to 0..=1"
 )]
-pub(crate) fn offset_for(
-    rail: Rectangle,
-    rows: u16,
-    history: usize,
-    (y, grab): (f32, f32),
-) -> usize {
+fn offset_for(rail: Rectangle, rows: u16, history: usize, (y, grab): (f32, f32)) -> usize {
     let Some(thumb) = bar(rail, rows, history, 0) else {
         return 0;
     };
@@ -189,7 +184,7 @@ struct State {
     mods: Modifiers,
 }
 
-pub(crate) struct TermGrid<'a> {
+pub(super) struct TermGrid<'a> {
     id: TabId,
     snap: &'a GridSnap,
     focused: bool,
@@ -199,7 +194,7 @@ pub(crate) struct TermGrid<'a> {
 }
 
 impl<'a> TermGrid<'a> {
-    pub(crate) fn new(id: TabId, snap: &'a GridSnap, focused: bool, look: Look) -> Self {
+    pub(super) fn new(id: TabId, snap: &'a GridSnap, focused: bool, look: Look) -> Self {
         Self {
             id,
             snap,
@@ -210,12 +205,12 @@ impl<'a> TermGrid<'a> {
         }
     }
 
-    pub(crate) fn select_all(mut self, seq: u64) -> Self {
+    pub(super) fn select_all(mut self, seq: u64) -> Self {
         self.all = seq;
         self
     }
 
-    pub(crate) fn capture(mut self, on: bool) -> Self {
+    pub(super) fn capture(mut self, on: bool) -> Self {
         self.capture = on;
         self
     }

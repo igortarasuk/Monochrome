@@ -59,7 +59,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(all.rows.len(), 2);
@@ -70,7 +70,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "binding",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert_eq!(hits.rows.len(), 1);
@@ -79,7 +79,7 @@ fn load_reads_every_record_or_the_ones_a_query_recalls() {
         db,
         (RepoId::new(), &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap_err();
     assert_eq!(gone, "the project is gone");
@@ -95,7 +95,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Pin
+            Op::Pin,
+            &crate::testing::trust()
         )
         .unwrap(),
         "pinned"
@@ -105,7 +106,7 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             "",
-            UtcOffset::UTC
+            &LocalZone::utc()
         )
         .unwrap()
         .rows[0]
@@ -116,7 +117,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Unpin
+            Op::Unpin,
+            &crate::testing::trust()
         )
         .unwrap(),
         "unpinned"
@@ -126,7 +128,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Delete
+            Op::Delete,
+            &crate::testing::trust()
         )
         .unwrap(),
         "deleted"
@@ -136,7 +139,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &id,
-            Op::Pin
+            Op::Pin,
+            &crate::testing::trust()
         )
         .unwrap_err(),
         "the record is gone"
@@ -147,7 +151,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
-            Op::Delete
+            Op::Delete,
+            &crate::testing::trust()
         )
         .unwrap(),
         "deleted"
@@ -157,7 +162,8 @@ fn pin_unpin_and_delete_change_the_record() {
             db,
             (f.repo.id, &mono_core::store::profiles::Profiled::Any),
             &other,
-            Op::ShareTo
+            Op::ShareTo,
+            &crate::testing::trust()
         )
         .is_err()
     );
@@ -172,7 +178,7 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
     let db = Some(f.db.as_path());
     let who = mono_core::store::profiles::Profiled::Any;
     let shown = |f: &Fx| {
-        let r = load(db, (f.repo.id, &who), "", UtcOffset::UTC)
+        let r = load(db, (f.repo.id, &who), "", &LocalZone::utc())
             .unwrap()
             .rows[0]
             .clone();
@@ -180,18 +186,32 @@ fn keep_personal_and_publish_to_team_flip_what_the_agent_chose() {
     };
     assert_eq!(shown(&f), (Some(Audience::Team), Op::KeepPersonal));
     assert_eq!(
-        run(db, (f.repo.id, &who), &id, Op::KeepPersonal).unwrap(),
+        run(
+            db,
+            (f.repo.id, &who),
+            &id,
+            Op::KeepPersonal,
+            &crate::testing::trust()
+        )
+        .unwrap(),
         "kept personal"
     );
     assert_eq!(shown(&f), (Some(Audience::Personal), Op::PublishTeam));
-    run(db, (f.repo.id, &who), &id, Op::PublishTeam).unwrap();
+    run(
+        db,
+        (f.repo.id, &who),
+        &id,
+        Op::PublishTeam,
+        &crate::testing::trust(),
+    )
+    .unwrap();
     assert_eq!(shown(&f), (Some(Audience::Team), Op::KeepPersonal));
 }
 
 #[test]
 fn a_preview_masks_what_the_rules_mask() {
     let f = fx();
-    let rules = share_rules(Some(f.db.as_path()), f.repo.id).unwrap();
+    let rules = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap();
     let p = rules.apply(
         "key AKIAABCDEFGHIJKLMNOP",
         &mono_core::redact::Ctx::default(),
@@ -204,24 +224,31 @@ fn a_preview_masks_what_the_rules_mask() {
 fn restructure_reads_the_projects_sessions() {
     let f = fx();
     let git = crate::testing::isolated_git(f.dir.path());
-    git.run(
+    git.raw(
         &f.repo.path,
         &["init", "-q"],
         std::time::Duration::from_secs(20),
     )
     .unwrap();
-    let said = restructure(Some(f.db.as_path()), f.repo.id).unwrap();
+    let said = restructure(
+        Some(f.db.as_path()),
+        &crate::testing::git_search(),
+        f.repo.id,
+    )
+    .unwrap();
     assert_eq!(
         said,
         "restructured: 0 sessions, 0 file pairs, 0 stale changed"
     );
-    assert!(restructure(None, f.repo.id).is_err());
+    assert!(restructure(None, &crate::testing::git_search(), f.repo.id).is_err());
 }
 
 fn store_rules(f: &Fx, rules: &[mono_core::redact::Rule]) {
     let text = serde_json::to_string(&serde_json::to_string(rules).unwrap()).unwrap();
     let store = Store::open(&f.db).unwrap();
-    mono_core::store::settings::set_text(store.conn(), "global", "audit.rules", &text).unwrap();
+    mono_core::settings::Setting::AuditRules
+        .plant(store.conn(), &text)
+        .unwrap();
 }
 
 #[test]
@@ -233,7 +260,7 @@ fn a_share_masks_with_the_projects_own_rules() {
     let mut all = builtin_rules();
     all.insert(0, own);
     store_rules(&f, &all);
-    let rules = share_rules(Some(f.db.as_path()), f.repo.id).unwrap();
+    let rules = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap();
     let p = rules.apply("ship zephyr-42 first", &mono_core::redact::Ctx::default());
     assert!(!p.text.contains("zephyr-42"), "{}", p.text);
     assert_eq!(p.hits[0].rule, "acme-codename");
@@ -248,13 +275,13 @@ fn a_share_is_refused_while_the_stored_rules_are_refused() {
     let mut all = builtin_rules();
     all.insert(0, bad);
     store_rules(&f, &all);
-    let err = share_rules(Some(f.db.as_path()), f.repo.id).unwrap_err();
+    let err = share_rules(Some(f.db.as_path()), f.repo.id, None).unwrap_err();
     assert!(
         err.starts_with("share refused: the redaction rules are refused"),
         "{err}"
     );
     assert!(
-        share_rules(None, f.repo.id)
+        share_rules(None, f.repo.id, None)
             .unwrap_err()
             .contains("settings are not open")
     );
@@ -328,7 +355,7 @@ fn a_pass_reads_as_its_diff_and_undo_restores_the_memory() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     let p = &doc.passes[0];
@@ -350,7 +377,7 @@ fn a_pass_reads_as_its_diff_and_undo_restores_the_memory() {
         db,
         (f.repo.id, &mono_core::store::profiles::Profiled::Any),
         "",
-        UtcOffset::UTC,
+        &LocalZone::utc(),
     )
     .unwrap();
     assert!(doc.passes.is_empty());

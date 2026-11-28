@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use mono_core::store::migration::{self, Ladder, Step};
+use mono_sync::proto::{Reason, Row, personal};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-
-use crate::proto::Row;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -17,12 +17,15 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Refused(&'static str),
+    #[error("{}", .0.text())]
+    Declined(Reason),
+    #[error("{0}")]
+    Schema(#[from] migration::Error),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 pub const NO_PROFILE: &str = "a sync user names its profile: person/profile";
-pub const OTHER_PROFILE: &str = "the join code is for another profile";
 
 pub fn profile_part(user: &str) -> Option<&str> {
     user.rsplit_once('/')
@@ -105,15 +108,20 @@ fn hash(code: &str) -> String {
         })
 }
 
-fn open(path: &Path, schema: &str) -> Result<Connection> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(10))?;
-    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
-    conn.execute_batch(schema)?;
-    Ok(conn)
-}
+const DIRECTORY_LADDER: Ladder = Ladder {
+    name: "the sync server database",
+    base: 1,
+    steps: &[Step::Run(directory)],
+};
 
-fn upgrade(conn: &Connection) -> Result<()> {
+const LOG_LADDER: Ladder = Ladder {
+    name: "a sync tenant log",
+    base: 1,
+    steps: &[Step::Sql(LOG)],
+};
+
+fn directory(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(DIRECTORY)?;
     let has: bool = conn.query_row(
         "SELECT count(*) > 0 FROM pragma_table_info('invite') WHERE name = 'by_user'",
         [],
@@ -123,6 +131,15 @@ fn upgrade(conn: &Connection) -> Result<()> {
         conn.execute_batch("ALTER TABLE invite ADD COLUMN by_user TEXT;")?;
     }
     Ok(())
+}
+
+fn open(path: &Path, ladder: &Ladder) -> Result<Connection> {
+    mono_sync::queue::private_db(path)?;
+    let mut conn = Connection::open(path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+    ladder.apply(&mut conn)?;
+    Ok(conn)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,6 +197,27 @@ fn spendable(c: &Connection, code: &str, now: OffsetDateTime) -> Result<Invite> 
     Ok(invite)
 }
 
+fn actor_name(actor: &str) -> bool {
+    (1..=128).contains(&actor.len())
+        && actor
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn person(user: &str) -> &str {
+    user.rsplit_once('/').map_or(user, |(p, _)| p.trim())
+}
+
+fn actor_free(c: &Connection, actor: &str, user: &str, foreign: bool) -> Result<bool> {
+    let mut stmt = c.prepare("SELECT DISTINCT user FROM device WHERE actor = ?1")?;
+    let holders = stmt
+        .query_map(params![actor], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(holders
+        .iter()
+        .all(|h| h == user || (!foreign && person(h) == person(user))))
+}
+
 fn has_devices(c: &Connection, user: &str) -> Result<bool> {
     Ok(c.query_row(
         "SELECT 1 FROM device WHERE user = ?1 LIMIT 1",
@@ -188,10 +226,6 @@ fn has_devices(c: &Connection, user: &str) -> Result<bool> {
     )
     .optional()?
     .is_some())
-}
-
-pub fn personal(user: &str) -> String {
-    format!("personal:{user}")
 }
 
 impl Directory {
@@ -223,8 +257,7 @@ impl Directory {
     }
 
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = open(path, DIRECTORY)?;
-        upgrade(&conn)?;
+        let conn = open(path, &DIRECTORY_LADDER)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -294,9 +327,15 @@ impl Directory {
         let tx = c.transaction()?;
         let Invite { user, tenant, by } = spendable(&tx, code, now)?;
         if profile_part(&user) != Some(profile) {
-            return Err(StoreError::Refused(OTHER_PROFILE));
+            return Err(StoreError::Declined(Reason::OtherProfile));
+        }
+        if !actor_name(actor) {
+            return Err(StoreError::Declined(Reason::BadActor));
         }
         let foreign = by.as_deref().is_some_and(|b| b != user);
+        if !actor_free(&tx, actor, &user, foreign)? {
+            return Err(StoreError::Declined(Reason::OtherActor));
+        }
         if foreign && has_devices(&tx, &user)? {
             return Err(StoreError::Refused(
                 "this code adds an existing user to a team: join with it from that user's device",
@@ -566,7 +605,7 @@ impl std::fmt::Debug for SqliteLogs {
 
 impl SqliteLogs {
     pub fn new(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        mono_sync::queue::private_dir(dir)?;
         Ok(Self {
             dir: dir.to_owned(),
             open: Mutex::new(BTreeMap::new()),
@@ -577,7 +616,7 @@ impl SqliteLogs {
         let mut all = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if !all.contains_key(tenant) {
             let path = self.dir.join(format!("{}.db", hash(tenant)));
-            all.insert(tenant.to_owned(), open(&path, LOG)?);
+            all.insert(tenant.to_owned(), open(&path, &LOG_LADDER)?);
         }
         let conn = all
             .get_mut(tenant)
@@ -656,7 +695,6 @@ impl TenantLog for SqliteLogs {
 }
 
 mod members;
-pub use members::{Member, MemberDevice, Target};
 
 #[cfg(test)]
 mod tests;

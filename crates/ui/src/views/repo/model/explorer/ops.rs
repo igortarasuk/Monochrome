@@ -1,19 +1,19 @@
 use std::fmt::{self, Write as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClipMode {
+pub(crate) enum ClipMode {
     Cut,
     Copy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IgnoreFile {
+pub(crate) enum IgnoreFile {
     GitIgnore,
     Exclude,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FsOp {
+pub(crate) enum FsOp {
     NewFile {
         dir: String,
         name: String,
@@ -48,7 +48,23 @@ pub enum FsOp {
 }
 
 impl FsOp {
-    pub fn dirs(&self) -> Vec<String> {
+    /// Where each path of a cut-paste lands, in the order it is moved.
+    pub(crate) fn cut_targets(&self) -> Vec<(String, String)> {
+        let FsOp::Paste {
+            paths,
+            into,
+            mode: ClipMode::Cut,
+        } = self
+        else {
+            return Vec::new();
+        };
+        paths
+            .iter()
+            .map(|p| (p.clone(), join(into, p.rsplit('/').next().unwrap_or(p))))
+            .collect()
+    }
+
+    pub(crate) fn dirs(&self) -> Vec<String> {
         let mut out = match self {
             FsOp::NewFile { dir, .. } | FsOp::NewFolder { dir, .. } => vec![dir.clone()],
             FsOp::Rename { from: p, .. }
@@ -71,7 +87,7 @@ impl FsOp {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FsError {
+pub(crate) enum FsError {
     EmptyName,
     BadName(String),
     Exists(String),
@@ -82,6 +98,11 @@ pub enum FsError {
     NoIgnoreFile(String),
     Died,
     Io(String),
+    /// A cut-paste that moved its first `moved` paths, then stopped on `cause`.
+    Partway {
+        moved: usize,
+        cause: Box<FsError>,
+    },
 }
 
 impl fmt::Display for FsError {
@@ -97,21 +118,22 @@ impl fmt::Display for FsError {
             FsError::NoIgnoreFile(why) => write!(f, "no ignore file: {why}"),
             FsError::Died => f.write_str("the file job stopped"),
             FsError::Io(e) => f.write_str(e),
+            FsError::Partway { cause, .. } => cause.fmt(f),
         }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FsDone {
+pub(crate) struct FsDone {
     pub made: Option<String>,
     pub open: bool,
 }
 
-pub fn parent(path: &str) -> &str {
+pub(crate) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-pub fn join(dir: &str, name: &str) -> String {
+pub(crate) fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_owned()
     } else {
@@ -119,7 +141,7 @@ pub fn join(dir: &str, name: &str) -> String {
     }
 }
 
-pub fn check_name(name: &str) -> Result<&str, FsError> {
+pub(crate) fn check_name(name: &str) -> Result<&str, FsError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(FsError::EmptyName);
@@ -130,11 +152,11 @@ pub fn check_name(name: &str) -> Result<&str, FsError> {
     Ok(name)
 }
 
-pub fn within(path: &str, dir: &str) -> bool {
+pub(crate) fn within(path: &str, dir: &str) -> bool {
     path == dir || path.starts_with(&format!("{dir}/"))
 }
 
-pub fn moved(path: &str, from: &str, to: &str) -> Option<String> {
+pub(crate) fn moved(path: &str, from: &str, to: &str) -> Option<String> {
     if path == from {
         return Some(to.to_owned());
     }
@@ -142,7 +164,7 @@ pub fn moved(path: &str, from: &str, to: &str) -> Option<String> {
     Some(format!("{to}/{rest}"))
 }
 
-pub fn copy_name(name: &str, n: u32, dir: bool) -> String {
+pub(crate) fn copy_name(name: &str, n: u32, dir: bool) -> String {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !dir && !s.is_empty() => (s, format!(".{e}")),
         _ => (name, String::new()),
@@ -154,7 +176,7 @@ pub fn copy_name(name: &str, n: u32, dir: bool) -> String {
     }
 }
 
-pub fn ignore_line(path: &str, dir: bool) -> String {
+pub(crate) fn ignore_line(path: &str, dir: bool) -> String {
     let mut out = String::from("/");
     for c in path.chars() {
         if matches!(c, '\\' | '*' | '?' | '[') {
@@ -172,7 +194,7 @@ pub fn ignore_line(path: &str, dir: bool) -> String {
     out
 }
 
-pub fn with_line(text: &str, line: &str) -> Option<String> {
+pub(crate) fn with_line(text: &str, line: &str) -> Option<String> {
     if text.lines().any(|l| l.trim_end() == line) {
         return None;
     }
@@ -185,7 +207,7 @@ pub fn with_line(text: &str, line: &str) -> Option<String> {
     Some(out)
 }
 
-pub fn percent_encode(path: &[u8]) -> String {
+pub(crate) fn percent_encode(path: &[u8]) -> String {
     let mut out = String::with_capacity(path.len());
     for b in path {
         let keep = b.is_ascii_alphanumeric() || b"-_.!~*'()/".contains(b);
@@ -198,7 +220,7 @@ pub fn percent_encode(path: &[u8]) -> String {
     out
 }
 
-pub fn trash_info(path: &[u8], date: &str) -> String {
+pub(crate) fn trash_info(path: &[u8], date: &str) -> String {
     format!(
         "[Trash Info]\nPath={}\nDeletionDate={date}\n",
         percent_encode(path)

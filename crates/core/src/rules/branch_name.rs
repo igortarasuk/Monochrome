@@ -1,3 +1,7 @@
+use std::fmt::Write;
+
+use sha2::{Digest, Sha256};
+
 use crate::domain::{Task, TaskSource};
 
 pub(crate) const MAX_LEN: usize = 60;
@@ -5,6 +9,14 @@ pub(crate) const MAX_LEN: usize = 60;
 const LOCAL_PREFIX: &str = "local/";
 
 const FALLBACK: &str = "task";
+
+const DIGEST_LEN: usize = 6;
+
+const SUFFIX_LEN: usize = 1 + DIGEST_LEN;
+
+const LONG_WORD: usize = 16;
+
+const MIN_HEAD: usize = 8;
 
 pub fn for_task(task: &Task) -> String {
     let title = words(&task.title);
@@ -24,29 +36,55 @@ pub fn for_task(task: &Task) -> String {
     } else {
         title
     };
-    let mut name = prefix;
-    let budget = MAX_LEN.saturating_sub(name.len());
-    name.push_str(&fit(&title, budget));
-    name.truncate(MAX_LEN);
+    let whole = fit(&title, MAX_LEN.saturating_sub(prefix.len()));
+    if !whole.cut && prefix.len() + whole.text.len() <= MAX_LEN {
+        return tidy(&format!("{prefix}{}", whole.text));
+    }
+    let room = MAX_LEN - SUFFIX_LEN;
+    let mut head = prefix.clone();
+    head.truncate(room);
+    let cut = fit(&title, room.saturating_sub(head.len()));
+    let mut name = tidy(&format!("{head}{}", cut.text));
+    name.push('-');
+    name.push_str(&digest(&prefix, &title));
+    name
+}
+
+fn tidy(name: &str) -> String {
     name.trim_end_matches(['-', '/']).to_owned()
 }
 
-fn fit(words: &[String], budget: usize) -> String {
-    let mut out = String::new();
+fn digest(prefix: &str, title: &[String]) -> String {
+    let hash = Sha256::digest(format!("{prefix}{}", title.join("-")).as_bytes());
+    hash[..DIGEST_LEN / 2]
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
+struct Fitted {
+    text: String,
+    cut: bool,
+}
+
+fn fit(words: &[String], budget: usize) -> Fitted {
+    let mut text = String::new();
     for w in words {
-        let extra = usize::from(!out.is_empty());
-        if out.len() + extra + w.len() > budget {
-            break;
+        let extra = usize::from(!text.is_empty());
+        let left = budget.saturating_sub(text.len() + extra);
+        if w.len() > left {
+            if text.is_empty() || (w.len() > LONG_WORD && left >= MIN_HEAD) {
+                text.push_str(&"-".repeat(extra));
+                text.push_str(&w[..left]);
+            }
+            return Fitted { text, cut: true };
         }
-        if extra == 1 {
-            out.push('-');
-        }
-        out.push_str(w);
+        text.push_str(&"-".repeat(extra));
+        text.push_str(w);
     }
-    if out.is_empty() {
-        out = words[0].chars().take(budget).collect();
-    }
-    out
+    Fitted { text, cut: false }
 }
 
 fn words(text: &str) -> Vec<String> {

@@ -6,9 +6,9 @@ use mono_core::domain::TaskId;
 use mono_core::events::{Bus, Event};
 use mono_git::state::HeadState;
 
-use super::super::jobs::Pool;
 use super::super::model::fixtures::{at, linear, on_feature, open_mr, remote, stash_doc};
 use super::*;
+use crate::pool::Pool;
 use model::RowAct;
 
 const L: Look = Look::DEFAULT;
@@ -23,8 +23,9 @@ fn view_with(model: model::RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)
@@ -640,7 +641,7 @@ fn the_cursor_row_is_the_focused_one_and_the_rest_are_at_rest() {
 fn git(dir: &std::path::Path, argv: &[&str]) -> String {
     let g = crate::testing::isolated_git(&dir.join("home"));
     let out = g
-        .run(&dir.join("repo"), argv, std::time::Duration::from_secs(30))
+        .raw(&dir.join("repo"), argv, std::time::Duration::from_secs(30))
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
@@ -705,8 +706,9 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
         "repo".into(),
         dir.join("repo"),
         Some(db),
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     pump(&mut v, |v| v.boot());
     (v, rt, task.id)

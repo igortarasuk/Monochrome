@@ -5,6 +5,8 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::bytes::{Regex, RegexBuilder};
 use serde::Deserialize;
 
+use super::Surface;
+
 pub(crate) const PREFIX: &str = "gitleaks:";
 
 const SOURCE: &str = include_str!("gitleaks/gitleaks.toml");
@@ -114,6 +116,31 @@ struct Compiled {
     secret_group: usize,
     entropy: f64,
     allow: Vec<Allow>,
+    anchored: bool,
+}
+
+/// The catalogue's shared lead-in: a keyword, then an assignment operator, then the value.
+const KEYWORD_LEAD: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
+
+/// Whether the secret the pattern finds has a shape of its own. A rule without the keyword
+/// lead-in matches a credential format; one with it is anchored only when the captured value
+/// starts with literal text (`key-`, `NRAK-`), not with a bare character class that a hash, a
+/// uuid or a name after the keyword also fills.
+fn anchored(pattern: &str) -> bool {
+    let Some(at) = pattern.find(KEYWORD_LEAD) else {
+        return true;
+    };
+    let value = &pattern[at + KEYWORD_LEAD.len()..];
+    value
+        .find('(')
+        .and_then(|open| value[open + 1..].chars().next())
+        .is_some_and(|c| !matches!(c, '[' | '(' | '"'))
+}
+
+/// A git sha or a 32-byte hash. `sourcegraph-access-token` also accepts a bare 40-hex value, so a
+/// sha after the word "sourcegraph" would be taken for a token.
+fn digest(secret: &str) -> bool {
+    matches!(secret.len(), 40 | 64) && secret.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
 pub(crate) struct Catalogue {
@@ -268,6 +295,7 @@ impl Catalogue {
                     secret_group: r.secret_group,
                     entropy: r.entropy,
                     allow,
+                    anchored: anchored(pattern),
                 })
             });
             let c = match built {
@@ -340,10 +368,27 @@ impl Catalogue {
         on
     }
 
-    pub(crate) fn find(&self, ix: usize, text: &str, path: Option<&str>) -> Vec<(usize, usize)> {
+    #[cfg(test)]
+    pub(crate) fn anchored(&self, id: &str) -> Option<bool> {
+        self.index(id)
+            .and_then(|ix| self.rules.get(ix))
+            .map(|r| r.anchored)
+    }
+
+    pub(crate) fn find(
+        &self,
+        ix: usize,
+        text: &str,
+        path: Option<&str>,
+        surface: Surface,
+    ) -> Vec<(usize, usize)> {
         let Some(rule) = self.rules.get(ix) else {
             return Vec::new();
         };
+        let precise = surface == Surface::Precise;
+        if precise && !rule.anchored {
+            return Vec::new();
+        }
         if let Some(p) = &rule.path
             && !path.is_some_and(|f| p.is_match(f.as_bytes()))
         {
@@ -406,7 +451,10 @@ impl Catalogue {
             {
                 continue;
             }
-            out.push(snap(text, s, e));
+            let (s, e) = snap(text, s, e);
+            if !(precise && digest(&text[s..e])) {
+                out.push((s, e));
+            }
         }
         out
     }

@@ -4,9 +4,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use mono_core::redact::redact_text;
+use mono_core::logging::{LiveMask, Shape, Sink, lines};
 use mono_core::settings::LogLevel;
-use time::{Date, OffsetDateTime, UtcOffset};
+use mono_core::zone::LocalZone;
+use time::{Date, OffsetDateTime};
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -30,48 +31,6 @@ pub(crate) fn dir(state: Option<OsString>, home: Option<OsString>) -> Option<Pat
         .map(|d| d.join("monochrome"))
 }
 
-pub(crate) trait Sink: Send + Sync {
-    fn put(&self, line: &[u8]);
-}
-
-struct Stderr;
-
-impl Sink for Stderr {
-    fn put(&self, line: &[u8]) {
-        let _ = std::io::stderr().lock().write_all(line);
-    }
-}
-
-pub(crate) struct Line {
-    buf: Vec<u8>,
-    sink: Arc<dyn Sink>,
-}
-
-impl Write for Line {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.buf.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Drop for Line {
-    fn drop(&mut self) {
-        let clean = redact_text(&String::from_utf8_lossy(&self.buf));
-        self.sink.put(clean.as_bytes());
-    }
-}
-
-pub(crate) fn lines(sink: Arc<dyn Sink>) -> impl Fn() -> Line + Send + Sync + 'static {
-    move || Line {
-        buf: Vec::new(),
-        sink: sink.clone(),
-    }
-}
-
 struct Open {
     day: Date,
     file: File,
@@ -80,17 +39,17 @@ struct Open {
 
 pub(crate) struct Daily {
     dir: PathBuf,
-    offset: UtcOffset,
+    zone: LocalZone,
     now: fn() -> OffsetDateTime,
     cap: u64,
     open: Mutex<Option<Open>>,
 }
 
 impl Daily {
-    pub(crate) fn new(dir: &Path, offset: UtcOffset, now: fn() -> OffsetDateTime) -> Self {
+    pub(crate) fn new(dir: &Path, zone: LocalZone, now: fn() -> OffsetDateTime) -> Self {
         Self {
             dir: dir.to_owned(),
-            offset,
+            zone,
             now,
             cap: DAY_CAP,
             open: Mutex::new(None),
@@ -104,7 +63,7 @@ impl Daily {
     }
 
     fn today(&self) -> Date {
-        (self.now)().to_offset(self.offset).date()
+        self.zone.date_at((self.now)())
     }
 
     fn reopen(&self, day: Date, prev: Option<Date>) -> std::io::Result<Open> {
@@ -118,8 +77,7 @@ impl Daily {
         if let Ok(meta) = std::fs::metadata(&path) {
             let written = prev.unwrap_or_else(|| {
                 meta.modified()
-                    .map(|t| OffsetDateTime::from(t).to_offset(self.offset).date())
-                    .unwrap_or(day)
+                    .map_or(day, |t| self.zone.date_at(OffsetDateTime::from(t)))
             });
             if written < day {
                 let old = self.dir.join(format!("{FILE}.{written}"));
@@ -206,8 +164,7 @@ fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
 }
 
 fn file_filter(level: LogLevel, env: Option<&str>) -> EnvFilter {
-    env.and_then(|e| EnvFilter::try_new(e).ok())
-        .unwrap_or_else(|| EnvFilter::new(directives(level)))
+    mono_core::logging::filter(env, &directives(level))
 }
 
 fn directives(level: LogLevel) -> String {
@@ -227,28 +184,35 @@ pub(crate) fn subscriber(
     file: Option<Arc<Daily>>,
     level: LogLevel,
     env: Option<&str>,
+    mask: &LiveMask,
 ) -> impl tracing::Subscriber + Send + Sync {
     let to_file = file.map(|d| {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
-            .with_writer(lines(d))
+            .event_format(Shape)
+            .with_writer(lines(d, mask.clone()))
             .with_filter(file_filter(level, env))
     });
     let to_stderr = tracing_subscriber::fmt::layer()
-        .with_writer(lines(Arc::new(Stderr)))
+        .with_ansi(false)
+        .event_format(Shape)
+        .with_writer(lines(Arc::new(mono_core::logging::Stderr), mask.clone()))
         .with_filter(LevelFilter::WARN);
     tracing_subscriber::registry().with(to_file).with(to_stderr)
 }
 
-pub(crate) fn init_app(file: Option<Arc<Daily>>, level: LogLevel, env: Option<&str>) {
-    subscriber(file, level, env).init();
+pub(crate) fn init_app(
+    file: Option<Arc<Daily>>,
+    level: LogLevel,
+    env: Option<&str>,
+    mask: &LiveMask,
+) {
+    subscriber(file, level, env, mask).init();
+    mono_core::logging::panics_to_log();
 }
 
-pub(crate) fn init_helper() {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .with_writer(lines(Arc::new(Stderr)))
-        .init();
+pub(crate) fn init_helper(rust_log: Option<&str>) {
+    mono_core::logging::init_stderr(rust_log, "error");
 }
 
 #[cfg(test)]

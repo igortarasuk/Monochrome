@@ -1,12 +1,13 @@
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, space};
-use iced::{Border, Element, Length};
+use iced::{Element, Length};
 
 use super::Msg;
 use crate::icons::ui::{self, Ui};
 use crate::kit;
 use crate::kit::avatar::{Face, State};
+use crate::kit::button::{flat, hot};
 use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::ui_width;
 
@@ -88,17 +89,6 @@ impl Bar {
     }
 }
 
-fn frame(l: Look) -> container::Style {
-    container::Style {
-        border: Border {
-            color: color(l.border_strong()),
-            width: 1.0,
-            radius: l.radius_row().into(),
-        },
-        ..container::Style::default()
-    }
-}
-
 fn line<'a>(l: Look, text: String, tone: u32) -> iced::widget::Text<'a> {
     l.text(text).color(color(tone)).wrapping(Wrapping::None)
 }
@@ -148,7 +138,7 @@ pub(crate) fn view<'a>(l: Look, bar: &Bar) -> Element<'a, Msg> {
     .style(move |_, _| button::Style {
         background: None,
         text_color: color(theme::TEXT),
-        border: frame(l).border,
+        border: kit::line::outline(l).border,
         ..button::Style::default()
     })
     .on_press(Msg::ProfileMenu);
@@ -175,7 +165,8 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
         if let Some((word, tone)) = p.word() {
             r = r.push(line(l, word, tone).size(l.meta()));
         }
-        let fill = on.then(|| color(l.selected()));
+        let fill = on.then(|| l.selected());
+        let raised = l.raised();
         menu = menu.push(
             button(
                 container(r)
@@ -184,20 +175,7 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
             )
             .padding(0)
             .width(Length::Fill)
-            .style(move |_, status| {
-                let hot = matches!(status, button::Status::Hovered);
-                button::Style {
-                    background: fill
-                        .or_else(|| hot.then(|| color(l.raised())))
-                        .map(Into::into),
-                    text_color: color(theme::TEXT),
-                    border: Border {
-                        radius: l.radius_row().into(),
-                        ..Border::default()
-                    },
-                    ..button::Style::default()
-                }
-            })
+            .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), theme::TEXT))
             .on_press(Msg::PickProfile(p.name.clone())),
         );
     }
@@ -218,7 +196,7 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
         .style(move |_| container::Style {
             background: Some(color(l.raised()).into()),
             shadow: theme::raised_shadow(),
-            ..frame(l)
+            ..kit::line::outline(l)
         })
         .into()
 }

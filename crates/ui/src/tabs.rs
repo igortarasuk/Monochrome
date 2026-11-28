@@ -30,7 +30,7 @@ pub(crate) fn page_glyph(page: Page) -> Ui {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Tab {
+pub(crate) enum Tab {
     File(String),
     Diff(DiffKey),
     Page(Page),
@@ -67,7 +67,7 @@ pub(crate) const TAB_MIN: f32 = 120.0;
 pub(crate) const TAB_MAX: f32 = 240.0;
 pub(crate) const TAB_PAD: f32 = 12.0;
 pub(crate) const CLOSE_HIT: f32 = 20.0;
-pub(crate) const TAB_GAP: f32 = 8.0;
+pub(crate) const TAB_GAP: f32 = crate::theme::MAX_PAD;
 pub(crate) const TAB_SPACING: f32 = 1.0;
 
 pub(crate) fn tab_height(l: crate::theme::Look) -> f32 {
@@ -175,7 +175,7 @@ pub(crate) fn reveal_offset(widths: &[f32], active: usize, offset: f32, view: f3
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SplitAct {
+pub(crate) enum SplitAct {
     Split(Axis),
     SplitBefore(Axis),
     Zoom,
@@ -191,7 +191,7 @@ pub enum SplitAct {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Tabs {
+pub(crate) struct Tabs {
     splits: Splits<Tab>,
     page: Option<Tab>,
     drag: Option<(u32, Tab)>,

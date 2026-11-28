@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
-use iced::widget::{checkbox, column, container, row};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use mono_core::domain::RepoId;
 use mono_core::settings::{Branches, EnvKind, EnvOp, EnvRow, EnvValue, EnvVar, Scope, check_var};
@@ -13,8 +13,8 @@ use crate::kit;
 use crate::theme::{self, Look, color};
 use crate::widgets::virtual_list::{Port, VirtualList, px};
 
-pub(crate) const ROWS: usize = 6;
-pub(crate) const TOO_SHORT: &str = "not masked: too short";
+const ROWS: usize = 6;
+const TOO_SHORT: &str = "not masked: too short";
 const CHOOSE: &str = "choose where it is given: any branch, default branch only or branches";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub(crate) enum Where {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Effect {
+pub(super) enum Effect {
     Read { seq: u64, ended: u64, scope: Scope },
     Edit { job: u64, scope: Scope, op: EnvOp },
 }
@@ -88,11 +88,11 @@ pub(crate) struct EnvModel {
 }
 
 impl EnvModel {
-    pub(crate) fn repo(&self) -> Option<RepoId> {
+    pub(super) fn repo(&self) -> Option<RepoId> {
         self.repo
     }
 
-    pub(crate) fn read(&mut self, repo: Option<RepoId>) -> Vec<Effect> {
+    pub(super) fn read(&mut self, repo: Option<RepoId>) -> Vec<Effect> {
         if self.repo != repo {
             self.repo_rows.clear();
             self.form.for_project &= repo.is_some();
@@ -121,15 +121,15 @@ impl EnvModel {
         out
     }
 
-    pub(crate) fn error(&self) -> Option<&str> {
+    fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
-    pub(crate) fn broken(&self) -> &[Scope] {
+    fn broken(&self) -> &[Scope] {
         &self.broken
     }
 
-    pub(crate) fn busy(&self) -> bool {
+    fn busy(&self) -> bool {
         self.flight.is_some() || !self.queue.is_empty()
     }
 
@@ -166,7 +166,7 @@ impl EnvModel {
         Ok((scope, v))
     }
 
-    pub(crate) fn update(&mut self, msg: Msg) -> Vec<Effect> {
+    pub(super) fn update(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Name(n) => self.form.name = n,
             Msg::Source(vault) => {
@@ -343,11 +343,7 @@ fn row_view<'a>(
         String::new()
     };
     let (s1, n1) = (scope.clone(), r.name.clone());
-    let masked = checkbox(r.kind == EnvKind::Masked)
-        .label("masked")
-        .text_size(l.ui)
-        .font(theme::ui_font())
-        .style(move |_, status| kit::input::check_style(l, status));
+    let masked = kit::input::check(l, r.kind == EnvKind::Masked).label("masked");
     let masked = if valid && r.vault.is_some() {
         masked.on_toggle(move |on| Msg::SetKind {
             scope: s1.clone(),
@@ -404,11 +400,7 @@ fn form<'a>(l: Look, m: &'a EnvModel, repo_name: Option<&'a str>) -> Element<'a,
         ],
     );
     let check = |label: &'static str, on: bool, set: Option<fn(bool) -> Msg>| {
-        let c = checkbox(on)
-            .label(label)
-            .text_size(l.ui)
-            .font(theme::ui_font())
-            .style(move |_, status| kit::input::check_style(l, status));
+        let c = kit::input::check(l, on).label(label);
         match set {
             Some(s) => c.on_toggle(s),
             None => c,

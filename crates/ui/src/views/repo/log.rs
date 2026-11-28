@@ -9,10 +9,10 @@ use super::model::short_id;
 use crate::theme;
 use crate::widgets::virtual_list::px;
 
-pub const LANE_W: f32 = 9.0;
+pub(crate) const LANE_W: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChipKind {
+pub(crate) enum ChipKind {
     Branch { head: bool },
     Remote,
     Tag,
@@ -20,13 +20,13 @@ pub enum ChipKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chip {
+pub(crate) struct Chip {
     pub text: String,
     pub kind: ChipKind,
     pub default: bool,
 }
 
-pub fn chips(refs: &[String], default: &str, remotes: &[String]) -> Vec<Chip> {
+pub(crate) fn chips(refs: &[String], default: &str, remotes: &[String]) -> Vec<Chip> {
     let remote_of = |r: &str| {
         remotes
             .iter()
@@ -64,7 +64,7 @@ pub fn chips(refs: &[String], default: &str, remotes: &[String]) -> Vec<Chip> {
 }
 
 #[derive(Clone, Debug)]
-pub struct LogDoc {
+pub(crate) struct LogDoc {
     pub commits: Vec<Commit>,
     pub graph: Graph,
     pub short: Vec<String>,
@@ -77,20 +77,20 @@ pub struct LogDoc {
 }
 
 impl LogDoc {
-    pub fn current_lane(&self) -> Option<usize> {
+    pub(crate) fn current_lane(&self) -> Option<usize> {
         self.graph.rows.get(self.head?).map(|r| r.lane)
     }
 
-    pub fn row_of(&self, id: &str) -> Option<usize> {
+    pub(crate) fn row_of(&self, id: &str) -> Option<usize> {
         self.commits.iter().position(|c| c.id == id)
     }
 
-    pub fn upstream_tag_of(&self, ix: usize) -> Option<&str> {
+    pub(crate) fn upstream_tag_of(&self, ix: usize) -> Option<&str> {
         let only = self.upstream_only.get(ix).copied().unwrap_or(false);
         self.upstream_tag.as_deref().filter(|_| only)
     }
 
-    pub fn mark(&mut self, upstream: Option<&str>, marked: &HashSet<String>) {
+    pub(crate) fn mark(&mut self, upstream: Option<&str>, marked: &HashSet<String>) {
         self.upstream_only = self
             .commits
             .iter()
@@ -100,7 +100,7 @@ impl LogDoc {
     }
 }
 
-pub fn upstream_tag(full: &str) -> String {
+pub(crate) fn upstream_tag(full: &str) -> String {
     let short = match full.strip_prefix("refs/remotes/") {
         Some(rest) => rest.split('/').next().unwrap_or(rest),
         None => full.strip_prefix("refs/heads/").unwrap_or(full),
@@ -108,7 +108,7 @@ pub fn upstream_tag(full: &str) -> String {
     format!("on {short}")
 }
 
-pub fn build(commits: Vec<Commit>, default: &str, remotes: &[String]) -> LogDoc {
+pub(crate) fn build(commits: Vec<Commit>, default: &str, remotes: &[String]) -> LogDoc {
     let graph = layout(&commits);
     let short = commits.iter().map(|c| short_id(&c.id)).collect();
     let refs = commits
@@ -137,11 +137,11 @@ pub fn build(commits: Vec<Commit>, default: &str, remotes: &[String]) -> LogDoc 
     }
 }
 
-pub fn lane_colour(lane: usize) -> u32 {
+pub(crate) fn lane_colour(lane: usize) -> u32 {
     theme::LANES[lane % theme::LANES.len()]
 }
 
-pub fn column_of(lane: usize, columns: usize) -> usize {
+pub(crate) fn column_of(lane: usize, columns: usize) -> usize {
     lane.min(columns.max(1) - 1)
 }
 
@@ -150,11 +150,11 @@ pub fn column_of(lane: usize, columns: usize) -> usize {
     clippy::cast_sign_loss,
     reason = "clamped to >= 1, a few hundred pixels"
 )]
-pub fn lanes_in(width: f32) -> usize {
+pub(crate) fn lanes_in(width: f32) -> usize {
     (width / LANE_W).floor().max(1.0) as usize
 }
 
-pub fn hidden_edges(row: &Row, shown: Option<&[usize]>) -> Vec<bool> {
+pub(crate) fn hidden_edges(row: &Row, shown: Option<&[usize]>) -> Vec<bool> {
     row.edges
         .iter()
         .map(|e| match (shown, e.parent_row) {
@@ -174,7 +174,7 @@ fn lane_paint(lane: usize, current: Option<usize>) -> iced::Color {
     theme::alpha(lane_colour(lane), a)
 }
 
-pub struct GraphCell<'a> {
+pub(crate) struct GraphCell<'a> {
     pub row: &'a Row,
     pub head: bool,
     pub current: Option<usize>,

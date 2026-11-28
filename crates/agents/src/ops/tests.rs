@@ -240,24 +240,6 @@ fn the_last_result_of_a_captured_transcript() {
 }
 
 #[test]
-fn offsets_parse_from_date_and_the_local_one_is_read() {
-    assert_eq!(
-        parse_offset("+0200\n"),
-        time::UtcOffset::from_hms(2, 0, 0).ok()
-    );
-    assert_eq!(
-        parse_offset("-0330"),
-        time::UtcOffset::from_hms(-3, -30, 0).ok()
-    );
-    for bad in ["", "0200", "+02", "+02:00", "+2400x"] {
-        assert_eq!(parse_offset(bad), None, "{bad}");
-    }
-    let path = "/usr/bin:/bin";
-    assert_eq!(local_offset(path, Some("UTC")), Some(time::UtcOffset::UTC));
-    assert_eq!(local_offset("", None), None, "no date on an empty PATH");
-}
-
-#[test]
 fn urls_with_a_user_and_unmasked_header_names_are_refused() {
     let with_user = tool(
         "a",

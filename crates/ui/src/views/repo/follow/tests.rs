@@ -6,8 +6,8 @@ use iced_test::selector::Candidate;
 use mono_core::events::Bus;
 
 use super::*;
+use crate::pool::Pool;
 use crate::testing::{drain, settings, simulator};
-use crate::views::repo::jobs::Pool;
 use crate::views::repo::model::RepoModel;
 use crate::views::repo::model::fixtures::loaded;
 use crate::views::session::agent::OwnWorktree;
@@ -25,8 +25,9 @@ fn view_with(model: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
         "r".into(),
         "/r".into(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = model;
     (v, rt)
@@ -57,7 +58,7 @@ fn worktree() -> (tempfile::TempDir, Arc<jobs::Session>, PathBuf) {
     let wt = root.join(".monochrome-worktrees/0a0b0c0d");
     let at = wt.to_str().unwrap().to_owned();
     let argv = ["worktree", "add", "-q", "--no-track", "-b", BRANCH, &at];
-    git.run(&root, &argv, Duration::from_secs(30)).unwrap();
+    git.raw(&root, &argv, Duration::from_secs(30)).unwrap();
     crate::testing::put(wt.join("a.txt"), "changed\n");
     crate::testing::put(wt.join("b.txt"), "new\n");
     let s = jobs::start(&root, Bus::new(), None, None, git, None)
@@ -375,7 +376,7 @@ mod acts {
     use crate::widgets::menu::Item;
 
     fn git_out(s: &jobs::Session, dir: &Path, argv: &[&str]) -> String {
-        let o = s.git.run(dir, argv, Duration::from_secs(30)).unwrap();
+        let o = s.git.raw(dir, argv, Duration::from_secs(30)).unwrap();
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
 
@@ -807,8 +808,9 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
         "r".into(),
         s.root.clone(),
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     v.session = Some(s);
@@ -914,33 +916,14 @@ fn a_tool_result_recounts_the_sessions_lines_once_at_a_time() {
 }
 
 #[test]
-fn name_status_reads_kinds_and_renames() {
-    let raw = b"M\0a.txt\0A\0d.txt\0D\0gone.txt\0R100\0old.rs\0new.rs\0";
-    let got: Vec<(String, ChangeKind, Option<String>)> = name_status(raw)
-        .into_iter()
-        .map(|c| (c.path, c.kind, c.from))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            ("a.txt".into(), ChangeKind::Modified, None),
-            ("d.txt".into(), ChangeKind::Added, None),
-            ("gone.txt".into(), ChangeKind::Deleted, None),
-            ("new.rs".into(), ChangeKind::Renamed, Some("old.rs".into())),
-        ]
-    );
-    assert!(name_status(b"").is_empty());
-}
-
-#[test]
 fn changes_list_what_the_session_committed_and_open_the_review_there() {
     let (_dir, s, wt) = worktree();
     let git = s.git.clone();
     crate::testing::put(wt.join("d.txt"), "done\n");
     crate::testing::put(wt.join("src/lib.rs"), "pub fn g() {}\n");
     let wait = Duration::from_secs(30);
-    git.run(&wt, &["add", "d.txt", "src/lib.rs"], wait).unwrap();
-    git.run(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
+    git.raw(&wt, &["add", "d.txt", "src/lib.rs"], wait).unwrap();
+    git.raw(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
     let (mut v, _rt) = view_with(loaded());
     v.session = Some(s);
     let (tab, _) = seat(&mut v, &wt);
@@ -976,22 +959,22 @@ fn pushed_commits_leave_the_committed_block() {
     let wait = Duration::from_secs(30);
     let bare = dir.path().join("origin.git");
     let url = bare.to_str().unwrap();
-    git.run(dir.path(), &["init", "-q", "--bare", url], wait)
+    git.raw(dir.path(), &["init", "-q", "--bare", url], wait)
         .unwrap();
-    git.run(&wt, &["remote", "add", "origin", url], wait)
+    git.raw(&wt, &["remote", "add", "origin", url], wait)
         .unwrap();
-    git.run(&wt, &["push", "-q", "origin", "main"], wait)
+    git.raw(&wt, &["push", "-q", "origin", "main"], wait)
         .unwrap();
     crate::testing::put(wt.join("d.txt"), "done\n");
-    git.run(&wt, &["add", "d.txt"], wait).unwrap();
-    git.run(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
+    git.raw(&wt, &["add", "d.txt"], wait).unwrap();
+    git.raw(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
     let doc = |generation| {
         let snap = Arc::new(mono_git::snapshot::snapshot(&git, &wt, generation).unwrap());
         read(&git, &wt, &snap, (&BTreeSet::new(), "main"), generation).unwrap()
     };
     let before = doc(1).committed_changes;
     assert_eq!(before.len(), 1, "unpushed: since origin/main, {before:?}");
-    git.run(&wt, &["push", "-q", "-u", "origin", BRANCH], wait)
+    git.raw(&wt, &["push", "-q", "-u", "origin", BRANCH], wait)
         .unwrap();
     let after = doc(2).committed_changes;
     assert!(after.is_empty(), "pushed to its upstream: {after:?}");
@@ -1004,8 +987,8 @@ fn the_session_files_box_what_its_branch_committed_and_ring_their_folder() {
     crate::testing::put(wt.join("d.txt"), "done\n");
     crate::testing::put(wt.join("src/lib.rs"), "pub fn g() {}\n");
     let wait = Duration::from_secs(30);
-    git.run(&wt, &["add", "d.txt", "src/lib.rs"], wait).unwrap();
-    git.run(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
+    git.raw(&wt, &["add", "d.txt", "src/lib.rs"], wait).unwrap();
+    git.raw(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
     let w = jobs::watch(&s, &wt).unwrap();
     let snap = w.handle.latest();
     let doc = read(&s.git, &wt, &snap, (&BTreeSet::new(), "main"), 3).unwrap();
@@ -1034,9 +1017,9 @@ fn a_folder_in_the_session_changes_folds_on_a_click_and_only_in_its_block() {
     std::fs::create_dir_all(wt.join("docs")).unwrap();
     crate::testing::put(wt.join("docs/notes.txt"), "done\n");
     let wait = Duration::from_secs(30);
-    git.run(&wt, &["add", "src/lib.rs", "docs/notes.txt"], wait)
+    git.raw(&wt, &["add", "src/lib.rs", "docs/notes.txt"], wait)
         .unwrap();
-    git.run(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
+    git.raw(&wt, &["commit", "-q", "-m", "work"], wait).unwrap();
     crate::testing::put(wt.join("src/lib.rs"), "pub fn h() {}\n");
     let (mut v, _rt) = view_with(loaded());
     v.session = Some(s);
@@ -1126,9 +1109,9 @@ fn a_session_opened_from_the_list_shows_its_own_folder_after_it_committed() {
     Arc::get_mut(&mut s).expect("one owner").repo_row = Some(row);
     let wait = Duration::from_secs(30);
     crate::testing::put(wt.join("d.txt"), "done\n");
-    s.git.run(&wt, &["add", "d.txt"], wait).unwrap();
+    s.git.raw(&wt, &["add", "d.txt"], wait).unwrap();
     s.git
-        .run(&wt, &["commit", "-q", "-m", "work"], wait)
+        .raw(&wt, &["commit", "-q", "-m", "work"], wait)
         .unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -1138,8 +1121,9 @@ fn a_session_opened_from_the_list_shows_its_own_folder_after_it_committed() {
         "r".into(),
         root,
         None,
-        Pool(rt.handle().clone()),
+        Pool::new(rt.handle().clone()),
         Bus::new(),
+        crate::testing::wiring(),
     );
     v.model = loaded();
     v.session = Some(s);

@@ -5,14 +5,17 @@ mod view;
 use std::path::PathBuf;
 
 use crate::widgets::virtual_list::Port;
-use iced::Task;
+use iced::{Element, Task};
+use mono_core::store::profiles::Profiled;
 
 pub(crate) use self::model::{Act, Known};
 use self::model::{Effect, Kind, SearchModel};
 #[cfg(test)]
 pub(crate) use self::view::{MODES_ID, QUERY_ID};
+use crate::keymap;
+use crate::pages::{Ask, Env, Host, Keys, Page, Roster, Step, profile_dir};
+use crate::pool::Pool;
 use crate::theme::Look;
-use crate::views::repo::jobs::Pool;
 use crate::widgets::virtual_list::VirtualList;
 
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
@@ -35,6 +38,7 @@ pub(crate) struct SearchView {
     pool: Pool,
     db: Option<PathBuf>,
     who: Option<String>,
+    git_path: std::ffi::OsString,
     pub(crate) model: SearchModel,
     list: VirtualList,
     look: Look,
@@ -50,10 +54,17 @@ impl SearchView {
             pool,
             db,
             who: None,
+            git_path: std::ffi::OsString::new(),
             model: SearchModel::default(),
             list: VirtualList::rows(LIST),
             look: Look::default(),
         }
+    }
+
+    #[must_use]
+    pub(crate) fn with_git_path(mut self, path: std::ffi::OsString) -> Self {
+        self.git_path = path;
+        self
     }
 
     pub(crate) fn set_profile(&mut self, who: Option<String>) {
@@ -95,13 +106,14 @@ impl SearchView {
     fn effect(&mut self, e: Effect) -> Task<Msg> {
         use model::Msg as M;
         let db = self.db.clone();
+        let git_path = self.git_path.clone();
         match e {
             Effect::List {
                 repo,
                 generation,
                 root,
             } => self.pool.task(
-                move || jobs::list(db.as_deref(), &root),
+                move || jobs::list(db.as_deref(), &git_path, &root),
                 move |r| {
                     Msg::Model(M::Listed {
                         repo,
@@ -147,6 +159,76 @@ impl SearchView {
             }
             Effect::Act(_) => Task::none(),
         }
+    }
+}
+
+fn known(at: Roster<'_>) -> Vec<Known> {
+    at.searchable()
+        .into_iter()
+        .map(|(p, group)| Known {
+            id: p.id,
+            name: p.name.clone(),
+            group: group.map(str::to_owned),
+            root: p.path.clone(),
+            generation: at.generation(p.id),
+        })
+        .collect()
+}
+
+fn ask_of(act: Act) -> Ask {
+    match act {
+        Act::Project(repo) => Ask::ShowProject {
+            repo,
+            close: Some(Page::Search),
+        },
+        Act::File { repo, path } => Ask::ShowFile { repo, path },
+        Act::Session { repo, .. } => Ask::Sessions { repo },
+    }
+}
+
+impl Host for SearchView {
+    type Msg = Msg;
+    const COVERS: bool = true;
+
+    fn build(env: &Env) -> Self {
+        Self::new(env.pool.clone(), env.db.clone()).with_git_path(env.wiring.launch.search_path())
+    }
+
+    fn look(&mut self, look: Look) {
+        self.follow(look);
+    }
+
+    fn page(&self, look: Look) -> Element<'_, Msg> {
+        self.view(look)
+    }
+
+    fn handle(&mut self, msg: Msg, at: Roster<'_>) -> Step<Msg> {
+        let (task, acts) = self.update(msg, &known(at));
+        Step::with(task, acts.into_iter().map(ask_of).collect())
+    }
+
+    fn opened(&mut self, at: Roster<'_>, _who: &Profiled) -> Step<Msg> {
+        self.handle(Msg::Model(model::Msg::Opened), at)
+    }
+
+    fn profile(&mut self, who: &Profiled, _shown: bool) -> Step<Msg> {
+        self.set_profile(profile_dir(who));
+        Step::none()
+    }
+
+    fn chord(&self, keys: &Keys<'_>) -> Option<Msg> {
+        if keys.overlay {
+            return None;
+        }
+        if let Some(mode) = keymap::search_mode_for(keys.chord) {
+            return Some(Msg::Model(model::Msg::Mode(mode)));
+        }
+        keymap::search_page_nav(keys.chord, keys.captured)
+            .map(|nav| Msg::Model(model::Msg::Key(nav)))
+    }
+
+    fn escape(&self) -> Option<Msg> {
+        Some(Msg::Model(model::Msg::Clear))
     }
 }
 

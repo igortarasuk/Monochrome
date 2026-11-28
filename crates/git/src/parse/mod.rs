@@ -1,12 +1,15 @@
 pub mod blame;
 pub mod branch;
+pub mod cat_file;
 pub mod diff;
 pub mod head;
 pub mod ignore;
 pub mod log;
 pub mod numstat;
+pub mod raw;
 pub mod stash;
 pub mod status;
+pub mod work;
 
 use std::path::PathBuf;
 

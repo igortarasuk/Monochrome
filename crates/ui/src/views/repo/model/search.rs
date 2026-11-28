@@ -17,7 +17,7 @@ pub(crate) const STALE: &str = "the files changed since this search: search agai
 pub(crate) const SEARCH_FIRST: &str = "search first: the results are not for this query";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Toggle {
+pub(crate) enum Toggle {
     Case,
     Word,
     Pattern,
@@ -26,7 +26,7 @@ pub enum Toggle {
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 5] = [
+    pub(crate) const ALL: [Toggle; 5] = [
         Toggle::Filters,
         Toggle::Replace,
         Toggle::Pattern,
@@ -34,7 +34,7 @@ impl Toggle {
         Toggle::Word,
     ];
 
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Toggle::Filters => "Include/exclude paths",
             Toggle::Replace => "Find and replace",
@@ -44,7 +44,7 @@ impl Toggle {
         }
     }
 
-    pub fn chip(self) -> &'static str {
+    pub(crate) fn chip(self) -> &'static str {
         match self {
             Toggle::Case => "Aa",
             Toggle::Word => "wd",
@@ -56,7 +56,7 @@ impl Toggle {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SearchField {
+pub(crate) enum SearchField {
     Query,
     Include,
     Exclude,
@@ -64,7 +64,7 @@ pub enum SearchField {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Fields {
+pub(crate) struct Fields {
     pub text: String,
     pub case: bool,
     pub word: bool,
@@ -82,7 +82,7 @@ pub(crate) fn globs(s: &str) -> Vec<String> {
 }
 
 impl Fields {
-    pub fn query(&self) -> Query {
+    pub(crate) fn query(&self) -> Query {
         Query {
             text: self.text.clone(),
             case_sensitive: self.case,
@@ -95,14 +95,14 @@ impl Fields {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Span {
+pub(crate) struct Span {
     pub line: u32,
     pub col: u32,
     pub len: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FileHits {
+pub(crate) struct FileHits {
     pub path: String,
     pub spans: Vec<Span>,
     pub lines: BTreeMap<u32, String>,
@@ -111,13 +111,13 @@ pub struct FileHits {
 }
 
 impl FileHits {
-    pub fn spans_on(&self, line: u32) -> &[Span] {
+    pub(crate) fn spans_on(&self, line: u32) -> &[Span] {
         let from = self.spans.partition_point(|s| s.line < line);
         let to = self.spans.partition_point(|s| s.line <= line);
         &self.spans[from..to]
     }
 
-    pub fn excerpts(&self) -> Vec<(u32, u32)> {
+    pub(crate) fn excerpts(&self) -> Vec<(u32, u32)> {
         let mut runs: Vec<(u32, u32)> = Vec::new();
         for n in self.lines.keys() {
             match runs.last_mut() {
@@ -130,18 +130,18 @@ impl FileHits {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Results {
+pub(crate) struct Results {
     pub fields: Fields,
     pub files: Vec<FileHits>,
     pub stopped: bool,
 }
 
 impl Results {
-    pub fn hits(&self) -> usize {
+    pub(crate) fn hits(&self) -> usize {
         self.files.iter().map(|f| f.spans.len()).sum()
     }
 
-    pub fn locate(&self, mut n: usize) -> Option<(usize, usize)> {
+    pub(crate) fn locate(&self, mut n: usize) -> Option<(usize, usize)> {
         for (ix, f) in self.files.iter().enumerate() {
             if n < f.spans.len() {
                 return Some((ix, n));
@@ -151,7 +151,7 @@ impl Results {
         None
     }
 
-    pub fn number_of(&self, path: &str, line: u32, col: u32) -> Option<usize> {
+    pub(crate) fn number_of(&self, path: &str, line: u32, col: u32) -> Option<usize> {
         let mut before = 0;
         for f in &self.files {
             if f.path == path {
@@ -172,13 +172,13 @@ impl Results {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Row {
+pub(crate) enum Row {
     File(usize),
     Line { file: usize, line: u32 },
     Edge { file: usize, above: bool, line: u32 },
 }
 
-pub fn rows<S: std::hash::BuildHasher>(
+pub(crate) fn rows<S: std::hash::BuildHasher>(
     files: &[FileHits],
     collapsed: &HashSet<String, S>,
 ) -> Vec<Row> {
@@ -210,7 +210,7 @@ pub fn rows<S: std::hash::BuildHasher>(
 }
 
 #[derive(Debug, Default)]
-pub struct SearchOut {
+pub(crate) struct SearchOut {
     pub results: Results,
     pub rows: Vec<Row>,
 }
@@ -222,7 +222,7 @@ fn shown(piece: &str) -> String {
     line.chars().take(LINE_CHARS).collect()
 }
 
-pub fn context_lines(text: &str, hit_lines: &[u32]) -> (BTreeMap<u32, String>, u32) {
+pub(crate) fn context_lines(text: &str, hit_lines: &[u32]) -> (BTreeMap<u32, String>, u32) {
     let all: Vec<&str> = text.split_inclusive('\n').collect();
     let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
     let mut out = BTreeMap::new();
@@ -245,7 +245,7 @@ pub fn context_lines(text: &str, hit_lines: &[u32]) -> (BTreeMap<u32, String>, u
     (out, total)
 }
 
-pub fn line_range(text: &str, from: u32, to: u32) -> (Vec<(u32, String)>, u32) {
+pub(crate) fn line_range(text: &str, from: u32, to: u32) -> (Vec<(u32, String)>, u32) {
     let all: Vec<&str> = text.split_inclusive('\n').collect();
     let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
     let lines = (from.max(1)..=to.min(total))
@@ -254,7 +254,7 @@ pub fn line_range(text: &str, from: u32, to: u32) -> (Vec<(u32, String)>, u32) {
     (lines, total)
 }
 
-pub fn md_crumb(text: &str, line: u32) -> Option<String> {
+pub(crate) fn md_crumb(text: &str, line: u32) -> Option<String> {
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut fence: Option<&str> = None;
     for piece in text.split('\n').take(usize::try_from(line).unwrap_or(0)) {
@@ -282,7 +282,7 @@ pub fn md_crumb(text: &str, line: u32) -> Option<String> {
     (!names.is_empty()).then(|| names.join(" › "))
 }
 
-pub fn group(hits: Vec<Hit>, mut read: impl FnMut(&str) -> Option<String>) -> Vec<FileHits> {
+pub(crate) fn group(hits: Vec<Hit>, mut read: impl FnMut(&str) -> Option<String>) -> Vec<FileHits> {
     let mut files: Vec<FileHits> = Vec::new();
     for hit in hits {
         let path = hit.path.to_string_lossy().into_owned();
@@ -318,7 +318,7 @@ pub fn group(hits: Vec<Hit>, mut read: impl FnMut(&str) -> Option<String>) -> Ve
     files
 }
 
-pub fn replace_line(r: &Replaced) -> String {
+pub(crate) fn replace_line(r: &Replaced) -> String {
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut line = format!(
@@ -337,7 +337,7 @@ pub fn replace_line(r: &Replaced) -> String {
 }
 
 #[derive(Clone, Debug)]
-pub struct SearchJob {
+pub(crate) struct SearchJob {
     pub seq: u64,
     pub generation: u64,
     pub files: Arc<Vec<PathBuf>>,
@@ -346,7 +346,7 @@ pub struct SearchJob {
 }
 
 #[derive(Clone, Debug)]
-pub struct ContextJob {
+pub(crate) struct ContextJob {
     pub seq: u64,
     pub generation: u64,
     pub path: String,
@@ -355,21 +355,21 @@ pub struct ContextJob {
 }
 
 #[derive(Clone, Debug)]
-pub struct ReplaceJob {
+pub(crate) struct ReplaceJob {
     pub files: Arc<Vec<PathBuf>>,
     pub fields: Fields,
     pub replacement: String,
 }
 
 #[derive(Debug)]
-pub struct Done {
+pub(crate) struct Done {
     pub seq: u64,
     pub generation: u64,
     pub out: SearchOut,
 }
 
 #[derive(Debug, Default)]
-pub struct Search {
+pub(crate) struct Search {
     pub fields: Fields,
     pub filters: bool,
     pub replace: bool,
@@ -391,7 +391,7 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn effective(&self) -> Fields {
+    pub(crate) fn effective(&self) -> Fields {
         let mut f = self.fields.clone();
         if !self.filters {
             f.include.clear();
@@ -400,11 +400,11 @@ impl Search {
         f
     }
 
-    pub fn rows(&self) -> &[Row] {
+    pub(crate) fn rows(&self) -> &[Row] {
         self.done.as_ref().map_or(&[], |d| &d.out.rows)
     }
 
-    pub fn row_of(&self, n: usize) -> Option<usize> {
+    pub(crate) fn row_of(&self, n: usize) -> Option<usize> {
         let d = self.done.as_ref()?;
         let (file, k) = d.out.results.locate(n)?;
         let line = d.out.results.files[file].spans[k].line;
@@ -413,7 +413,7 @@ impl Search {
             .position(|r| matches!(r, Row::Line { file: f, line: l } if *f == file && *l == line))
     }
 
-    pub fn count_text(&self) -> String {
+    pub(crate) fn count_text(&self) -> String {
         let Some(d) = &self.done else {
             return String::new();
         };
@@ -439,7 +439,7 @@ impl Search {
 }
 
 #[derive(Clone, Debug)]
-pub enum SearchMsg {
+pub(crate) enum SearchMsg {
     Open,
     Field(SearchField, String),
     Toggle(Toggle),
@@ -493,18 +493,18 @@ pub enum SearchMsg {
 }
 
 impl RepoModel {
-    pub fn search_live(&self) -> Option<&Done> {
+    pub(crate) fn search_live(&self) -> Option<&Done> {
         self.search
             .done
             .as_ref()
             .filter(|d| d.generation == self.latest())
     }
 
-    pub fn search_shown(&self) -> bool {
+    pub(crate) fn search_shown(&self) -> bool {
         self.tabs.active() == Some(&Tab::Search)
     }
 
-    pub fn search_hits(&self) -> Option<usize> {
+    pub(crate) fn search_hits(&self) -> Option<usize> {
         self.search.done.as_ref().map(|d| d.out.results.hits())
     }
 
@@ -805,7 +805,11 @@ impl RepoModel {
         if self.search.replacing || !self.acts(generation) {
             return Vec::new();
         }
-        let Some(fields) = self.search_live().map(|d| d.out.results.fields.clone()) else {
+        let Some((fields, stopped, listed)) = self.search_live().map(|d| {
+            let r = &d.out.results;
+            let paths: Vec<PathBuf> = r.files.iter().map(|f| PathBuf::from(&f.path)).collect();
+            (r.fields.clone(), r.stopped, paths)
+        }) else {
             return Vec::new();
         };
         if fields != self.search.effective() {
@@ -814,10 +818,15 @@ impl RepoModel {
         }
         let files = match only {
             Some(path) => Arc::new(vec![PathBuf::from(path)]),
-            None => match self.search.files.live(self.latest()) {
-                Some(all) => all.clone(),
-                None => return Vec::new(),
-            },
+            None if stopped => {
+                self.search.notice = Some(format!(
+                    "Replace all refused: the search stopped at {MAX_HITS} matches, \
+                     so some are not shown; narrow the search or replace file by file"
+                ));
+                return Vec::new();
+            }
+            // Only the files the results list: nothing the user was not shown.
+            None => Arc::new(listed),
         };
         self.search.replacing = true;
         self.search.notice = None;

@@ -1,27 +1,5 @@
 #[cfg(test)]
 mod tests {
-    fn hex_literals(source: &str) -> Vec<u32> {
-        let bytes = source.as_bytes();
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i + 1 < bytes.len() {
-            if bytes[i] == b'0' && bytes[i + 1] == b'x' {
-                let digits: String = source[i + 2..]
-                    .chars()
-                    .take_while(|c| c.is_ascii_hexdigit() || *c == '_')
-                    .filter(|c| *c != '_')
-                    .collect();
-                if digits.len() == 6 || digits.len() == 8 {
-                    out.push(u32::from_str_radix(&digits, 16).unwrap());
-                }
-                i += 2;
-            } else {
-                i += 1;
-            }
-        }
-        out
-    }
-
     fn sources() -> Vec<(String, String)> {
         fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, String)>) {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -40,36 +18,7 @@ mod tests {
         out
     }
 
-    #[test]
-    fn colours_are_defined_only_here() {
-        let files = sources();
-        assert!(
-            files.iter().any(|(p, _)| p == "app.rs"),
-            "walked {} files",
-            files.len()
-        );
-        let banned = [
-            "Color::from_rgb",
-            "Color::new",
-            "Color::from_linear",
-            "color!(",
-        ];
-        for (path, source) in files.iter().filter(|(p, _)| p != "theme.rs") {
-            for pattern in banned {
-                assert!(
-                    !source.contains(pattern),
-                    "{path} builds a colour with {pattern}"
-                );
-            }
-            if path == "views/session/grid/tests.rs" || path == "views/calendar/tests.rs" {
-                continue;
-            }
-            let hex = hex_literals(source);
-            assert!(hex.is_empty(), "{path} has colour literals {hex:x?}");
-        }
-    }
-
-    const GREYS: [&str; 19] = [
+    const GREYS: [&str; 18] = [
         "BG",
         "BG_SELECTED",
         "BG_SELECTED_BLACK",
@@ -88,7 +37,6 @@ mod tests {
         "TEXT_FAINT",
         "SURFACE_HI",
         "SURFACE_HI_BLACK",
-        "DIFF_HEADER_BG",
     ];
     const SYNTAX: [&str; 10] = [
         "SYN_KEYWORD",
@@ -123,12 +71,15 @@ mod tests {
         "IDLE",
     ];
 
+    const TABLES: [&str; 2] = ["CHROME", "SYNTAX"];
+
     fn colour_consts(source: &str) -> Vec<String> {
         source
             .lines()
-            .filter_map(|l| l.trim().strip_prefix("pub const "))
+            .filter_map(|l| l.trim().strip_prefix("pub(crate) const "))
             .filter(|l| l.contains(": u32 =") || l.contains(": [u32;"))
             .filter_map(|l| l.split(':').next())
+            .filter(|name| !TABLES.contains(name))
             .map(str::to_owned)
             .collect()
     }

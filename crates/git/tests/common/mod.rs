@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use mono_git::run::Git;
 
-pub fn isolated_git(home: &Path) -> Git {
+pub(crate) fn isolated_git(home: &Path) -> Git {
     let mut git = Git::locate()
         .expect("git on PATH")
         .with_env("HOME", home)
@@ -27,16 +27,16 @@ pub fn isolated_git(home: &Path) -> Git {
     git
 }
 
-pub fn g(git: &Git, dir: &Path, argv: &[&str]) {
-    git.run(dir, argv, Duration::from_secs(60))
+pub(crate) fn g(git: &Git, dir: &Path, argv: &[&str]) {
+    git.raw(dir, argv, Duration::from_secs(60))
         .unwrap_or_else(|e| panic!("{e}"));
 }
 
-pub fn init(git: &Git, dir: &Path) {
+pub(crate) fn init(git: &Git, dir: &Path) {
     g(git, dir, &["init", "-q", "-b", "main"]);
 }
 
-pub fn commit_all(git: &Git, dir: &Path, msg: &str) {
+pub(crate) fn commit_all(git: &Git, dir: &Path, msg: &str) {
     g(git, dir, &["add", "-A"]);
     g(git, dir, &["commit", "-q", "-m", msg]);
 }
