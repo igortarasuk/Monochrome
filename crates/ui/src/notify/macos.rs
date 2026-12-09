@@ -58,11 +58,8 @@ define_class!(
             let opens = action.to_string() == SHOW
                 || action.isEqualToString(unsafe { UNNotificationDefaultActionIdentifier });
             let tag = response.notification().request().identifier().to_string();
-            if opens
-                && let Some(target) = Target::from_tag(&tag)
-                && let Ok(mut queue) = CLICKS.lock()
-            {
-                queue.push_back(target);
+            if opens && let Some(target) = Target::from_tag(&tag) {
+                super::clicked(target);
             }
             completion.call(());
         }
@@ -194,6 +191,13 @@ pub(crate) fn show(notice: Notice) -> Receiver<Result<(), String>> {
     });
     center.getNotificationSettingsWithCompletionHandler(&block);
     rx
+}
+
+/// Leaves a click on a notification for the next `drain_clicks`.
+pub(crate) fn queue_click(target: Target) {
+    if let Ok(mut queue) = CLICKS.lock() {
+        queue.push_back(target);
+    }
 }
 
 pub(crate) fn drain_clicks() -> Vec<Target> {

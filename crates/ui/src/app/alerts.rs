@@ -25,7 +25,7 @@ const SHOWN_WAIT: Duration = Duration::from_secs(5);
 const ASK_WAIT: Duration = Duration::from_secs(120);
 
 const TOASTS_MAX: usize = 3;
-const CARD_W: f32 = 320.0;
+pub(super) const CARD_W: f32 = 320.0;
 const BELL_ID: &str = "bell-card";
 
 #[derive(Clone, Debug)]
@@ -288,7 +288,7 @@ impl App {
     pub(super) fn open_alert(&mut self, t: Target) -> Task<Message> {
         let id = t.repo();
         if !self.projects.contains_key(&id) || self.rail.model.project(id).is_none() {
-            return Task::none();
+            return self.show_main();
         }
         self.overlay = None;
         let select = self
@@ -297,13 +297,14 @@ impl App {
             .map(Message::Rail);
         let opened = self.open_project(id);
         let Some(v) = self.projects.get_mut(&id) else {
-            return Task::batch([select, opened]);
+            return self.ensure_main(Task::batch([select, opened]));
         };
         let shown = match t {
             Target::Session { tab, .. } => v.show_session(tab),
             Target::Pipeline { .. } => v.show_ci(),
         };
-        Task::batch([select, opened, shown.map(move |m| Message::Project(id, m))])
+        let shown = shown.map(move |m| Message::Project(id, m));
+        self.ensure_main(Task::batch([select, opened, shown]))
     }
 
     pub(super) fn refresh_flags(&self, repos: Vec<RepoId>) -> Task<Message> {
@@ -482,8 +483,9 @@ pub(crate) const BELL_CLEAR: &str = "Clear";
 pub(crate) const BELL_EMPTY: &str = "Nothing yet";
 pub(crate) const ALLOW: &str = "Allow";
 pub(crate) const DENY: &str = "Deny";
+pub(crate) const OPEN: &str = "Open";
 
-fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
+pub(super) fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
     let (tag, tone) = if t.question {
         ("Question", theme::QUESTION)
     } else {
@@ -510,8 +512,13 @@ fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
         .padding(0)
         .style(button::text)
         .on_press(Message::Alert(AlertMsg::Toast(t.target)));
-    let mut card = column![open].spacing(kit::popover::PAD);
-    if !t.question {
+    let buttons = if t.question {
+        row![kit::button::primary(
+            l,
+            OPEN,
+            Some(Message::Alert(AlertMsg::Toast(t.target)))
+        )]
+    } else {
         let permit = |allowed| {
             Message::Alert(AlertMsg::Permit(
                 t.target,
@@ -520,14 +527,12 @@ fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
                 allowed,
             ))
         };
-        card = card.push(
-            row![
-                kit::button::primary(l, ALLOW, Some(permit(true))),
-                kit::button::secondary(l, DENY, Some(permit(false))),
-            ]
-            .spacing(theme::MAX_PAD),
-        );
-    }
+        row![
+            kit::button::primary(l, ALLOW, Some(permit(true))),
+            kit::button::secondary(l, DENY, Some(permit(false))),
+        ]
+    };
+    let card = column![open, buttons.spacing(theme::MAX_PAD)].spacing(kit::popover::PAD);
     container(card)
         .padding(kit::popover::PAD)
         .width(Length::Fill)

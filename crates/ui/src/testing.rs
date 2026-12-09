@@ -18,6 +18,55 @@ pub(crate) fn drain<T: Send + 'static>(t: Task<T>) -> Vec<T> {
         .collect()
 }
 
+/// Whether the task quits the app. Other actions are dropped as they come, so a task that waits
+/// on a window's answer ends instead of waiting for a window that is not there.
+pub(crate) fn exits<T: Send + 'static>(t: Task<T>) -> bool {
+    let Some(stream) = task::into_stream(t) else {
+        return false;
+    };
+    let mut stream = std::pin::pin!(stream.any(|a| std::future::ready(matches!(a, Action::Exit))));
+    iced::futures::executor::block_on(stream.as_mut())
+}
+
+/// What a task asked of the windows. The measurements are answered as they are asked, so a task
+/// that waits on a window ends; other actions are dropped as they come.
+#[derive(Debug, Default)]
+pub(crate) struct Asked<T> {
+    pub(crate) outputs: Vec<T>,
+    pub(crate) sizes: usize,
+    pub(crate) maximized: usize,
+    pub(crate) closed: Vec<iced::window::Id>,
+}
+
+pub(crate) fn asked<T: Send + 'static>(t: Task<T>, size: iced::Size, maximized: bool) -> Asked<T> {
+    use iced_test::runtime::window::Action as W;
+    let mut out = Asked {
+        outputs: Vec::new(),
+        sizes: 0,
+        maximized: 0,
+        closed: Vec::new(),
+    };
+    let Some(mut stream) = task::into_stream(t) else {
+        return out;
+    };
+    while let Some(action) = iced::futures::executor::block_on(stream.next()) {
+        match action {
+            Action::Output(m) => out.outputs.push(m),
+            Action::Window(W::GetSize(_, tx)) => {
+                out.sizes += 1;
+                let _ = tx.send(size);
+            }
+            Action::Window(W::GetMaximized(_, tx)) => {
+                out.maximized += 1;
+                let _ = tx.send(maximized);
+            }
+            Action::Window(W::Close(id)) => out.closed.push(id),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// A pool whose jobs in flight are counted, so a flow can wait until nothing is running.
 pub(crate) fn counting_pool(
     handle: tokio::runtime::Handle,

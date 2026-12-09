@@ -33,20 +33,17 @@ pub(super) struct Config {
     pub(super) zone: mono_core::zone::LocalZone,
 }
 
-fn backend_info() -> Task<Message> {
-    window::oldest().then(|id| match id {
-        Some(id) => window::run(id, |w| {
-            use iced::window::raw_window_handle::RawWindowHandle;
-            let windowing = match w.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Wayland(_)) => "wayland",
-                Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => "x11",
-                _ => "other",
-            };
-            format!("renderer wgpu, windowing {windowing}")
-        })
-        .map(Message::Backend),
-        None => Task::none(),
+fn backend_info(id: window::Id) -> Task<Message> {
+    window::run(id, |w| {
+        use iced::window::raw_window_handle::RawWindowHandle;
+        let windowing = match w.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Wayland(_)) => "wayland",
+            Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => "x11",
+            _ => "other",
+        };
+        format!("renderer wgpu, windowing {windowing}")
     })
+    .map(Message::Backend)
 }
 
 /// Blocking jobs that may run at once. Jobs wait on children and on notification replies for
@@ -70,8 +67,10 @@ impl App {
         let mut rail =
             ProjectsView::new(config.pool.clone(), config.db.clone(), config.zone.clone())
                 .with_search_path(config.agents.launch.search_path());
+        let glass = boot_glass(config.db.clone());
+        let (main, opened) = window::open(window_settings(glass));
         let mut tasks = vec![
-            backend_info(),
+            opened.then(backend_info),
             rail.boot(config.paths).map(Message::Rail),
             settings.boot(config.db.clone()).map(Message::Settings),
             pages.monos.open().map(|m| Message::Page(PageMsg::Monos(m))),
@@ -99,6 +98,9 @@ impl App {
             ));
         }
         let app = Self {
+            main: Some(main),
+            popup: None,
+            tray: super::tray::Tray::default(),
             bus: BusHandle(config.bus),
             diag_cache: config
                 .agents
@@ -206,7 +208,6 @@ pub fn run(
     agents: crate::wiring::AgentWiring,
 ) -> anyhow::Result<()> {
     let db = agents.db.clone();
-    let glass = boot_glass(db.clone());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(BLOCKING_JOBS)
@@ -221,20 +222,19 @@ pub fn run(
         pool: Pool::new(runtime.handle().clone()),
         zone,
     }));
-    iced::application(
+    iced::daemon(
         move || {
             #[allow(clippy::expect_used, reason = "iced calls boot exactly once")]
             let config = config.borrow_mut().take().expect("booted once");
             App::boot(config)
         },
         App::update,
-        App::view,
+        App::view_of,
     )
     .title("Monochrome")
     .subscription(App::subscription)
     .settings(settings())
-    .window(window_settings(glass))
-    .theme(|app: &App| app.look.iced_theme())
+    .theme(|app: &App, _: window::Id| app.look.iced_theme())
     .style(|app: &App, _| crate::glass::style(app.look))
     .run()?;
     runtime.shutdown_background();

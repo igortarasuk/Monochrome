@@ -45,6 +45,7 @@ mod repos;
 mod settings;
 mod strip;
 mod titlebar;
+mod tray;
 mod view;
 mod window;
 
@@ -76,7 +77,8 @@ enum Message {
     RailSplitterPressed,
     SplitterMoved(f32),
     SplitterReleased,
-    Focus(bool),
+    /// A window gained or lost the keyboard; only the main window's focus is the app's.
+    Focus(iced::window::Id, bool),
     WidthLoaded(Option<f32>),
     WidthSaved(Result<(), String>),
     RailWidthLoaded(Option<f32>),
@@ -89,6 +91,9 @@ enum Message {
     Alert(alerts::AlertMsg),
     Modifiers(keyboard::Modifiers),
     CloseRequested,
+    Closing(iced::window::Id),
+    Tray(crate::tray::Event),
+    Placed(iced::window::Id, tray::Placement),
     WindowDrag,
     WindowMaximize,
     WindowMinimize,
@@ -119,6 +124,11 @@ enum Overlay {
 }
 
 struct App {
+    /// The window; `None` while the app sits in the tray.
+    main: Option<iced::window::Id>,
+    /// The window of what agents ask while the app sits in the tray, and its cards.
+    popup: Option<(iced::window::Id, usize)>,
+    tray: tray::Tray,
     bus: BusHandle,
     agents: AgentWiring,
     pool: Pool,
@@ -284,6 +294,7 @@ impl App {
             self.shelve_rail(),
             self.spread_profile(),
             self.sync_alerts(),
+            self.sync_tray(),
         ]);
         if self.pages_profile != self.window_profile() {
             task = Task::batch([task, self.profile_pages()]);
@@ -304,7 +315,8 @@ impl App {
             Subscription::run_with(bus::ApprovalFeed(self.agents.clone()), bus::approval_notes)
                 .map(Message::Approval),
             refreshers::watches(self),
-            iced::window::close_requests().map(|_| Message::CloseRequested),
+            iced::window::close_requests().map(Message::Closing),
+            Subscription::run(crate::tray::events).map(Message::Tray),
             self.pages.listen().map(Message::Page),
         ];
         if self.hud.visible() {

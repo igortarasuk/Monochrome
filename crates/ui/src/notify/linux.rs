@@ -105,10 +105,8 @@ fn listen(bus: &'static Connection) {
                     .lock()
                     .ok()
                     .and_then(|mut shown| shown.as_mut()?.remove(&id));
-                if let Some(target) = target
-                    && let Ok(mut queue) = CLICKS.lock()
-                {
-                    queue.push_back(target);
+                if let Some(target) = target {
+                    super::clicked(target);
                 }
             }
             "NotificationClosed" => {
@@ -247,6 +245,13 @@ pub(crate) fn show(notice: Notice) -> Receiver<Result<(), String>> {
         }
     });
     resolved(result)
+}
+
+/// Leaves a click on a notification for the next `drain_clicks`.
+pub(crate) fn queue_click(target: Target) {
+    if let Ok(mut queue) = CLICKS.lock() {
+        queue.push_back(target);
+    }
 }
 
 pub(crate) fn drain_clicks() -> Vec<Target> {

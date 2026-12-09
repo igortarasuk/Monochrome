@@ -5,6 +5,7 @@ mod monos;
 mod quick;
 mod scenes;
 mod terminal;
+mod tray;
 
 use std::fmt::Write as _;
 
@@ -1508,26 +1509,26 @@ fn a_left_release_or_a_lost_focus_lets_go_of_a_drawn_secret() {
 
 #[test]
 fn window_focus_reaches_the_app_and_pauses_motion() {
-    let id = window::Id::unique();
+    let (mut app, _rt, _ids) = with_projects(&["a"]);
+    let id = app.main.expect("booted with its window");
     let status = iced::event::Status::Ignored;
     let event = |e| chord_of(iced::Event::Window(e), status, id);
     assert!(matches!(
         event(window::Event::Unfocused),
-        Some(Message::Focus(false))
+        Some(Message::Focus(w, false)) if w == id
     ));
     assert!(matches!(
         event(window::Event::Focused),
-        Some(Message::Focus(true))
+        Some(Message::Focus(w, true)) if w == id
     ));
-    let (mut app, _rt, _ids) = with_projects(&["a"]);
     assert!(!app.focused, "no motion until the window has focus");
-    let _ = app.update(Message::Focus(true));
+    let _ = app.update(Message::Focus(id, true));
     assert!(app.focused);
-    let _ = app.update(Message::Focus(false));
+    let _ = app.update(Message::Focus(id, false));
     assert!(!app.focused);
     let _ = app.update(Message::Pressed);
     assert!(app.focused, "a press means the window has focus");
-    let _ = app.update(Message::Focus(false));
+    let _ = app.update(Message::Focus(id, false));
     let esc = Chord::plain(Key::Escape);
     let _ = app.update(Message::Chord(esc, iced::event::Status::Ignored));
     assert!(app.focused, "so does a key");
@@ -3475,7 +3476,8 @@ mod forge {
     #[test]
     fn the_app_subscribes_to_the_pipeline_cache() {
         let (app, _rt) = super::app();
-        assert_eq!(app.subscription().units(), 6);
+        // The tray menu's events are the seventh.
+        assert_eq!(app.subscription().units(), 7);
     }
 
     #[test]

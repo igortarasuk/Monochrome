@@ -16,6 +16,7 @@ mod pool;
 mod refresher;
 mod tabs;
 mod theme;
+mod tray;
 mod views;
 mod widgets;
 mod wiring;

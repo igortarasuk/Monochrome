@@ -20,15 +20,15 @@ impl App {
     }
 
     pub(super) fn raise_quick(&mut self, text: Option<String>) -> Task<Message> {
-        let raise = if text.is_some() {
-            iced::window::latest().and_then(|id| {
+        let attention = text.is_some();
+        let quick = self.show_quick(text);
+        match self.main {
+            Some(id) if attention => {
                 let ask = Some(iced::window::UserAttention::Informational);
-                iced::window::request_user_attention(id, ask)
-            })
-        } else {
-            iced::window::latest().and_then(iced::window::gain_focus)
-        };
-        Task::batch([raise, self.show_quick(text)])
+                Task::batch([iced::window::request_user_attention(id, ask), quick])
+            }
+            _ => self.show_main_then(quick),
+        }
     }
 
     pub(super) fn quick_apply(&mut self, msg: Msg) -> Task<Message> {

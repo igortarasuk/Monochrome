@@ -5,7 +5,6 @@ use crate::theme;
 
 pub(crate) const BAR: f32 = 6.0;
 pub(crate) const GAP: f32 = 4.0;
-#[cfg(test)]
 pub(crate) const ROOM: f32 = BAR + GAP;
 pub(crate) const STRIP: f32 = 2.0;
 

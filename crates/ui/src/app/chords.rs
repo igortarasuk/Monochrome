@@ -14,7 +14,7 @@ use crate::widgets::menu;
 pub(super) fn chord_of(
     event: iced::Event,
     status: iced::event::Status,
-    _id: window::Id,
+    id: window::Id,
 ) -> Option<Message> {
     let iced::Event::Keyboard(keyboard::Event::KeyPressed {
         key,
@@ -30,8 +30,8 @@ pub(super) fn chord_of(
             return Some(Message::Pressed);
         }
         return match event {
-            iced::Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
-            iced::Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
+            iced::Event::Window(window::Event::Focused) => Some(Message::Focus(id, true)),
+            iced::Event::Window(window::Event::Unfocused) => Some(Message::Focus(id, false)),
             _ => None,
         };
     };

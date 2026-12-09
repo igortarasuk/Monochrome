@@ -258,7 +258,9 @@ fn a_child_card_names_its_parent_right_of_the_title_at_13_and_16_px() {
             .find(iced::widget::Id::new(super::view::CARD_ID))
             .unwrap()
             .bounds();
-        let right = wed.x + wed.width - crate::kit::card::PAD;
+        // Cards keep the scroll bar's room, as `width_beside_bar` has them before and after the
+        // first report, so the card ends that room short of the column's edge.
+        let right = wed.x + wed.width - crate::kit::card::PAD - crate::kit::scroll::ROOM;
         assert!(
             (part.x + part.width - right).abs() < 1.0,
             "at the right: {part:?} {right} {card:?}"
@@ -1254,7 +1256,7 @@ fn a_reported_width_measures_the_cards_in_the_pool() {
         offset: 0.0,
         height: 400.0,
         width: 220.0,
-        content: 0.0,
+        content: 800.0,
     };
     let task = v.update(Msg::Scrolled(Pane::Column(0), port));
     let out = drain(task);
@@ -1269,6 +1271,16 @@ fn a_reported_width_measures_the_cards_in_the_pool() {
     let _ = drain(v.update(measured));
     let key = v.sizes.key.unwrap();
     assert_eq!(key.room, 204, "220 less the card's 8 px sides");
+    let bare = crate::widgets::virtual_list::Port {
+        width: 220.0 + crate::kit::scroll::ROOM,
+        content: 0.0,
+        ..port
+    };
+    assert!(
+        drain(v.update(Msg::Scrolled(Pane::Column(0), bare))).is_empty(),
+        "the bar going away leaves the room"
+    );
+    assert_eq!(v.sizes.key, Some(key));
     let h = v.sizes.heights["id-1"];
     assert!(h > 100.0, "{h}");
     assert!(
@@ -1865,3 +1877,5 @@ fn the_header_says_how_long_ago_the_cycle_was_read() {
     v.model.clock = Some(read + time::Duration::seconds(150));
     sees(&v, &["updated 2 min ago"]);
 }
+
+mod settle;
