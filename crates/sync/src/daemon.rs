@@ -398,6 +398,9 @@ async fn push(c: &Client, q: &Queue) -> Result<usize, DaemonError> {
 async fn release(c: &Client, q: &Queue, ttl: u64) -> Result<usize, DaemonError> {
     let mut released = 0;
     for l in q.lives()? {
+        if l.ended && q.lost(&l.tenant, &l.session)? {
+            q.drop_session(&l.tenant, &l.session)?;
+        }
         if !l.ended || q.waiting(&l.tenant, &l.session)? {
             continue;
         }
