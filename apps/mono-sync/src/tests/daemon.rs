@@ -262,6 +262,36 @@ async fn a_lease_another_device_held_meanwhile_stays_lost() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_ended_session_that_was_lost_leaves_the_queue() {
+    let data = tempfile::tempdir().unwrap();
+    let r = up(data.path()).await;
+    let a = dev(&r, data.path(), "actor-a").await;
+    let b = dev(&r, data.path(), "actor-b").await;
+    let (qa, qb) = (
+        Queue::open(a.dir.path()).unwrap(),
+        Queue::open(b.dir.path()).unwrap(),
+    );
+    qa.live(&tenant(), "s-1", me()).unwrap();
+    tick(&a.client, &qa, &quick(1)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    qb.live(&tenant(), "s-1", me()).unwrap();
+    tick(&b.client, &qb, &quick(60)).await.unwrap();
+    qa.enqueue(&tenant(), Some("s-1"), &rows(&a.actor, 1..=3))
+        .unwrap();
+    tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert!(qa.lost(&tenant(), "s-1").unwrap());
+    assert!(qa.end(&tenant(), "s-1").unwrap());
+    let t = tick(&a.client, &qa, &quick(60)).await.unwrap();
+    assert_eq!((t.pushed, t.released), (0, 1));
+    let st = qa.status().unwrap();
+    assert_eq!(st.queued, 0, "the rows of a lost session are dropped");
+    assert!(st.leases.is_empty(), "{:?}", st.leases);
+    assert!(!qa.lost(&tenant(), "s-1").unwrap());
+    assert!(server_rows(&a).await.iter().all(|r| r.actor == "actor-b"));
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ended_session_is_pushed_then_released_and_a_gone_owner_ends_it() {
     let data = tempfile::tempdir().unwrap();
     let r = up(data.path()).await;
