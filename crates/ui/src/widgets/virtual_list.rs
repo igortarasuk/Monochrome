@@ -153,6 +153,7 @@ pub(crate) struct VirtualList {
     measured: bool,
     source: u64,
     width: Option<f32>,
+    barred: bool,
     track_width: bool,
 }
 
@@ -188,6 +189,7 @@ impl VirtualList {
             measured: false,
             source: 0,
             width: None,
+            barred: false,
             track_width: false,
         }
     }
@@ -200,6 +202,19 @@ impl VirtualList {
 
     pub(crate) fn width(&self) -> Option<f32> {
         self.width
+    }
+
+    /// The content width as it is with the scroll bar shown, shown or not.
+    /// The bar takes its room only while the content overflows, so a width
+    /// that sizes the content must not follow it: content sized to the wider
+    /// width can overflow, and sized to the narrower one fit, for ever.
+    pub(crate) fn width_beside_bar(&self) -> Option<f32> {
+        let bar = if self.barred {
+            0.0
+        } else {
+            crate::kit::scroll::ROOM
+        };
+        self.width.map(|w| (w - bar).max(0.0))
     }
 
     pub(crate) fn set_source<M: Send + 'static>(&mut self, key: u64) -> Task<M> {
@@ -293,6 +308,7 @@ impl VirtualList {
         self.offset = port.offset.max(0.0);
         self.height = port.height;
         self.width = Some(port.width);
+        self.barred = port.content > port.height;
         self.measured = true;
     }
 

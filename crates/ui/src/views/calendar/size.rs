@@ -236,7 +236,22 @@ fn part_extra(l: Look, issue: &SprintIssue, room: f32) -> f32 {
     }
 }
 
+/// The room a card's body gets in a column of `room`: a card under a parent
+/// carries the parent's coloured line inside its left edge.
+pub(crate) fn body_room(doc: &SprintDoc, issue: &SprintIssue, room: f32) -> f32 {
+    let lined = issue
+        .parent_identifier
+        .as_ref()
+        .is_some_and(|p| doc.parent_tones.contains_key(p));
+    if lined {
+        (room - kit::line::ACCENT_LINE).max(1.0)
+    } else {
+        room
+    }
+}
+
 pub(crate) fn estimate(l: Look, doc: &SprintDoc, issue: &SprintIssue, room: f32) -> f32 {
+    let room = body_room(doc, issue, room);
     let title = guess_lines(guess(&issue.title, l.ui), title_room(l, issue, room));
     let (tags, problems) = tag_rows(l, doc, issue, room, &|t: &str| guess(t, l.meta()));
     card_height(l, title, tags, problems) + part_extra(l, issue, room)
@@ -267,6 +282,7 @@ pub(crate) fn measure(l: Look, doc: &SprintDoc, room: f32) -> HashMap<String, f3
         .iter()
         .filter(|i| i.child_count == 0)
         .map(|i| {
+            let room = body_room(doc, i, room);
             let (tags, problems) = tag_rows(l, doc, i, room, &width);
             let h = card_height(
                 l,

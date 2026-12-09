@@ -12,6 +12,15 @@ use crate::widgets::menu;
 impl App {
     pub(super) fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
+            // With the window closed, the only keys and clicks are the popup's.
+            Message::Chord(..) | Message::Pressed | Message::Modifiers(_)
+                if self.main.is_none() =>
+            {
+                Task::none()
+            }
+            // A closing popup or a closed window says it lost the keyboard late: that is not the
+            // main window's.
+            Message::Focus(id, _) if self.main != Some(id) => Task::none(),
             Message::Chord(chord, status) => {
                 self.focused = true;
                 self.on_chord(chord, status)
@@ -71,7 +80,7 @@ impl App {
                 self.modifiers = m;
                 Task::none()
             }
-            Message::Focus(on) => {
+            Message::Focus(_, on) => {
                 self.focused = on;
                 if on {
                     alerts::ask_permission(&self.pool, false)
@@ -80,13 +89,14 @@ impl App {
                 }
             }
             Message::CloseRequested => self.close_requested(),
+            Message::Closing(id) => self.window_closing(id),
+            Message::Tray(event) => self.tray_event(event),
+            Message::Placed(id, placed) => self.placed(id, placed),
             Message::QuitAnswer(a) => self.quit_answer(a),
-            Message::WindowDrag => window::latest().and_then(window::drag),
-            Message::WindowMaximize => window::latest().and_then(window::toggle_maximize),
-            Message::WindowMinimize => window::latest().and_then(|id| window::minimize(id, true)),
-            Message::WindowResize(d) => {
-                window::latest().and_then(move |id| window::drag_resize(id, d))
-            }
+            Message::WindowDrag => self.on_main(window::drag),
+            Message::WindowMaximize => self.on_main(window::toggle_maximize),
+            Message::WindowMinimize => self.on_main(|id| window::minimize(id, true)),
+            Message::WindowResize(d) => self.on_main(move |id| window::drag_resize(id, d)),
             Message::SplitterPressed => {
                 self.splitter.press();
                 Task::none()

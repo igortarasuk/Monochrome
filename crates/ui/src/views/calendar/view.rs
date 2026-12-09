@@ -114,7 +114,7 @@ impl Lists {
     pub(super) fn card_room(&self) -> Option<f32> {
         self.columns
             .iter()
-            .find_map(VirtualList::width)
+            .find_map(VirtualList::width_beside_bar)
             .map(card_room)
     }
 }
@@ -321,6 +321,8 @@ pub(super) fn card<'a>(
     height: f32,
     room: f32,
 ) -> Element<'a, Msg> {
+    let width = room + 2.0 * PAD;
+    let room = size::body_room(doc, issue, room);
     let f = facts(doc, m.figures().unwrap_or(&doc.figures), issue);
     let top = row![
         ident(l, &issue.identifier),
@@ -376,6 +378,7 @@ pub(super) fn card<'a>(
             bottom: GAP,
             ..Padding::ZERO
         })
+        .max_width(width)
         .height(height)
         .into()
 }
@@ -910,10 +913,12 @@ impl CalendarView {
 
     fn grid<'a>(&'a self, l: Look, doc: &'a SprintDoc, w: f32, h: f32) -> Element<'a, Msg> {
         let col_w = ((w - px(DAYS - 1, GAP)) / count(DAYS)).max(1.0);
+        // Before the first report no bar is known to show: the room is that of the list as
+        // `width_beside_bar` takes it, with the bar's room off.
         let room = self
             .lists
             .card_room()
-            .unwrap_or_else(|| card_room(col_w - 2.0 * PAD));
+            .unwrap_or_else(|| card_room(col_w - 2.0 * PAD - crate::kit::scroll::ROOM));
         let mut col = column![].spacing(PAD);
         if !doc.plan.parents.is_empty() {
             let per = per_row(w, size::epic_min(l));

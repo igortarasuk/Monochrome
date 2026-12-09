@@ -187,7 +187,6 @@ const FROZEN_TEST_GATES: &[(&str, usize)] = &[
     ("crates/ui/src/icons.rs", 1),
     ("crates/ui/src/icons/ui.rs", 2),
     ("crates/ui/src/kit/avatar/mod.rs", 1),
-    ("crates/ui/src/kit/scroll.rs", 1),
     ("crates/ui/src/palette.rs", 2),
     ("crates/ui/src/pool.rs", 1),
     ("crates/ui/src/refresher.rs", 4),
@@ -269,6 +268,25 @@ const FROZEN_UI_STATE: &[(&str, usize, &str)] = &[
         2,
         "click queue and the retained delegate: written by the notification center's callback \
          and kept alive for it",
+    ),
+    (
+        "crates/ui/src/tray/linux.rs",
+        1,
+        "the connection that serves the icon: its callbacks run on the bus's own thread, a thread \
+         the UI does not own",
+    ),
+    (
+        "crates/ui/src/tray/macos.rs",
+        1,
+        "the status item, which only the main thread may touch: AppKit calls the menu back there, \
+         outside any value the UI passes down",
+    ),
+    (
+        "crates/ui/src/tray/mod.rs",
+        1,
+        "the channel the menu's callbacks write to and the subscription reads: written by native \
+         callbacks outside any value the UI passes down (D-Bus threads on Linux, AppKit callbacks \
+         on macOS)",
     ),
     (
         "crates/ui/src/glyphs.rs",

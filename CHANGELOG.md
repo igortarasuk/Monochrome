@@ -8,6 +8,16 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Closing the window keeps Monochrome running in the tray (the menu bar on macOS, the
+  StatusNotifierItem tray on Linux), so agents, shells and background refreshes go on. The tray
+  menu reopens the window or quits. The icon shows when agents work and when one waits for an
+  answer; while the window is closed, a small window offers Allow and Deny for a permission request
+  and Open for a question. Question cards have an Open button in the window's own cards too. On
+  macOS the app leaves the Dock and the app switcher while its window is closed. On a desktop
+  without a tray, closing the window quits as before.
+
 ### Changed
 
 - Agents prove their session to the app for every tool call that names it (secrets, memory, notes,
@@ -82,6 +92,9 @@ a minor release can contain breaking changes.
   audit, tasks, infrastructure, skills, Mono prompts and the rest), not only notes and memory.
 - The redaction rule list can only be changed through the locked rule editor; a plain settings
   write is refused.
+- In the calendar, the day columns of the sprint board no longer jump between two layouts when a
+  column is on the edge of needing its scroll bar, and cards with a parent no longer clip a line
+  of their title.
 
 ## [0.1.0] - 2026-11-27
 
