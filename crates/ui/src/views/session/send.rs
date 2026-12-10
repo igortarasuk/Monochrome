@@ -4,7 +4,8 @@ use mono_agents::harness::Attachment;
 
 use super::model::{self, TabId};
 use super::{Ctx, Msg, SessionView, agent, cache, guard};
-use crate::clipboard;
+
+type BranchJob = Box<dyn FnOnce() -> Result<mono_agents::session_branch::Outcome, String> + Send>;
 
 impl SessionView {
     pub(super) fn guard_send(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
@@ -13,9 +14,6 @@ impl SessionView {
         };
         if let Some(answer) = self.own_command(id, &text, ctx) {
             return answer;
-        }
-        if self.states.get(&id).is_some_and(|s| s.checking) {
-            return Task::none();
         }
         let open = self.model.agent(id).is_some_and(model::AgentTab::sendable);
         let shot = !self.shots_of(id).is_empty();
@@ -52,19 +50,6 @@ impl SessionView {
 
     pub(super) fn dispatch(&mut self, id: TabId, text: &str, ctx: &Ctx<'_>) -> Task<Msg> {
         let shots = self.shots_of(id).to_vec();
-        self.dispatch_with(id, text, shots, true, ctx)
-    }
-
-    /// Sends `text` with `shots`. `clear` empties the composer; a send that
-    /// outlived an edit passes false and keeps what was typed since.
-    pub(super) fn dispatch_with(
-        &mut self,
-        id: TabId,
-        text: &str,
-        shots: Vec<clipboard::Pasted>,
-        clear: bool,
-        ctx: &Ctx<'_>,
-    ) -> Task<Msg> {
         let images: Vec<Attachment> = shots
             .iter()
             .map(|s| Attachment {
@@ -72,13 +57,7 @@ impl SessionView {
                 bytes: s.png.clone(),
             })
             .collect();
-        let checked = self
-            .states
-            .get_mut(&id)
-            .is_some_and(|s| std::mem::take(&mut s.checked));
-        if !checked && let Some(task) = self.start_check(id, text, ctx) {
-            return task;
-        }
+        let check = self.branch_job(id, text, ctx);
         let lead = self.states.get(&id).and_then(|s| s.lead.clone());
         let sent = match &lead {
             Some(l) => self.model.send_led(id, Some(l), text, images.clone()),
@@ -95,15 +74,24 @@ impl SessionView {
             }
         }
         state.unsent = Some((text.to_owned(), shots));
-        if clear {
-            state.composer = Some(text_editor::Content::new());
-        }
+        state.composer = Some(text_editor::Content::new());
         let note = self.archive_message(id, text, &images, ctx);
         let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-        Task::batch([note, jobs, self.jump_to_end(id)])
+        let check = check.map_or_else(Task::none, |job| self.start_check(id, job, ctx));
+        Task::batch([note, jobs, self.jump_to_end(id), check])
     }
 
-    fn start_check(&mut self, id: TabId, text: &str, ctx: &Ctx<'_>) -> Option<Task<Msg>> {
+    fn start_check(&mut self, id: TabId, job: BranchJob, ctx: &Ctx<'_>) -> Task<Msg> {
+        self.state(id).checking = true;
+        ctx.pool.task(job, move |r| {
+            Msg::BranchChecked(id, r.unwrap_or_else(|| Err("the check was lost".into())))
+        })
+    }
+
+    fn branch_job(&self, id: TabId, text: &str, ctx: &Ctx<'_>) -> Option<BranchJob> {
+        if self.states.get(&id).is_some_and(|s| s.checking) {
+            return None;
+        }
         let repo = ctx.repo.clone()?;
         let a = self.model.agent(id).filter(|a| a.sendable())?;
         let branch = a.work_branch().filter(|b| b != "detached")?;
@@ -128,33 +116,19 @@ impl SessionView {
         let (project, git) = (ctx.root.to_owned(), repo.git.clone());
         let default = repo.policy.default_branch.clone();
         let remote = mono_git::base::choose_remote(None, repo.policy.remote.as_deref());
-        let submitted = (self.composer_text(id), self.shots_of(id).to_vec());
-        let state = self.state(id);
-        state.checking = true;
-        state.submitted = Some(submitted);
-        let text = text.to_owned();
-        Some(ctx.pool.task(
-            move || {
-                use mono_agents::session_branch as sb;
-                let req = sb::Request {
-                    cwd: &cwd,
-                    project: &project,
-                    branch: Some(&branch),
-                    default: &default,
-                    remote: &remote,
-                    in_main,
-                };
-                let name = || names.as_ref().and_then(agent::fork_name);
-                sb::check(&git, sb::memo(), &req, &name, &format!("mc/{id8}"))
-            },
-            move |r| {
-                Msg::BranchChecked(
-                    id,
-                    text,
-                    r.unwrap_or_else(|| Err("the check was lost".into())),
-                )
-            },
-        ))
+        Some(Box::new(move || {
+            use mono_agents::session_branch as sb;
+            let req = sb::Request {
+                cwd: &cwd,
+                project: &project,
+                branch: Some(&branch),
+                default: &default,
+                remote: &remote,
+                in_main,
+            };
+            let name = || names.as_ref().and_then(agent::fork_name);
+            sb::check(&git, sb::memo(), &req, &name, &format!("mc/{id8}"))
+        }))
     }
 
     pub(super) fn give_back(&mut self, id: TabId) {

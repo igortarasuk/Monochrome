@@ -707,32 +707,17 @@ impl SessionView {
                 }
                 return self.guard_send(id, ctx);
             }
-            Msg::BranchChecked(id, text, r) => {
+            Msg::BranchChecked(id, r) => {
                 if let Some(s) = self.states.get_mut(&id) {
                     s.checking = false;
                 }
                 let (lead, fx) = self.model.branch_outcome(id, &r);
-                let mut tasks: Vec<Task<Msg>> =
-                    fx.into_iter().map(|e| self.effect(e, ctx)).collect();
-                if self.model.tab(id).is_some() {
-                    let state = self.state(id);
-                    if let Some(l) = lead {
-                        state.lead = Some(l);
-                    }
-                    state.checked = true;
+                if let Some(l) = lead
+                    && self.model.tab(id).is_some()
+                {
+                    self.state(id).lead = Some(l);
                 }
-                let (typed, shots) = self
-                    .states
-                    .get_mut(&id)
-                    .and_then(|s| s.submitted.take())
-                    .unzip();
-                let shots = shots.unwrap_or_default();
-                let clear = typed.is_none_or(|t| self.composer_text(id) == t);
-                tasks.push(self.dispatch_with(id, &text, shots, clear, ctx));
-                if let Some(s) = self.states.get_mut(&id) {
-                    s.checked = false;
-                }
-                return Task::batch(tasks);
+                return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
             }
             Msg::Guarded(id, text, s) => match self.guards.scanned(id, &text, s) {
                 Some(clean) if self.composer_text(id).as_deref() == Some(text.as_str()) => {

@@ -23,6 +23,7 @@ pub enum Event {
     Audit(i64),
     MonoRun(i64),
     Quick(Option<String>),
+    Show,
     SessionEnded(SessionId),
     WeekPlan(WeekPlan),
 }

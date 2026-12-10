@@ -80,11 +80,7 @@ pub(crate) enum Msg {
     Composer(TabId, text_editor::Action),
     Send(TabId),
     Guarded(TabId, String, guard::Scanned),
-    BranchChecked(
-        TabId,
-        String,
-        Result<mono_agents::session_branch::Outcome, String>,
-    ),
+    BranchChecked(TabId, Result<mono_agents::session_branch::Outcome, String>),
     GuardStore(TabId),
     GuardStored(TabId, Result<Vec<String>, String>),
     GuardMasked(TabId),

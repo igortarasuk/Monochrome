@@ -62,3 +62,10 @@ pub(crate) fn read() -> Environment {
         rust_log: text("RUST_LOG"),
     }
 }
+
+impl Environment {
+    pub(crate) fn engineer_upstream(&self) -> Option<&str> {
+        let in_session = self.session.is_some() || self.socket.is_some();
+        self.upstream.as_deref().filter(|_| !in_session)
+    }
+}

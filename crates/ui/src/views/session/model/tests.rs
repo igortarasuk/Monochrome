@@ -2025,7 +2025,21 @@ fn a_finished_turn_reads_the_cache_of_its_session() {
     );
     assert!(
         !usage.iter().any(|e| matches!(e, Effect::Cache { .. })),
-        "only at the turn end"
+        "not on every event"
+    );
+}
+
+#[test]
+fn a_response_inside_a_long_turn_reads_the_cache_again() {
+    let (mut m, id, _rx) = running();
+    let session = SessionId::new();
+    m.agent_mut(id).unwrap().session = Some(session);
+    let fx = m.agent_out(id, 1, 1, Instant::now(), event(usage("msg_1", 100, None)));
+    assert!(
+        fx.iter().any(
+            |e| matches!(e, Effect::Cache { id: t, session: s } if *t == id && *s == session.0.to_string())
+        ),
+        "a resumed session must not show the cache it had before the pause: {fx:?}"
     );
 }
 

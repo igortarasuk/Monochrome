@@ -51,6 +51,7 @@ impl App {
         let pages = self.run_step(step);
         let quick = match event {
             Event::Quick(text) => self.raise_quick(text.clone()),
+            Event::Show => self.show_main(),
             _ => Task::none(),
         };
         let projects = Task::batch(self.projects.iter_mut().map(|(id, v)| {
