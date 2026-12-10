@@ -32,10 +32,6 @@ pub(super) struct TabState {
     pub(super) shots: Vec<clipboard::Pasted>,
     pub(super) unsent: Option<(String, Vec<clipboard::Pasted>)>,
     pub(super) checking: bool,
-    /// What the composer held when a branch check began: the text and the
-    /// pictures that belong to the message being checked.
-    pub(super) submitted: Option<(Option<String>, Vec<clipboard::Pasted>)>,
-    pub(super) checked: bool,
     pub(super) lead: Option<String>,
     pub(super) warned: bool,
     pub(super) cache_ok: Option<time::OffsetDateTime>,

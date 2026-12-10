@@ -2865,11 +2865,9 @@ fn closing_a_tab_leaves_no_view_state_of_it_behind() {
     state.unsent = Some(("sent".into(), vec![shot()]));
     state.lead = Some("lead".into());
     state.checking = true;
-    state.checked = true;
     state.crowded = Some("Other".into());
     state.queued = Some("queued".into());
     state.cache_ok = Some(time::OffsetDateTime::UNIX_EPOCH);
-    state.submitted = Some((None, Vec::new()));
     v.asking = Some(id);
     v.cache_asking = Some(id);
     v.set_composer(other, text_editor::Content::new());
@@ -2883,7 +2881,7 @@ fn closing_a_tab_leaves_no_view_state_of_it_behind() {
         vec![
             Msg::AgentStarted(id, 0, Err("late".into()), Instant::now()),
             Msg::Pasted(id, Ok(Some(Box::new(shot())))),
-            Msg::BranchChecked(id, "late".into(), Err("late".into())),
+            Msg::BranchChecked(id, Err("late".into())),
         ],
     );
     assert!(
@@ -4336,6 +4334,11 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     );
     run(&["push", "-q", "origin", "work:main"]);
     send_text(&mut v, &c, id, "second");
+    let sent = h.sent.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        sent.contains("\"text\":\"second\""),
+        "the message did not wait for the check: {sent:?}"
+    );
     let now = v.model.agent(id).unwrap().work_branch().unwrap();
     assert!(now.starts_with("mc/"), "{now}");
     assert_eq!(
@@ -4343,12 +4346,11 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
         now,
         "the checkout followed"
     );
+    send_text(&mut v, &c, id, "third");
     let sent = h.sent.lock().unwrap().last().cloned().unwrap();
-    assert!(sent.contains(&format!("now on branch {now}")), "{sent}");
-    assert!(sent.contains("second"), "{sent}");
     assert!(
-        sent.contains(&format!("\"text\":\"now on branch {now}\\n\\nsecond\"")),
-        "first line, then a blank line: {sent:?}"
+        sent.contains(&format!("\"text\":\"now on branch {now}\\n\\nthird\"")),
+        "the next message carries it, then a blank line: {sent:?}"
     );
     let rows = &v.model.agent(id).unwrap().laid.rows;
     let line_with = |w: &str| {
@@ -4360,7 +4362,7 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
         "a note"
     );
     assert!(
-        !rows.iter().any(|r| matches!(r, Row::Line { text, .. } if text.contains("second") && text.contains("now on branch"))),
+        !rows.iter().any(|r| matches!(r, Row::Line { text, .. } if text.contains("third") && text.contains("now on branch"))),
         "the engineer's line does not carry it"
     );
     let spawned = h.spawned.lock().unwrap().clone();
@@ -4421,10 +4423,6 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
     agent_tab(&mut v, id).state = RunState::Starting;
     let _ = v.dispatch(id, "refused", &c);
     assert_eq!(v.states[&id].lead.as_deref(), Some("now on branch x"));
-    assert!(
-        v.states.values().all(|s| !s.checked),
-        "nothing is left checked"
-    );
 }
 
 #[test]
@@ -4481,7 +4479,7 @@ fn a_superseded_start_does_not_take_the_place_of_the_newer_one() {
 }
 
 #[test]
-fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
+fn a_message_goes_out_while_the_branch_check_still_runs() {
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());
     let (dir, repo) = opened_repo();
@@ -4496,24 +4494,49 @@ fn a_branch_check_sends_what_was_submitted_and_keeps_what_came_after() {
         dirty_buffers: false,
     };
     let (mut v, h, id) = ended_session(&c);
-    let first = shot();
-    let rgba: Vec<u8> = (0..8 * 8).flat_map(|_| [20, 20, 220, 255]).collect();
-    let second = crate::clipboard::take(8, 8, &rgba).unwrap();
-    assert_ne!(first, second);
-    v.set_composer(id, text_editor::Content::with_text("hello"));
-    v.state(id).shots = vec![first.clone()];
-    v.state(id).checking = true;
-    v.state(id).submitted = Some((Some("hello".into()), vec![first]));
-    // typed and pasted while the check runs
-    v.set_composer(id, text_editor::Content::with_text("hello and more"));
-    v.state(id).shots.push(second.clone());
-    let ok = Ok(mono_agents::session_branch::Outcome::Keep);
-    settle(&mut v, &c, vec![Msg::BranchChecked(id, "hello".into(), ok)]);
-    assert_eq!(v.composer_text(id).as_deref(), Some("hello and more"));
-    assert_eq!(v.shots_of(id), [second], "the later picture stays");
+    agent_tab(&mut v, id).branch = Some("work".into());
+    let held = |v: &mut SessionView, msgs: Vec<Msg>| -> Vec<Msg> {
+        let mut queue: std::collections::VecDeque<Msg> = msgs.into();
+        let mut checks = Vec::new();
+        while let Some(m) = queue.pop_front() {
+            for next in drain(v.update(m, &c)) {
+                if matches!(next, Msg::BranchChecked(..)) {
+                    checks.push(next);
+                } else {
+                    queue.push_back(next);
+                }
+            }
+        }
+        checks
+    };
+    let type_in = |t: &str| text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(t.into())));
+    let checks = held(
+        &mut v,
+        vec![Msg::Composer(id, type_in("first")), Msg::Send(id)],
+    );
+    assert_eq!(checks.len(), 1, "the branch check ran");
     let sent = h.sent.lock().unwrap().join("\n");
-    assert!(sent.contains("\"text\":\"hello\""), "{sent}");
-    assert_eq!(sent.matches("image/png").count(), 2, "one picture: {sent}");
+    assert!(
+        sent.contains("first"),
+        "sent before the check answered: {sent}"
+    );
+    assert_eq!(
+        v.composer_text(id).as_deref(),
+        Some(""),
+        "the composer is empty"
+    );
+    let more = held(
+        &mut v,
+        vec![Msg::Composer(id, type_in("second")), Msg::Send(id)],
+    );
+    assert!(more.is_empty(), "one check at a time");
+    let sent = h.sent.lock().unwrap().join("\n");
+    assert!(
+        sent.contains("second"),
+        "a send during the check is not dropped: {sent}"
+    );
+    held(&mut v, checks);
+    assert!(!v.states[&id].checking, "the check is over");
 }
 
 #[test]

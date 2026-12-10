@@ -417,6 +417,7 @@ enum Route {
     LinearPlan,
     LinearHygiene,
     AppQuick,
+    AppShow,
 }
 
 fn route(name: &str) -> Option<Route> {
@@ -462,6 +463,7 @@ fn route(name: &str) -> Option<Route> {
         "linear.plan" => Route::LinearPlan,
         "linear.hygiene" => Route::LinearHygiene,
         "app.quick" => Route::AppQuick,
+        "app.show" => Route::AppShow,
         _ => return None,
     })
 }
@@ -677,6 +679,10 @@ async fn routed(
         Route::AppQuick => {
             let text: Option<String> = field(p, "text")?;
             bus.publish(Event::Quick(text.filter(|t| !t.trim().is_empty())));
+            Ok(json!({"shown": true}))
+        }
+        Route::AppShow => {
+            bus.publish(Event::Show);
             Ok(json!({"shown": true}))
         }
     }

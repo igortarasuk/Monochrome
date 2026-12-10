@@ -480,3 +480,14 @@ fn opening_the_card_brings_the_window_back_on_the_session() {
     assert!(app.popup.is_none(), "the window shows the ask now");
     assert_eq!(app.rail.model.selected(), Some(ids[1]));
 }
+
+#[test]
+fn a_second_start_brings_back_the_window_closed_to_the_tray() {
+    let (mut app, _rt) = app();
+    app.tray.up = Some(true);
+    let main = app.main.expect("booted with its window");
+    let _ = app.update(Message::Closing(main));
+    assert_eq!(app.main, None, "closed to the tray");
+    let _ = app.update(Message::Bus(mono_core::events::Event::Show));
+    assert!(app.main.is_some(), "the window is open again");
+}

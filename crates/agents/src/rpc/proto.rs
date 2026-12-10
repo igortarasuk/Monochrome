@@ -383,7 +383,10 @@ const LINEAR_UPDATE: &[Param] = &[
     opt("cycle", Kind::Str),
 ];
 
-pub const INTERNAL: &[Method] = &[ready("app.quick", &[opt("text", Kind::Str)])];
+pub const INTERNAL: &[Method] = &[
+    ready("app.quick", &[opt("text", Kind::Str)]),
+    ready("app.show", &[]),
+];
 
 pub fn method(name: &str) -> Option<&'static Method> {
     METHODS.iter().chain(INTERNAL).find(|m| m.name == name)

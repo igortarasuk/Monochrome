@@ -97,6 +97,11 @@ fn paths_open_the_app_and_subcommand_words_are_reserved() {
         parse(args(&["--help"])),
         Err("unknown option: --help".into())
     );
+    assert_eq!(
+        parse(args(&["help"])),
+        Err(USAGE.into()),
+        "help prints the usage and never opens a second app"
+    );
 }
 
 #[test]
@@ -900,5 +905,55 @@ fn the_app_starts_its_vector_indexer_and_without_a_model_only_looks_for_one_to_p
     s.read_exact(&mut head).unwrap();
     assert_eq!(&head, b"GET /api/tags H");
     drop(s);
+    drop(rpc);
+}
+
+#[test]
+fn an_app_started_from_an_agent_session_keeps_the_sessions_proxy_out_of_the_upstream() {
+    let env = |session: Option<&str>, socket: Option<&str>| environment::Environment {
+        args: Vec::new(),
+        launch: mono_core::environment::Launch::default(),
+        db: None,
+        state_home: None,
+        socket: socket.map(OsString::from),
+        session: session.map(OsString::from),
+        proof: None,
+        upstream: Some("http://127.0.0.1:38135/e01512df".into()),
+        repo: None,
+        rust_log: None,
+    };
+    assert_eq!(
+        env(None, None).engineer_upstream(),
+        Some("http://127.0.0.1:38135/e01512df"),
+        "the engineer's own base URL is taken"
+    );
+    assert_eq!(env(Some("01a25bb3"), None).engineer_upstream(), None);
+    assert_eq!(
+        env(None, Some("/run/user/1/monochrome.sock")).engineer_upstream(),
+        None
+    );
+}
+
+#[test]
+fn a_second_start_shows_the_running_app_instead_of_opening_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("monochrome.sock");
+    assert!(!show_running(&socket), "nothing runs: the app starts");
+    let bus = Bus::new();
+    let mut seen = bus.subscribe();
+    let rpc = start_rpc(
+        socket.clone(),
+        Some(dir.path().join("m.db")),
+        Git::new(PathBuf::from("/bin/false")),
+        bus,
+        Services::default(),
+    )
+    .unwrap();
+    assert!(show_running(&socket), "a running app answers");
+    assert!(
+        std::iter::from_fn(|| seen.try_recv().ok())
+            .any(|e| matches!(e, mono_core::events::Event::Show)),
+        "the running app is asked to show its window"
+    );
     drop(rpc);
 }

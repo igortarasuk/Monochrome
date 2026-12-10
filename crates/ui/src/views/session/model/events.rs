@@ -74,8 +74,6 @@ impl SessionModel {
                 if asked {
                     let lookup = if ended { Lookup::TurnEnd } else { Lookup::Next };
                     fx.extend(a.gateway(id, lookup));
-                }
-                if ended {
                     fx.extend(a.session.map(|s| Effect::Cache {
                         id,
                         session: s.0.to_string(),

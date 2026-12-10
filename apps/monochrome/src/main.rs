@@ -124,6 +124,7 @@ fn parse(args: Vec<String>) -> Result<Command, String> {
             }
             return Err(HELPER_USAGE.into());
         }
+        ["help"] => return Err(USAGE.into()),
         [word, ..] if CALLS.contains(word) || *word == "mcp" => return Err(USAGE.into()),
         _ => {}
     }
@@ -200,6 +201,12 @@ fn socket_path(runtime_dir: Option<OsString>) -> Result<PathBuf, String> {
         .filter(|p| p.is_absolute())
         .map(|p| p.join("monochrome.sock"))
         .ok_or_else(|| "XDG_RUNTIME_DIR is not set to an absolute path".into())
+}
+
+fn show_running(socket: &Path) -> bool {
+    Client::connect(socket, CALL_TIMEOUT)
+        .and_then(|mut c| c.call("app.show", &json!({})))
+        .is_ok()
 }
 
 fn run_call(socket: &Path, call: &Call) -> Result<String, String> {
@@ -706,6 +713,10 @@ fn run() -> anyhow::Result<()> {
             Ok(())
         }
         Command::App(mut paths) => {
+            if socket.as_deref().is_ok_and(show_running) {
+                tracing::info!("monochrome is already running: its window is shown");
+                return Ok(());
+            }
             paths.extend(env.repo.take());
             prepare_redaction();
             warn_on_drift(db.as_deref());
@@ -713,7 +724,7 @@ fn run() -> anyhow::Result<()> {
             let bus = Bus::new();
             let keyring = Box::new(EntryKeyring::os());
             let vault = lazy_vault(db.clone(), keyring, KEYRING_WAIT, &VaultSlot::default());
-            match prefill_upstream(db.as_deref(), env.upstream.as_deref()) {
+            match prefill_upstream(db.as_deref(), env.engineer_upstream()) {
                 Ok(true) => tracing::info!("api.upstream set from {BASE_URL_ENV}"),
                 Ok(false) => {}
                 Err(e) => tracing::warn!("api.upstream not prefilled: {e}"),
