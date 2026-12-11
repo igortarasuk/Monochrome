@@ -5,8 +5,8 @@ fn text(t: &str) -> SessionEvent {
 }
 
 #[test]
-fn a_bubbles_text_columns_leave_its_pads_and_take_72_percent_of_the_row() {
-    assert_eq!(bubble_cols(Side::Model, 100), 75);
+fn my_bubble_takes_72_percent_and_the_answer_the_whole_row_less_its_pads() {
+    assert_eq!(bubble_cols(Side::Model, 100), 98);
     assert_eq!(bubble_cols(Side::Mine, 100), 75);
     assert_eq!(bubble_cols(Side::Note(0), 100), 98);
     assert_eq!(bubble_cols(Side::Mine, 4), 8, "never below eight");
@@ -64,6 +64,24 @@ fn the_answer_is_a_model_bubble_on_the_left_hugging_its_lines() {
         None,
         "the gap between is no bubble"
     );
+}
+
+#[test]
+fn a_long_answer_fills_a_wide_window_past_my_bubbles_share() {
+    let mut t = Transcript::default();
+    t.sent("hi".into());
+    t.push(text(&"answer ".repeat(60)));
+    let l = laid(&t, 160);
+    let b = *l.bubbles.last().unwrap();
+    let longest = (b.first..=b.last)
+        .map(|r| row_text(&l, r).chars().count())
+        .max()
+        .unwrap();
+    assert!(
+        longest > bubble_cols(Side::Mine, 160),
+        "{longest} stops at my share"
+    );
+    assert!(b.at + b.width <= 160, "never past the row");
 }
 
 #[test]

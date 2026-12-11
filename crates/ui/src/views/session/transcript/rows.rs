@@ -198,8 +198,8 @@ const BUBBLE_SHARE: usize = 72;
 
 pub(crate) fn bubble_cols(side: Side, cols: usize) -> usize {
     let room = match side {
-        Side::Mine | Side::Model => ((cols + 2 * draw::GUTTER_COLS) * BUBBLE_SHARE / 100).min(cols),
-        Side::Note(_) => cols,
+        Side::Mine => ((cols + 2 * draw::GUTTER_COLS) * BUBBLE_SHARE / 100).min(cols),
+        Side::Model | Side::Note(_) => cols,
     };
     room.saturating_sub(2 * BUBBLE_PAD).max(8)
 }
