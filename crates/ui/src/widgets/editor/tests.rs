@@ -2223,3 +2223,15 @@ fn plain_enter_and_space_type_and_modified_ones_are_left_to_the_app() {
     );
     assert!(key_action(&g, unid, Modifiers::COMMAND, None, 10).is_some());
 }
+
+#[test]
+fn shift_insert_pastes_like_ctrl_v_and_bare_insert_does_nothing() {
+    use iced::keyboard::key::Named;
+    let insert = keyboard::Key::Named(Named::Insert);
+    let unid = Physical::Unidentified(NativeCode::Unidentified);
+    let paste = key_action(&insert, unid, Modifiers::SHIFT, None, 7);
+    assert_eq!(paste, Some(KeyAction::Paste));
+    assert_eq!(key_action(&insert, unid, Modifiers::empty(), None, 7), None);
+    let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+    assert_eq!(key_action(&insert, unid, ctrl_shift, None, 7), None);
+}

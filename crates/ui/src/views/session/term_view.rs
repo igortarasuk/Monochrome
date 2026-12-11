@@ -104,6 +104,9 @@ enum Clip {
 }
 
 fn clip_act(key: &Key, mods: Modifiers, selected: bool, plain: bool) -> Option<Clip> {
+    if matches!(key, Key::Named(Named::Insert)) && mods == Modifiers::SHIFT {
+        return Some(Clip::Paste);
+    }
     let c = letter(key)?;
     if cfg!(target_os = "macos") {
         if !mods.logo() || mods.alt() || mods.control() {
