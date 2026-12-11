@@ -88,6 +88,7 @@ async fn memory_search_over_rpc_uses_the_embedder_the_server_was_given() {
         embedder: shared.clone(),
         diagnostics: None,
         linear: None,
+        slack: None,
     });
     let mut p = Map::new();
     p.insert("session".into(), Value::String(session.id.0.to_string()));

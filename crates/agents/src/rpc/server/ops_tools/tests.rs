@@ -292,6 +292,7 @@ async fn session_wait_answers_when_the_child_ends_not_at_its_timeout() {
         embedder: crate::embed::Shared::default(),
         diagnostics: None,
         linear: None,
+        slack: None,
     });
     let ender = state.clone();
     tokio::spawn(async move {

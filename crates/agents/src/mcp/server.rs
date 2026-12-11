@@ -302,6 +302,17 @@ params!(
     }
 );
 params!(
+    SlackRead, "slack.read" {
+        link: String,
+    }
+);
+params!(
+    SlackPost, "slack.post" {
+        link: String,
+        text: String,
+    }
+);
+params!(
     LinearTag, "linear.tag" {
         id: String,
     }
@@ -764,6 +775,22 @@ impl McpServer {
         description = "Post a comment on a Linear issue: progress, findings, decisions. Every piece of work is recorded in its ticket."
     )]
     async fn linear_comment(&self, p: Parameters<Checked<LinearComment>>) -> CallToolResult {
+        self.forward_slow(p).await
+    }
+
+    #[tool(
+        name = "slack_read",
+        description = "Read a Slack thread as the engineer: pass the link of any message in it (Copy link in Slack). Returns every message with its author, time and text. Read only when the engineer asks or names the thread."
+    )]
+    async fn slack_read(&self, p: Parameters<Checked<SlackRead>>) -> CallToolResult {
+        self.forward_slow(p).await
+    }
+
+    #[tool(
+        name = "slack_post",
+        description = "Post a Slack message as the engineer: a message link answers in its thread, a channel link posts a new message. The engineer sees the exact text and approves or refuses every post; nothing is posted without that answer. Draft the text first, post only when asked."
+    )]
+    async fn slack_post(&self, p: Parameters<Checked<SlackPost>>) -> CallToolResult {
         self.forward_slow(p).await
     }
 

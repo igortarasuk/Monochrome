@@ -93,6 +93,7 @@ async fn only_the_planner_session_may_send_a_week_plan() {
             temp_dir: PathBuf::new(),
             zone: LocalZone::utc(),
         }),
+        slack: None,
     });
     let mut heard = state.bus.subscribe();
     let ask = |who: Option<SessionId>| {

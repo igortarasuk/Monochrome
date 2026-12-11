@@ -21,6 +21,7 @@ pub mod session_checkout;
 pub mod session_env;
 pub mod shadow;
 pub mod skills;
+pub mod slack;
 pub mod status;
 pub mod transcript;
 pub mod vault;
