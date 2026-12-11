@@ -30,8 +30,20 @@ pub enum Decision {
     RunEnded,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PostCard {
+    pub service: String,
+    pub place: String,
+    pub text: String,
+    pub session: Option<SessionId>,
+}
+
 pub trait ApprovalSink: Send + Sync {
     fn ask(&self, card: &Card, timeout: Duration) -> Decision;
+
+    fn ask_post(&self, _card: &PostCard, _timeout: Duration) -> Decision {
+        Decision::Unavailable
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

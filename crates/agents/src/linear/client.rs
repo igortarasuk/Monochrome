@@ -318,7 +318,7 @@ impl Client {
     }
 }
 
-fn allowed_endpoint(endpoint: &str) -> bool {
+pub(crate) fn allowed_endpoint(endpoint: &str) -> bool {
     if endpoint.starts_with("https://") {
         return true;
     }

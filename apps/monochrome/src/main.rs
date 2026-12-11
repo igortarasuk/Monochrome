@@ -303,6 +303,7 @@ struct Services {
     gate: Option<Arc<Gatekeeper>>,
     diagnostics: Arc<mono_core::diagnostics::DiagnosticsCache>,
     linear: Option<LinearAccess>,
+    slack: Option<mono_agents::rpc::server::SlackAccess>,
 }
 
 fn start_rpc(
@@ -332,6 +333,10 @@ fn start_rpc(
     .with_diagnostics(services.diagnostics);
     let server = match services.linear {
         Some(access) => server.with_linear(access),
+        None => server,
+    };
+    let server = match services.slack {
+        Some(access) => server.with_slack(access),
         None => server,
     };
     let vectors = mono_agents::embed::index::Indexer::start(&db, embedder)?;
@@ -741,6 +746,7 @@ fn run() -> anyhow::Result<()> {
             if let Some(a) = &audit {
                 backfill_audit_repos(db.clone(), a.clone());
             }
+            let asks = approvals.secrets.clone();
             let mut broker = Broker::new(vault.clone(), approvals.secrets, config);
             if let Some(a) = &audit {
                 broker = broker.with_audit(a.clone());
@@ -802,6 +808,11 @@ fn run() -> anyhow::Result<()> {
                 gate: Some(gate),
                 diagnostics,
                 linear,
+                slack: Some(mono_agents::rpc::server::SlackAccess {
+                    endpoint: mono_agents::slack::DEFAULT_ENDPOINT.to_owned(),
+                    asks,
+                    timeout: mono_agents::broker::APPROVAL_TIMEOUT,
+                }),
             };
             let rpc = socket
                 .map_err(anyhow::Error::msg)

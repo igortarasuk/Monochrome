@@ -156,3 +156,27 @@ fn deadlines_are_whole_seconds() {
         "Denied after 60 s without an answer"
     );
 }
+
+#[test]
+fn a_post_card_shows_the_exact_message_and_where_it_goes_and_allow_sends_it() {
+    let post = PostCard {
+        service: "Slack".into(),
+        place: "channel C024BE91L, reply in the thread of 1733900000.000100".into(),
+        text: "Done: read only on analytics".into(),
+        session: None,
+    };
+    let (p, asker) = asked(Asked::Post(post));
+    let c = card(2, p, false);
+    assert_eq!(c.title(), "Post to Slack as you");
+    assert_eq!(c.input, "Done: read only on analytics");
+    assert_eq!(c.description, POST_NOTE);
+    assert_eq!(
+        texts(&c.details),
+        [
+            "Where: channel C024BE91L, reply in the thread of 1733900000.000100",
+            "Denied after 20 s without an answer"
+        ]
+    );
+    assert_eq!(c.gate.as_ref().unwrap().answer(true), Some(true));
+    assert_eq!(asker.join().unwrap(), Decision::Approved);
+}

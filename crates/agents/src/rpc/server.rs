@@ -33,6 +33,7 @@ use crate::broker::{self, Broker, Revealed, RunRequest};
 use crate::policy::Gatekeeper;
 use caller::Caller;
 pub use linear_tools::{LinearAccess, LinearClient};
+pub use slack_tools::SlackAccess;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +91,7 @@ pub(super) struct State {
     pub(super) embedder: crate::embed::Shared,
     pub(super) diagnostics: Option<Arc<mono_core::diagnostics::DiagnosticsCache>>,
     pub(super) linear: Option<LinearAccess>,
+    pub(super) slack: Option<SlackAccess>,
 }
 
 struct SocketGuard {
@@ -166,6 +168,7 @@ impl Server {
                 embedder: crate::embed::Shared::default(),
                 diagnostics: None,
                 linear: None,
+                slack: None,
             }),
             limits: config.limits,
         })
@@ -194,6 +197,14 @@ impl Server {
     pub fn with_linear(mut self, access: LinearAccess) -> Self {
         if let Some(state) = Arc::get_mut(&mut self.state) {
             state.linear = Some(access);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn with_slack(mut self, access: SlackAccess) -> Self {
+        if let Some(state) = Arc::get_mut(&mut self.state) {
+            state.slack = Some(access);
         }
         self
     }
@@ -416,6 +427,8 @@ enum Route {
     LinearTag,
     LinearPlan,
     LinearHygiene,
+    SlackRead,
+    SlackPost,
     AppQuick,
     AppShow,
 }
@@ -462,6 +475,8 @@ fn route(name: &str) -> Option<Route> {
         "linear.tag" => Route::LinearTag,
         "linear.plan" => Route::LinearPlan,
         "linear.hygiene" => Route::LinearHygiene,
+        "slack.read" => Route::SlackRead,
+        "slack.post" => Route::SlackPost,
         "app.quick" => Route::AppQuick,
         "app.show" => Route::AppShow,
         _ => return None,
@@ -676,6 +691,8 @@ async fn routed(
         Route::LinearTag => linear_tools::tag(state, who, p).await,
         Route::LinearPlan => linear_tools::plan(state, who, p).await,
         Route::LinearHygiene => linear_tools::hygiene(state, who, p).await,
+        Route::SlackRead => slack_tools::read(state, p).await,
+        Route::SlackPost => slack_tools::post(state, who, p).await,
         Route::AppQuick => {
             let text: Option<String> = field(p, "text")?;
             bus.publish(Event::Quick(text.filter(|t| !t.trim().is_empty())));
@@ -983,6 +1000,7 @@ mod linear_tools;
 mod lint_tools;
 mod memory_tools;
 mod ops_tools;
+mod slack_tools;
 
 #[cfg(test)]
 mod tests;

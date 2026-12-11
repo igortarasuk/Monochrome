@@ -5,17 +5,19 @@ use std::time::Duration;
 use mono_core::domain::SessionId;
 use tokio::sync::mpsc as queue;
 
-use crate::broker::{ApprovalSink, Card, Decision};
+use crate::broker::{ApprovalSink, Card, Decision, PostCard};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     Secret(Card),
+    Post(PostCard),
 }
 
 impl Asked {
     pub fn session(&self) -> Option<SessionId> {
         match self {
             Asked::Secret(c) => c.session,
+            Asked::Post(p) => p.session,
         }
     }
 }
@@ -102,6 +104,10 @@ impl Approver {
 impl ApprovalSink for Approver {
     fn ask(&self, card: &Card, timeout: Duration) -> Decision {
         self.wait(Asked::Secret(card.clone()), timeout)
+    }
+
+    fn ask_post(&self, card: &PostCard, timeout: Duration) -> Decision {
+        self.wait(Asked::Post(card.clone()), timeout)
     }
 }
 

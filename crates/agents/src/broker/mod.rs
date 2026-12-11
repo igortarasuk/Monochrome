@@ -20,7 +20,7 @@ use mono_core::store::secrets::VaultActor;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-pub use approval::{ApprovalSink, Ask, Card, ChannelSink, Decision, DenySink};
+pub use approval::{ApprovalSink, Ask, Card, ChannelSink, Decision, DenySink, PostCard};
 
 use crate::audit::AuditStore;
 use crate::audit::sources::{self, SecretUse};

@@ -2,9 +2,9 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use mono_agents::approver::{Asked, Note, Pending};
-use mono_agents::broker::Card;
 #[cfg(test)]
 use mono_agents::broker::{ApprovalSink, Decision};
+use mono_agents::broker::{Card, PostCard};
 use mono_core::domain::SecretAction;
 
 use super::Shared;
@@ -44,8 +44,10 @@ impl GateAsk {
 }
 
 pub(super) fn card(run: u64, pending: Pending, elsewhere: bool) -> ApprovalCard {
-    let Asked::Secret(c) = &pending.asked;
-    let (mut title, input, note, mut lines) = secret(c);
+    let (mut title, input, note, mut lines) = match &pending.asked {
+        Asked::Secret(c) => secret(c),
+        Asked::Post(p) => post(p),
+    };
     if elsewhere {
         let _ = write!(title, ", asked by {}", asker(&pending.asked));
     }
@@ -103,6 +105,15 @@ fn secret(c: &Card) -> (String, String, String, Vec<Detail>) {
     details.push(Detail::muted(scope_of(c)));
     (title, input, c.note.clone(), details)
 }
+
+fn post(p: &PostCard) -> (String, String, String, Vec<Detail>) {
+    let title = format!("Post to {} as you", p.service);
+    let place = Detail::muted(format!("Where: {}", visible(&p.place)));
+    (title, visible(&p.text), POST_NOTE.to_owned(), vec![place])
+}
+
+pub(super) const POST_NOTE: &str =
+    "The agent asks to send this message under your name. Nothing is sent unless you allow it.";
 
 fn scope_of(c: &Card) -> String {
     let n = c.scope.len();
@@ -171,8 +182,10 @@ fn deadline(timeout: Duration) -> String {
 pub(super) fn asked(asked: Asked) -> (Pending, std::thread::JoinHandle<Decision>) {
     let (approver, mut inbox) = mono_agents::approver::Approver::new();
     let wait = Duration::from_secs(20);
-    let Asked::Secret(c) = asked;
-    let waiting = std::thread::spawn(move || ApprovalSink::ask(&approver, &c, wait));
+    let waiting = std::thread::spawn(move || match asked {
+        Asked::Secret(c) => ApprovalSink::ask(&approver, &c, wait),
+        Asked::Post(p) => ApprovalSink::ask_post(&approver, &p, wait),
+    });
     let Some(Note::Asked(p)) = inbox.blocking_recv() else {
         panic!("the approver sends the card first");
     };

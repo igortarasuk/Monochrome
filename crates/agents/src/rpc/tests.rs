@@ -221,6 +221,7 @@ impl Rig {
         let seen = self.seen.lock().unwrap();
         let secret = |a: &Asked| match a {
             Asked::Secret(c) => Some(c.clone()),
+            Asked::Post(_) => None,
         };
         seen.iter().filter_map(secret).collect()
     }
@@ -604,6 +605,15 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                 rig.code(m.name, p).await == code::INTERNAL
                     && rig.code(m.name, json!({"nope": 1})).await == code::INVALID_PARAMS
             }
+            "slack.read" | "slack.post" => {
+                let p = match m.name {
+                    "slack.read" => json!({"link": SLACK_LINK}),
+                    _ => json!({"link": SLACK_LINK, "text": "done",
+                        "session": rig.session, "token": rig.token()}),
+                };
+                rig.code(m.name, p).await == code::INTERNAL
+                    && rig.code(m.name, json!({"nope": 1})).await == code::INVALID_PARAMS
+            }
             other => panic!("no test for {other}"),
         };
         assert!(got, "{}", m.name);
@@ -627,7 +637,9 @@ enum Outcome {
 
 use Outcome::{Answers, Fails};
 
-const CLAIMS: [(&str, Outcome, Outcome); 22] = [
+const SLACK_LINK: &str = "https://acme.slack.com/archives/C024BE91L/p1733900000000100";
+
+const CLAIMS: [(&str, Outcome, Outcome); 23] = [
     ("task.note", Answers, Answers),
     ("task.stage", Answers, Answers),
     ("skill.list", Answers, Answers),
@@ -670,6 +682,7 @@ const CLAIMS: [(&str, Outcome, Outcome); 22] = [
         Fails(code::INTERNAL),
         Fails(code::INTERNAL),
     ),
+    ("slack.post", Fails(code::INTERNAL), Fails(code::INTERNAL)),
 ];
 
 fn claim_params(rig: &Rig, method: &str, n: usize) -> Value {
@@ -701,6 +714,7 @@ fn claim_params(rig: &Rig, method: &str, n: usize) -> Value {
         "linear.create" => json!({"title": "Rotate keys"}),
         "linear.tag" => json!({"id": "ENG-1"}),
         "linear.plan" => json!({"items": [{"title": "Step"}]}),
+        "slack.post" => json!({"link": SLACK_LINK, "text": "done"}),
         other => panic!("no proof case for {other}"),
     }
 }

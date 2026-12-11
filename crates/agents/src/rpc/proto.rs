@@ -324,6 +324,15 @@ pub const METHODS: &[Method] = &[
             opt("override_estimate", Kind::Bool),
         ],
     ),
+    ready("slack.read", &[req("link", Kind::Str)]),
+    ready(
+        "slack.post",
+        &[
+            req("link", Kind::Str),
+            req("text", Kind::Str),
+            opt("session", Kind::Id),
+        ],
+    ),
     ready(
         "linear.comment",
         &[req("id", Kind::Str), req("body", Kind::Str)],
