@@ -1428,6 +1428,30 @@ fn ctrl_enter_sends_and_other_keys_edit() {
 }
 
 #[test]
+fn shift_insert_in_the_composer_pastes_like_ctrl_v() {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    use iced::widget::text_editor::{Binding, KeyPress, Status};
+    let kp = |modifiers| KeyPress {
+        key: Key::Named(Named::Insert),
+        modified_key: Key::Named(Named::Insert),
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        modifiers,
+        text: None,
+        status: Status::Focused { is_hovered: false },
+    };
+    assert!(matches!(
+        view::composer_keys(4, false, kp(Modifiers::SHIFT)),
+        Some(Binding::Custom(Msg::Paste(4)))
+    ));
+    assert!(!matches!(
+        view::composer_keys(4, false, kp(Modifiers::empty())),
+        Some(Binding::Custom(Msg::Paste(_)))
+    ));
+}
+
+#[test]
 fn another_tab_and_back_keeps_the_transcripts_place() {
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());

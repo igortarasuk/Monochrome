@@ -774,3 +774,16 @@ fn scrolled_back_the_wheel_and_clicks_stay_with_the_history() {
         "the wheel scrolls toward the live screen: {got:?}"
     );
 }
+
+#[test]
+fn shift_insert_pastes_into_the_shell_instead_of_sending_insert() {
+    let insert = Key::Named(Named::Insert);
+    assert!(!app_keeps(&insert, Modifiers::SHIFT));
+    for (selected, plain) in [(false, false), (true, true)] {
+        let got = clip_act(&insert, Modifiers::SHIFT, selected, plain);
+        assert_eq!(got, Some(Clip::Paste));
+    }
+    assert_eq!(clip_act(&insert, Modifiers::empty(), false, true), None);
+    let both = Modifiers::CTRL | Modifiers::SHIFT;
+    assert_eq!(clip_act(&insert, both, false, true), None);
+}

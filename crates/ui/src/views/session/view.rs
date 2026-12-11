@@ -569,7 +569,8 @@ pub(super) fn composer_keys(id: TabId, suggesting: bool, kp: KeyPress) -> Option
         return Some(Binding::Custom(Msg::Send(id)));
     }
     let v = kp.key.to_latin(kp.physical_key) == Some('v');
-    if v && kp.modifiers.command() && !kp.modifiers.shift() {
+    let shift_insert = named(Named::Insert) && kp.modifiers == iced::keyboard::Modifiers::SHIFT;
+    if shift_insert || (v && kp.modifiers.command() && !kp.modifiers.shift()) {
         return Some(Binding::Custom(Msg::Paste(id)));
     }
     if suggesting && !kp.modifiers.command() {

@@ -432,6 +432,7 @@ pub(crate) fn key_action(
             Named::Tab if m.shift() => cmd(Command::Outdent),
             Named::Tab => cmd(Command::Indent),
             Named::Backspace => cmd(Command::Backspace),
+            Named::Insert if m.shift() && !m.command() && !m.alt() => Some(K::Paste),
             Named::Delete => cmd(Command::Delete),
             Named::ArrowLeft if m.control() => mv(Motion::WordLeft),
             Named::ArrowRight if m.control() => mv(Motion::WordRight),
@@ -458,9 +459,6 @@ pub(crate) fn key_action(
         keyboard::Key::Character(_) if m.command() => {
             let c = key.to_latin(physical)?.to_ascii_lowercase();
             let mac = cfg!(target_os = "macos");
-            // Alt turns a chord into the app's: Ctrl+Alt+G is Branches and
-            // Ctrl+Alt+F is Fetch, not Go to line and Find. The one chord the
-            // editor keeps is Replace on macOS, which `editor_takes` lists.
             if m.alt() && !(mac && c == 'f' && !m.shift()) {
                 return None;
             }
