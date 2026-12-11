@@ -237,15 +237,24 @@ impl Out {
             .join("─┼─");
         let mut lead = first;
         for (ix, row) in std::iter::once(&head).chain(&body).enumerate() {
-            let mut line = Vec::new();
-            for (c, (cell, w)) in row.iter().zip(&widths).enumerate() {
-                if c > 0 {
-                    line.push(Seg::muted(" │ "));
+            let wrapped: Vec<Vec<Vec<Seg>>> = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, w)| wrap_cell(cell, *w))
+                .collect();
+            let tall = wrapped.iter().map(Vec::len).max().unwrap_or(1);
+            for k in 0..tall {
+                let mut line = Vec::new();
+                for (c, (lines, w)) in wrapped.iter().zip(&widths).enumerate() {
+                    if c > 0 {
+                        line.push(Seg::muted(" │ "));
+                    }
+                    let part = lines.get(k).map_or(&[][..], Vec::as_slice);
+                    line.extend(pad(part, *w));
                 }
-                line.extend(fit(cell, *w));
+                self.line(lead, mono(line), false);
+                lead = rest;
             }
-            self.line(lead, mono(line), false);
-            lead = rest;
             if ix == 0 {
                 self.line(rest, mono(vec![Seg::muted(rule.as_str())]), false);
             }
@@ -266,24 +275,38 @@ fn flat(segs: &[Seg]) -> Vec<Seg> {
         .collect()
 }
 
-fn fit(segs: &[Seg], w: usize) -> Vec<Seg> {
-    let len = width(segs);
-    if len <= w {
-        let mut out = segs.to_vec();
-        out.push(Seg::plain(" ".repeat(w - len)));
-        return out;
-    }
-    let mut left = w.saturating_sub(1);
+fn pad(segs: &[Seg], w: usize) -> Vec<Seg> {
+    let mut out = segs.to_vec();
+    out.push(Seg::plain(" ".repeat(w.saturating_sub(width(segs)))));
+    out
+}
+
+fn wrap_cell(segs: &[Seg], w: usize) -> Vec<Vec<Seg>> {
+    let w = w.max(1);
+    let chars: Vec<(char, usize)> = segs
+        .iter()
+        .enumerate()
+        .flat_map(|(ix, s)| s.text.chars().map(move |c| (c, ix)))
+        .collect();
     let mut out = Vec::new();
-    for s in segs {
-        if left == 0 {
-            break;
-        }
-        let text: String = s.text.chars().take(left).collect();
-        left -= text.chars().count();
-        out.push(Seg { text, ..s.clone() });
+    let mut at = 0;
+    while at < chars.len() {
+        let end = (at + w).min(chars.len());
+        let cut = if end == chars.len() {
+            end
+        } else {
+            chars[at..end]
+                .iter()
+                .rposition(|(c, _)| *c == ' ')
+                .filter(|p| *p > 0)
+                .map_or(end, |p| at + p + 1)
+        };
+        out.push(regroup(segs, &chars[at..cut]));
+        at = cut;
     }
-    out.push(Seg::muted("…"));
+    if out.is_empty() {
+        out.push(Vec::new());
+    }
     out
 }
 
