@@ -444,6 +444,38 @@ impl RepoView {
             }
             start::Msg::Continued(session, r) => self.continued(session, r),
             start::Msg::Drop(id) => self.drop_worktree(id),
+            start::Msg::RowMenu(id, at) => {
+                self.start.renaming = None;
+                self.start.open = Some(start::Open {
+                    chip: start::Chip::Row(id),
+                    at,
+                    nav: menu::Nav::default(),
+                });
+                Task::none()
+            }
+            start::Msg::RenameEdit(text) => {
+                if let Some((_, draft)) = &mut self.start.renaming {
+                    *draft = text;
+                }
+                Task::none()
+            }
+            start::Msg::RenameDone(keep) => self.rename_done(keep),
+            start::Msg::Changed(r) => {
+                self.start.notice = r.err();
+                self.reload_start()
+            }
+            start::Msg::DeleteAnswer(yes) => self.delete_answer(yes),
+            start::Msg::Deleted(id, r) => {
+                self.start.notice = match r {
+                    Ok(start::Retired::Removed) => None,
+                    Ok(start::Retired::Kept(why)) => Some(format!("not deleted: worktree {why}")),
+                    Err(e) => Some(e),
+                };
+                if self.start.notice.is_none() {
+                    self.start.confirm_drop.take_if(|(s, _)| *s == id);
+                }
+                self.reload_start()
+            }
             start::Msg::Dropped(id, r) => {
                 match r {
                     Ok(start::Retired::Removed) => {
@@ -488,6 +520,25 @@ impl RepoView {
             self.start.open = None;
             return self.load_models(true);
         }
+        match *pick {
+            Pick::Rename(id) => {
+                self.start.open = None;
+                let row = self.model.sessions.iter().find(|r| r.session == Some(id));
+                let draft = row.map(|r| r.title.clone()).unwrap_or_default();
+                self.start.renaming = Some((id, draft));
+                return iced::widget::operation::focus(start::RENAME_ID);
+            }
+            Pick::Archive(id, on) => {
+                self.start.open = None;
+                return self.archive_row(id, on);
+            }
+            Pick::Delete(id) => {
+                self.start.open = None;
+                self.start.ask_delete(id, &self.model.sessions);
+                return Task::none();
+            }
+            _ => {}
+        }
         let Some(save) = self.start.pick(pick) else {
             return Task::none();
         };
@@ -507,6 +558,69 @@ impl RepoView {
             move |r| {
                 let r = r.unwrap_or_else(|| Err("the save job was lost".into()));
                 Msg::Start(start::Msg::Saved(back, r))
+            },
+        )
+    }
+
+    fn rename_done(&mut self, keep: bool) -> Task<Msg> {
+        let Some((id, draft)) = self.start.renaming.take() else {
+            return Task::none();
+        };
+        let name = draft.trim().to_owned();
+        let (true, false, Some(repo)) = (keep, name.is_empty(), self.session.clone()) else {
+            return Task::none();
+        };
+        if let Some(tab) = self.session_page.model.tab_of(id) {
+            self.session_page.model.retitle(tab, name.clone());
+        }
+        job(
+            &self.pool,
+            move || start::rename(&repo, id, &name),
+            |r| Msg::Start(start::Msg::Changed(r.unwrap_or_else(|| Err(LOST.into())))),
+        )
+    }
+
+    fn archive_row(&mut self, id: SessionId, on: bool) -> Task<Msg> {
+        let Some(repo) = self.session.clone() else {
+            self.start.notice = Some("the store is not open".into());
+            return Task::none();
+        };
+        let close = match self.session_page.model.tab_of(id).filter(|_| on) {
+            Some(tab) => self.session_msg(session::Msg::Close(tab)),
+            None => Task::none(),
+        };
+        let write = job(
+            &self.pool,
+            move || start::archive(&repo, id, on),
+            |r| Msg::Start(start::Msg::Changed(r.unwrap_or_else(|| Err(LOST.into())))),
+        );
+        Task::batch([close, write])
+    }
+
+    fn delete_answer(&mut self, yes: bool) -> Task<Msg> {
+        let Some(d) = self.start.deleting.take().filter(|_| yes) else {
+            return Task::none();
+        };
+        if self.session_page.model.tab_of(d.id).is_some() {
+            self.start.notice = Some(start::CLOSE_TAB_FIRST.into());
+            return Task::none();
+        }
+        let store_dir = self.db.as_deref().and_then(std::path::Path::parent);
+        let (Some(repo), Some(dir)) = (self.session.clone(), store_dir.map(ToOwned::to_owned))
+        else {
+            self.start.notice = Some("the store is not open".into());
+            return Task::none();
+        };
+        let gate = self.wiring.gate.clone();
+        let id = d.id;
+        job(
+            &self.pool,
+            move || start::delete_session(&repo, gate.as_deref(), &d, &dir),
+            move |r| {
+                Msg::Start(start::Msg::Deleted(
+                    id,
+                    r.unwrap_or_else(|| Err(LOST.into())),
+                ))
             },
         )
     }
@@ -631,6 +745,8 @@ impl RepoView {
         self.session_page.menu_view(l).map(|e| e.map(Msg::Session))
     }
 }
+
+const LOST: &str = "the job was lost";
 
 fn counted_on(m: &session::Msg) -> Option<TabId> {
     match m {

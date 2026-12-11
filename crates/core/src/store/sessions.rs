@@ -122,6 +122,57 @@ pub fn delete(conn: &Connection, id: SessionId) -> Result<bool> {
     )? > 0)
 }
 
+pub fn rename(conn: &Connection, id: SessionId, name: Option<&str>) -> Result<bool> {
+    let name = name.map(str::trim).filter(|n| !n.is_empty());
+    let n = conn.execute(
+        "UPDATE session SET name = ?2 WHERE id = ?1",
+        params![uuid_text(id.0), name.map(Redacted::precise)],
+    )?;
+    Ok(n > 0)
+}
+
+pub fn set_archived(conn: &Connection, id: SessionId, at: Option<OffsetDateTime>) -> Result<bool> {
+    let n = conn.execute(
+        "UPDATE session SET archived_at = ?2 WHERE id = ?1",
+        params![uuid_text(id.0), at.map(ts_text).transpose()?],
+    )?;
+    Ok(n > 0)
+}
+
+pub fn ids_of_repo(conn: &Connection, repo: RepoId) -> Result<Vec<SessionId>> {
+    let mut stmt = conn.prepare("SELECT id FROM session WHERE repo = ?1 ORDER BY id")?;
+    stmt.query_and_then(params![uuid_text(repo.0)], |row| {
+        Ok(SessionId(uuid_col(row, 0, "session.id")?))
+    })?
+    .collect()
+}
+
+pub fn forget(conn: &Connection, store_dir: &Path, id: SessionId) -> Result<bool> {
+    let Some(s) = get(conn, id)? else {
+        return Ok(false);
+    };
+    let gone = delete(conn, id)?;
+    let root = store_dir.join(TRANSCRIPTS);
+    let inside = |p: &Path| {
+        let (Ok(real), Ok(base)) = (p.canonicalize(), root.canonicalize()) else {
+            return false;
+        };
+        real.starts_with(base)
+    };
+    for path in [
+        s.transcript_path.with_extension("mcp.json"),
+        s.transcript_path,
+    ] {
+        if !inside(&path) {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::warn!(path = %path.display(), "session file not removed: {e}");
+        }
+    }
+    Ok(gone)
+}
+
 pub fn repo_of(conn: &Connection, id: SessionId) -> Result<Option<RepoId>> {
     opt(conn.query_row_and_then(
         "SELECT COALESCE(s.repo, w.repo) FROM session s \
@@ -197,7 +248,14 @@ pub struct Listed {
     pub synced_tip: Option<String>,
     pub synced_head: Option<String>,
     pub interrupted: bool,
+    pub name: Option<String>,
+    pub archived: bool,
 }
+
+pub(super) const LISTED_COLUMNS: &str = "id, model, title, base_branch, profile, started_at, \
+     ended_at, CASE WHEN worktree_removed_at IS NULL THEN worktree END, synced_tip, \
+     synced_head, CASE WHEN worktree_removed_at IS NOT NULL THEN worktree END, interrupted, \
+     name, archived_at IS NOT NULL";
 
 pub(super) fn listed(row: &Row) -> Result<Listed> {
     Ok(Listed {
@@ -213,6 +271,8 @@ pub(super) fn listed(row: &Row) -> Result<Listed> {
         synced_head: row.get(9)?,
         removed_worktree: row.get::<_, Option<String>>(10)?.map(Into::into),
         interrupted: row.get(11)?,
+        name: row.get(12)?,
+        archived: row.get(13)?,
     })
 }
 
@@ -230,7 +290,7 @@ pub fn named(conn: &Connection, id: SessionId) -> Result<Option<Named>> {
     use rusqlite::OptionalExtension as _;
     Ok(conn
         .query_row(
-            "SELECT s.title, r.name, s.profile_dir FROM session s \
+            "SELECT COALESCE(s.name, s.title), r.name, s.profile_dir FROM session s \
              LEFT JOIN repo r ON r.id = s.repo WHERE s.id = ?1",
             params![uuid_text(id.0)],
             |r| {
@@ -257,12 +317,10 @@ pub fn count_by_profile(conn: &Connection) -> Result<Vec<(String, usize)>> {
 }
 
 pub fn for_repo(conn: &Connection, repo: RepoId) -> Result<Vec<Listed>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, model, title, base_branch, profile, started_at, ended_at, \
-         CASE WHEN worktree_removed_at IS NULL THEN worktree END, synced_tip, synced_head, \
-         CASE WHEN worktree_removed_at IS NOT NULL THEN worktree END, interrupted \
-         FROM session WHERE repo = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {LISTED_COLUMNS} FROM session WHERE repo = ?1 \
+             ORDER BY started_at DESC, id DESC LIMIT ?2"
+    ))?;
     let max = i64::try_from(LISTED_MAX).unwrap_or(i64::MAX);
     stmt.query_and_then(params![uuid_text(repo.0), max], listed)?
         .collect()
@@ -820,5 +878,74 @@ mod tests {
             let row = got.iter().find(|l| l.id == x.id).unwrap();
             assert_eq!(row.title.as_deref(), Some(title));
         }
+    }
+
+    fn listed_in(c: &Connection, repo: RepoId) -> Session {
+        let x = sample(None);
+        insert(c, &x).unwrap();
+        let o = Origin {
+            repo,
+            branch: Some("main".into()),
+            title: "Session on main".into(),
+            profile: None,
+        };
+        set_origin(c, x.id, &o).unwrap();
+        x
+    }
+
+    #[test]
+    fn a_rename_and_an_archive_are_listed_and_undone() {
+        let s = Store::open_in_memory().unwrap();
+        let c = s.conn();
+        let r = repos::tests::sample("/src/acme");
+        repos::insert(c, &r).unwrap();
+        let x = listed_in(c, r.id);
+        let row = |c| for_repo(c, r.id).unwrap().remove(0);
+        assert_eq!((row(c).name, row(c).archived), (None, false));
+        assert!(rename(c, x.id, Some("  zabbix proxy firewall ")).unwrap());
+        assert_eq!(row(c).name.as_deref(), Some("zabbix proxy firewall"));
+        assert_eq!(
+            row(c).title.as_deref(),
+            Some("Session on main"),
+            "origin kept"
+        );
+        let n = named(c, x.id).unwrap().unwrap();
+        assert_eq!(n.title.as_deref(), Some("zabbix proxy firewall"));
+        assert!(rename(c, x.id, Some("   ")).unwrap());
+        assert_eq!(row(c).name, None, "a blank name restores the title");
+        assert!(set_archived(c, x.id, Some(datetime!(2026-01-04 00:00:00 UTC))).unwrap());
+        assert!(row(c).archived);
+        assert!(set_archived(c, x.id, None).unwrap());
+        assert!(!row(c).archived);
+        assert!(!rename(c, SessionId::new(), Some("x")).unwrap());
+    }
+
+    #[test]
+    fn forget_drops_the_row_and_its_files_under_sessions_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open_in_memory().unwrap();
+        let c = s.conn();
+        let r = repos::tests::sample("/src/acme");
+        repos::insert(c, &r).unwrap();
+        let inside = listed_in(c, r.id);
+        let outside = listed_in(c, r.id);
+        std::fs::create_dir_all(dir.path().join(TRANSCRIPTS)).unwrap();
+        let own = transcript_path(dir.path(), inside.id);
+        let stray = dir.path().join("elsewhere.jsonl");
+        for (x, path) in [(&inside, &own), (&outside, &stray)] {
+            std::fs::write(path, "{}").unwrap();
+            let mut row = get(c, x.id).unwrap().unwrap();
+            row.transcript_path.clone_from(path);
+            update(c, &row).unwrap();
+        }
+        std::fs::write(own.with_extension("mcp.json"), "{}").unwrap();
+        assert_eq!(ids_of_repo(c, r.id).unwrap().len(), 2);
+        assert!(forget(c, dir.path(), inside.id).unwrap());
+        assert!(get(c, inside.id).unwrap().is_none());
+        assert!(!own.exists() && !own.with_extension("mcp.json").exists());
+        assert!(forget(c, dir.path(), outside.id).unwrap());
+        assert!(stray.exists(), "a file outside sessions is never removed");
+        assert!(!forget(c, dir.path(), inside.id).unwrap(), "already gone");
+        assert!(ids_of_repo(c, r.id).unwrap().is_empty());
     }
 }

@@ -14,6 +14,7 @@ use crate::theme::{self, Look, color};
 use crate::views::repo::chrome::{mono_width, ui_width};
 use crate::views::session::choice::{self, Knob};
 use crate::views::session::view::{MARK_GAP, knob_mark, knob_mark_width};
+use mono_core::domain::SessionId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SessionRow {
@@ -34,6 +35,8 @@ pub(crate) struct SessionRow {
     pub(crate) synced: Option<String>,
     pub(crate) drop: bool,
     pub(crate) marks: Vec<(Ui, String)>,
+    pub(crate) session: Option<SessionId>,
+    pub(crate) archived: bool,
 }
 
 pub(crate) fn marks(knobs: &[(Knob, String)]) -> Vec<(Ui, String)> {
@@ -65,6 +68,7 @@ impl Facet {
 pub(crate) struct Filter {
     state: Option<String>,
     model: Option<String>,
+    pub(crate) archived: bool,
 }
 
 impl Filter {
@@ -87,13 +91,14 @@ impl Filter {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        Facet::ALL.iter().all(|f| self.get(*f).is_none())
+        !self.archived && Facet::ALL.iter().all(|f| self.get(*f).is_none())
     }
 
     fn keeps(&self, r: &SessionRow) -> bool {
-        Facet::ALL
-            .iter()
-            .all(|f| self.get(*f).is_none_or(|v| value(r, *f) == v))
+        (self.archived || !r.archived)
+            && Facet::ALL
+                .iter()
+                .all(|f| self.get(*f).is_none_or(|v| value(r, *f) == v))
     }
 }
 
@@ -153,9 +158,14 @@ fn place(r: &SessionRow) -> String {
     }
 }
 
-fn foot_parts(r: &SessionRow) -> [String; 4] {
+fn foot_parts(r: &SessionRow) -> [String; 5] {
     [
         place(r),
+        if r.archived {
+            ARCHIVED.into()
+        } else {
+            String::new()
+        },
         r.worktree.clone().unwrap_or_default(),
         r.synced.clone().unwrap_or_default(),
         r.audited
@@ -164,7 +174,10 @@ fn foot_parts(r: &SessionRow) -> [String; 4] {
     ]
 }
 
-fn split_foot(l: Look, feet: &[String; 4], room: f32) -> (String, String) {
+pub(crate) const ARCHIVED: &str = "archived";
+pub(crate) const ARCHIVED_FILTER: &str = "Archived";
+
+fn split_foot(l: Look, feet: &[String; 5], room: f32) -> (String, String) {
     let measure = |t: &str| mono_width(t, l.meta());
     let place = elide_to(&feet[0], room, &measure);
     let dot = "• ";
@@ -197,6 +210,7 @@ fn meta_text<'a>(l: Look, s: String, tone: u32) -> iced::widget::Text<'a> {
         .wrapping(Wrapping::None)
 }
 
+#[cfg(test)]
 pub(crate) fn row_view<'a, M: Clone + 'a>(
     l: Look,
     r: &'a SessionRow,
@@ -204,6 +218,17 @@ pub(crate) fn row_view<'a, M: Clone + 'a>(
     selected: bool,
     press: M,
     drop: Option<M>,
+) -> Element<'a, M> {
+    row_view_named(l, r, width, (selected, press), drop, None)
+}
+
+pub(crate) fn row_view_named<'a, M: Clone + 'a>(
+    l: Look,
+    r: &'a SessionRow,
+    width: f32,
+    (selected, press): (bool, M),
+    drop: Option<M>,
+    rename: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     let room = text_room(width);
     let meta_w = |t: &str| ui_width(t, l.meta());
@@ -251,6 +276,7 @@ pub(crate) fn row_view<'a, M: Clone + 'a>(
         .text(elide_to(&r.title, title_room, &measure))
         .color(color(tone))
         .wrapping(Wrapping::None);
+    let title: Element<'a, M> = rename.unwrap_or_else(|| title.into());
     let mut name = row![container(title).width(Length::Fill)]
         .spacing(GAP)
         .align_y(Vertical::Center);
@@ -323,6 +349,8 @@ pub(crate) mod tests {
             synced: None,
             drop: false,
             marks: Vec::new(),
+            session: None,
+            archived: false,
         };
         vec![
             s("model-a", "Fix the login", Some("ENG-1-login"), 10, false),

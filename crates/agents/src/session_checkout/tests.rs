@@ -1730,3 +1730,38 @@ fn busy_steps(
     }
     out
 }
+
+#[test]
+fn a_project_purge_refuses_lost_work_then_drops_every_worktree_and_row() {
+    let e = Env::new();
+    let data = tempfile::tempdir().unwrap();
+    let (a, b, plain) = (e.session(None), e.session(None), e.session(None));
+    let pa = e.prepare(a, None).unwrap().path;
+    let pb = e.prepare(b, None).unwrap().path;
+    std::fs::write(pb.join("draft"), "x\n").unwrap();
+    let r = purge_repo(&e.git, &e.access(), &e.repo, data.path());
+    let Err(why) = r else {
+        panic!("purged over uncommitted work: {r:?}");
+    };
+    assert!(
+        why.starts_with(PURGE_REFUSED) && why.contains("1 file changed"),
+        "{why}"
+    );
+    assert!(
+        pa.exists() && pb.exists(),
+        "nothing is removed when one holds work"
+    );
+    assert_eq!(
+        sessions::ids_of_repo(e.store.conn(), e.repo.id)
+            .unwrap()
+            .len(),
+        3
+    );
+    std::fs::remove_file(pb.join("draft")).unwrap();
+    assert_eq!(purge_repo(&e.git, &e.access(), &e.repo, data.path()), Ok(3));
+    assert!(!pa.exists() && !pb.exists());
+    for id in [a, b, plain] {
+        assert!(sessions::get(e.store.conn(), id).unwrap().is_none());
+    }
+    assert!(e.root().join("a").exists(), "the main checkout stays");
+}

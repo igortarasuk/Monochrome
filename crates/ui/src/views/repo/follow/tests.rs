@@ -1085,11 +1085,14 @@ fn stored(id: SessionId, wt: &Path) -> crate::views::repo::start::Stored {
             synced_tip: None,
             synced_head: None,
             interrupted: false,
+            name: None,
+            archived: false,
         },
         about: crate::views::repo::start::RowAbout::default(),
         age: "2 h ago".into(),
         audited: None,
         worktree: Some(wt.display().to_string()),
+        kept: None,
     }
 }
 

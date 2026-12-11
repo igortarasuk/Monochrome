@@ -171,7 +171,28 @@ impl RepoView {
                         start::RowKey::Tab(_) => None,
                     };
                     let on = matches!(r.key, start::RowKey::Tab(id) if Some(id) == shown);
-                    sessions::row_view(l, r, size.width, on, press, drop)
+                    let renaming = self.start.renaming.as_ref();
+                    let rename =
+                        renaming
+                            .filter(|(id, _)| r.session == Some(*id))
+                            .map(|(_, draft)| {
+                                kit::input::input_submit(
+                                    l,
+                                    start::RENAME_ID,
+                                    None,
+                                    "Session name",
+                                    draft,
+                                    |t| Msg::Start(start::Msg::RenameEdit(t)),
+                                    Some(Msg::Start(start::Msg::RenameDone(true))),
+                                )
+                            });
+                    let body =
+                        sessions::row_view_named(l, r, size.width, (on, press), drop, rename);
+                    let Some(id) = r.session else {
+                        return body;
+                    };
+                    let at = move |p: iced::Point| Msg::Start(start::Msg::RowMenu(id, (p.x, p.y)));
+                    crate::widgets::menu::Trigger::new(body, at).into()
                 },
                 |v| Msg::Scrolled(List::Sessions, v),
             )

@@ -159,7 +159,7 @@ pub fn search(
     }
     let mut stmt = conn.prepare(
         "SELECT s.id, s.harness, s.started_at, s.transcript_path, \
-         COALESCE(s.title, t.title), r.id, r.name \
+         COALESCE(s.name, s.title, t.title), r.id, r.name \
          FROM session s \
          LEFT JOIN workstream w ON s.workstream = w.id \
          LEFT JOIN task t ON w.task = t.id \

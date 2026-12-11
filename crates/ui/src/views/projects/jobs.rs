@@ -122,7 +122,51 @@ fn register_with(
     Ok(id)
 }
 
-fn shelf_write(settings: &Settings, profile: &str, edit: &ShelfEdit) -> Result<(), String> {
+fn leave(
+    settings: &Settings,
+    profile: &str,
+    (id, others): (RepoId, &[String]),
+    purge: Option<&Path>,
+) -> Result<(), String> {
+    let text = |e: mono_core::settings::Error| e.to_string();
+    let mut held = false;
+    for other in others.iter().filter(|o| *o != profile) {
+        held |= RepositorySettings::shelf(settings, other)
+            .map_err(text)?
+            .members
+            .contains_key(&id);
+    }
+    if let (Some(data), false) = (purge, held) {
+        purge_sessions(data, id)?;
+    }
+    RepositorySettings::unshelve(settings, profile, id).map_err(text)?;
+    if !held {
+        RepositorySettings::unregister(settings, id).map_err(text)?;
+    }
+    Ok(())
+}
+
+fn purge_sessions(db: &Path, id: RepoId) -> Result<(), String> {
+    use mono_agents::session_checkout::{Claims, Solo, purge_repo};
+    let store = crate::views::repo::jobs::open_store_at(db).ok_or("the store cannot be opened")?;
+    let data = db.parent().ok_or("the store directory is not known")?;
+    let repo = mono_core::store::repos::get(store.conn(), id)
+        .map_err(mono_core::err::text)?
+        .ok_or("the project is not registered")?;
+    let git = mono_git::run::Git::locate().map_err(|e| format!("git: {e}"))?;
+    let solo = Solo {
+        store: &store,
+        claims: Claims::default(),
+    };
+    purge_repo(&git, &solo, &repo, data).map(drop)
+}
+
+fn shelf_write(
+    settings: &Settings,
+    profile: &str,
+    edit: &ShelfEdit,
+    db: Option<&Path>,
+) -> Result<(), String> {
     let text = |e: mono_core::settings::Error| e.to_string();
     let change = |f: &dyn Fn(&mut Shelf) -> mono_core::settings::Result<()>| {
         RepositorySettings::edit_shelf(settings, profile, f).map_err(text)
@@ -146,19 +190,10 @@ fn shelf_write(settings: &Settings, profile: &str, edit: &ShelfEdit) -> Result<(
         ShelfEdit::Member(id, false) => {
             RepositorySettings::unshelve(settings, profile, *id).map_err(text)
         }
-        ShelfEdit::Leave(id, others) => {
-            RepositorySettings::unshelve(settings, profile, *id).map_err(text)?;
-            let mut held = false;
-            for other in others {
-                held |= RepositorySettings::shelf(settings, other)
-                    .map_err(text)?
-                    .members
-                    .contains_key(id);
-            }
-            if !held {
-                RepositorySettings::unregister(settings, *id).map_err(text)?;
-            }
-            Ok(())
+        ShelfEdit::Leave(id, others) => leave(settings, profile, (*id, others), None),
+        ShelfEdit::LeaveWithSessions(id, others) => {
+            let db = db.ok_or("the store is not known")?;
+            leave(settings, profile, (*id, others), Some(db))
         }
     }
 }
@@ -184,7 +219,7 @@ pub(crate) fn write(
             let until = mute_text(*how, now_unix(), zone)?;
             RepositorySettings::set_meta(&settings()?, *id, &Meta::MutedUntil(until)).map_err(text)
         }
-        Write::Shelf(profile, edit) => shelf_write(&settings()?, profile, edit),
+        Write::Shelf(profile, edit) => shelf_write(&settings()?, profile, edit, db),
         Write::OpenFolder(dir) => open_folder(dir, search_path).map(drop),
         Write::OpenEditor { path, command } => {
             editor::start_dir(command, path, search_path).map(drop)
@@ -420,6 +455,67 @@ mod tests {
             .unwrap()
             .id;
         (db, id)
+    }
+
+    #[test]
+    fn a_delete_with_sessions_removes_their_rows_and_transcripts_a_plain_one_keeps_them() {
+        use mono_core::domain::{Session, SessionId};
+        use mono_core::store::{Store, sessions};
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, _) = one_repo(tmp.path());
+        let session_of = |id: RepoId| {
+            let store = Store::open(&db).unwrap();
+            let sid = SessionId::new();
+            let path = sessions::transcript_path(tmp.path(), sid);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            crate::testing::put(&path, "{}");
+            let s = Session {
+                id: sid,
+                workstream: None,
+                harness: "claude".into(),
+                model: "model-a".into(),
+                started_at: time::OffsetDateTime::UNIX_EPOCH,
+                ended_at: None,
+                transcript_path: path.clone(),
+            };
+            sessions::insert(store.conn(), &s).unwrap();
+            let o = sessions::Origin {
+                repo: id,
+                branch: None,
+                title: "Session on main".into(),
+                profile: None,
+            };
+            sessions::set_origin(store.conn(), sid, &o).unwrap();
+            (sid, path)
+        };
+        let settings = Settings::open_at(&db).unwrap();
+        let other = RepositorySettings::register(&settings, Path::new("/src/rock"), "rock")
+            .unwrap()
+            .id;
+        drop(settings);
+        let all = load(Some(&db), &[], None).unwrap();
+        let acme = all.projects.iter().find(|p| p.name == "acme").unwrap().id;
+        let (gone, gone_path) = session_of(acme);
+        let (kept, kept_path) = session_of(other);
+        let go = |e: ShelfEdit| {
+            write(
+                Some(&db),
+                &Write::Shelf(String::new(), e),
+                None,
+                &LocalZone::utc(),
+            )
+        };
+        go(ShelfEdit::LeaveWithSessions(acme, Vec::new())).unwrap();
+        go(ShelfEdit::Leave(other, Vec::new())).unwrap();
+        let store = Store::open(&db).unwrap();
+        assert!(sessions::get(store.conn(), gone).unwrap().is_none());
+        assert!(!gone_path.exists());
+        assert!(
+            sessions::get(store.conn(), kept).unwrap().is_some(),
+            "a plain delete keeps it"
+        );
+        assert!(kept_path.exists());
+        assert!(load(Some(&db), &[], None).unwrap().projects.is_empty());
     }
 
     #[test]

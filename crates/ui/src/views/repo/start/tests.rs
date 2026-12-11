@@ -82,6 +82,8 @@ fn listed(id: SessionId, ended: bool) -> sessions::Listed {
         synced_tip: None,
         synced_head: None,
         interrupted: false,
+        name: None,
+        archived: false,
     }
 }
 
@@ -145,6 +147,7 @@ fn rows_join_stored_and_live_newest_first() {
                 age: "1 h ago".into(),
                 audited: None,
                 worktree: None,
+                kept: None,
             },
             Stored {
                 listed: listed(a, true),
@@ -152,6 +155,7 @@ fn rows_join_stored_and_live_newest_first() {
                 age: "2 d ago".into(),
                 audited: Some(4),
                 worktree: None,
+                kept: None,
             },
         ],
         ..Loaded::default()
@@ -199,6 +203,7 @@ fn a_row_without_a_model_says_model_dash_never_default() {
             age: "1 h ago".into(),
             audited: None,
             worktree: None,
+            kept: None,
         }],
         ..Loaded::default()
     };
@@ -1569,6 +1574,7 @@ fn a_row_the_startup_sweep_closed_reads_interrupted_not_ended() {
         age: "1 h ago".into(),
         audited: Some(2),
         worktree: None,
+        kept: None,
     };
     let loaded = Loaded {
         stored: vec![stored(cut), stored(listed(ended, true))],
@@ -1595,6 +1601,7 @@ fn an_interrupted_or_ended_row_with_a_kept_worktree_offers_the_drop() {
         age: "1 h ago".into(),
         audited: None,
         worktree: Some("worktree kept: 1 file changed".into()),
+        kept: None,
     };
     let loaded = Loaded {
         stored: vec![
@@ -1853,6 +1860,7 @@ fn a_stored_row_without_a_title_is_named_by_its_branch_and_says_where_it_synced(
             age: "1 h ago".into(),
             audited: Some(0),
             worktree: Some("2 files changed".into()),
+            kept: None,
         }],
         ..Loaded::default()
     };
@@ -1903,6 +1911,7 @@ fn a_lost_pool_ends_each_sessions_tab_job_with_its_own_words() {
             age: String::new(),
             audited: None,
             worktree: None,
+            kept: None,
         }],
         ..Loaded::default()
     });
@@ -1979,6 +1988,7 @@ fn a_stored_rows_origin_is_its_kept_worktree_and_its_profile() {
         age: String::new(),
         audited: None,
         worktree: None,
+        kept: None,
     };
     let s = Start {
         loaded: Arc::new(Loaded {
@@ -2009,6 +2019,7 @@ fn a_stored_rows_deleted_profile_keeps_its_name_without_a_dir() {
                 age: String::new(),
                 audited: None,
                 worktree: None,
+                kept: None,
             }],
             ..Loaded::default()
         }),
@@ -2032,6 +2043,7 @@ fn a_stored_rows_origin_names_its_removed_worktree() {
                 age: String::new(),
                 audited: None,
                 worktree: None,
+                kept: None,
             }],
             ..Loaded::default()
         }),
@@ -2216,4 +2228,187 @@ fn a_profiles_enrolled_sync_folder_names_its_own_tenants() {
         !is_mine(&l, Some(&work), "personal:dev"),
         "Work never sees it"
     );
+}
+
+fn stored_title(v: &RepoView, id: SessionId) -> String {
+    let row = v.model.sessions.iter().find(|r| r.session == Some(id));
+    let Some(r) = row else {
+        panic!("no row for {id:?}: {:?}", v.model.sessions)
+    };
+    r.title.clone()
+}
+
+fn with_old_session(rt: &tokio::runtime::Runtime) -> (tempfile::TempDir, RepoView, SessionId) {
+    let (dir, mut v, _fake) = opened(rt);
+    let repo = v.session.as_ref().unwrap().repo_row.as_ref().unwrap().id;
+    let old = stored_session(&dir.path().join("mono.db"), repo, true);
+    let reload = v.reload_start();
+    settle(&mut v, drain(reload));
+    v.model.workspace = WorkspaceTab::Sessions;
+    (dir, v, old)
+}
+
+#[test]
+fn a_right_press_on_a_session_row_opens_rename_archive_and_delete() {
+    let rt = runtime();
+    let (_dir, mut v, old) = with_old_session(&rt);
+    let title = stored_title(&v, old);
+    let size = Size::new(420.0, 900.0);
+    let mut ui = iced_test::Simulator::with_size(
+        crate::testing::settings(),
+        size,
+        v.workspace(Look::DEFAULT),
+    );
+    let at = ui
+        .find(title.as_str())
+        .unwrap()
+        .visible_bounds()
+        .unwrap()
+        .center();
+    ui.point_at(at);
+    ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+        iced::mouse::Button::Right,
+    ))]);
+    let sent: Vec<RepoMsg> = ui.into_messages().collect();
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, RepoMsg::Start(Msg::RowMenu(id, _)) if *id == old)),
+        "{sent:?}"
+    );
+    settle(&mut v, sent);
+    let menu = v.start_menu_view(Look::DEFAULT).expect("the row menu");
+    let mut ui = crate::testing::simulator(menu);
+    for label in ["Rename", "Archive", "Delete…"] {
+        assert!(ui.find(label).is_ok(), "{label}");
+    }
+}
+
+#[test]
+fn a_rename_and_an_archive_reach_the_store_and_the_rows() {
+    let rt = runtime();
+    let (dir, mut v, old) = with_old_session(&rt);
+    let before = stored_title(&v, old);
+    pick(&mut v, Pick::Rename(old));
+    assert_eq!(
+        v.start.renaming,
+        Some((old, before.clone())),
+        "the field starts on the title"
+    );
+    assert!(v.start_escape(), "Esc cancels the rename");
+    assert_eq!(stored_title(&v, old), before);
+    pick(&mut v, Pick::Rename(old));
+    let typed = "zabbix proxy firewall".to_owned();
+    settle(
+        &mut v,
+        vec![
+            RepoMsg::Start(Msg::RenameEdit(typed.clone())),
+            RepoMsg::Start(Msg::RenameDone(true)),
+        ],
+    );
+    assert_eq!(stored_title(&v, old), typed, "the row shows the new name");
+    let store = Store::open(&dir.path().join("mono.db")).unwrap();
+    let repo = v.session.as_ref().unwrap().repo_row.as_ref().unwrap().id;
+    let listed = sessions::for_repo(store.conn(), repo).unwrap();
+    assert_eq!(listed[0].name.as_deref(), Some(typed.as_str()), "stored");
+    let shown = |v: &RepoView| {
+        let hits = super::super::sessions::filter(&v.model.sessions, "", &v.start.filter);
+        hits.iter()
+            .any(|ix| v.model.sessions[*ix].session == Some(old))
+    };
+    assert!(shown(&v));
+    pick(&mut v, Pick::Archive(old, true));
+    assert!(!shown(&v), "an archived row is hidden");
+    pick(&mut v, Pick::Archived);
+    assert!(shown(&v), "the Archived filter shows it");
+    let row = v
+        .model
+        .sessions
+        .iter()
+        .find(|r| r.session == Some(old))
+        .unwrap();
+    assert!(row.archived);
+    pick(&mut v, Pick::Archive(old, false));
+    pick(&mut v, Pick::Archived);
+    assert!(shown(&v), "unarchived");
+}
+
+#[test]
+fn delete_asks_with_the_lost_work_then_removes_row_transcript_and_worktree() {
+    let rt = runtime();
+    let (dir, mut v, fake) = opened(&rt);
+    settle(&mut v, vec![RepoMsg::Start(Msg::Press)]);
+    let dirty = fake.spawned.lock().unwrap()[0].cwd.clone();
+    put(dirty.join("scratch.txt"), "x\n");
+    let id = last_tab(&v);
+    settle(&mut v, vec![RepoMsg::Session(session::Msg::Close(id))]);
+    v.model.workspace = WorkspaceTab::Sessions;
+    let row = v.model.sessions.iter().find(|r| r.drop).cloned().unwrap();
+    let RowKey::Stored(sid) = row.key else {
+        panic!("{row:?}")
+    };
+    let store = Store::open(&dir.path().join("mono.db")).unwrap();
+    let transcript = sessions::get(store.conn(), sid)
+        .unwrap()
+        .unwrap()
+        .transcript_path;
+    assert!(transcript.exists());
+    pick(&mut v, Pick::Delete(sid));
+    let asked = v.start.deleting.clone().expect("asked first");
+    assert_eq!(asked.kept, Some(checkout::Kept::Dirty(1)));
+    let question = v.start_menu_view(Look::DEFAULT).expect("the question");
+    let mut ui = crate::testing::simulator(question);
+    assert!(ui.find(DELETE_GONE).is_ok());
+    assert!(
+        ui.find("The worktree has 1 file changed; it is lost too.")
+            .is_ok()
+    );
+    drop(ui);
+    assert!(dirty.exists(), "nothing goes before the answer");
+    settle(&mut v, vec![RepoMsg::Start(Msg::DeleteAnswer(true))]);
+    assert_eq!(v.start.notice, None);
+    assert!(!dirty.exists(), "the worktree is gone");
+    assert!(!transcript.exists(), "the transcript is gone");
+    assert!(sessions::get(store.conn(), sid).unwrap().is_none());
+    assert!(!v.model.sessions.iter().any(|r| r.session == Some(sid)));
+}
+
+#[test]
+fn an_open_tab_cannot_be_deleted_and_a_working_one_neither_archived() {
+    let id = SessionId::new();
+    let loaded = Loaded {
+        stored: vec![Stored {
+            listed: listed(id, true),
+            about: RowAbout::default(),
+            age: "1 h ago".into(),
+            audited: None,
+            worktree: None,
+            kept: None,
+        }],
+        ..Loaded::default()
+    };
+    let state = |working| {
+        let rows = rows("acme", &[live(7, Some(id), working)], &loaded);
+        row_items(id, &rows)
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Act {
+                    label,
+                    enabled,
+                    hint,
+                    ..
+                } => Some((label, enabled, hint)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let open = state(false);
+    assert!(open.contains(&("Delete…".into(), false, Some(CLOSE_TAB_FIRST.into()))));
+    assert!(
+        open.contains(&("Archive".into(), true, None)),
+        "archive closes the tab"
+    );
+    assert!(open.contains(&("Rename".into(), true, None)));
+    let working = state(true);
+    assert!(working.contains(&("Archive".into(), false, Some(STOP_FIRST.into()))));
+    assert!(working.contains(&("Delete…".into(), false, Some(STOP_FIRST.into()))));
 }

@@ -48,6 +48,7 @@ const LADDER: migration::Ladder = migration::Ladder {
     steps: &[
         migration::Step::Sql(include_str!("../migrations/0001_schema.sql")),
         migration::Step::Sql(include_str!("../migrations/0002_audience.sql")),
+        migration::Step::Sql(include_str!("../migrations/0003_session_name.sql")),
     ],
 };
 
@@ -292,7 +293,7 @@ mod tests {
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 35);
+        assert_eq!(v, 36);
         assert!(store.drift().unwrap().is_empty());
     }
 

@@ -77,6 +77,7 @@ pub(crate) enum Chip {
     Model,
     Checkout,
     Filter,
+    Row(SessionId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +85,10 @@ pub(crate) enum Pick {
     Model(Option<String>),
     Checkout(Checkout),
     Filter(Facet, Option<String>),
+    Archived,
+    Rename(SessionId),
+    Archive(SessionId, bool),
+    Delete(SessionId),
     Refresh,
     Nothing,
 }
@@ -101,6 +106,7 @@ pub(crate) struct Stored {
     pub(crate) age: String,
     pub(crate) audited: Option<u64>,
     pub(crate) worktree: Option<String>,
+    pub(crate) kept: Option<checkout::Kept>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -175,6 +181,12 @@ pub(crate) enum Msg {
     Replayed(SessionId, String, Result<Arc<Vec<Replayed>>, String>),
     Drop(SessionId),
     Dropped(SessionId, Result<Retired, String>),
+    RowMenu(SessionId, (f32, f32)),
+    RenameEdit(String),
+    RenameDone(bool),
+    Changed(Result<(), String>),
+    DeleteAnswer(bool),
+    Deleted(SessionId, Result<Retired, String>),
     Remote(super::remote::Act),
     Continued(String, Result<Arc<mono_sync::control::Continued>, String>),
 }
@@ -206,7 +218,21 @@ pub(crate) struct Start {
     pub(crate) offer_current: bool,
     pub(crate) confirm_drop: Option<(SessionId, checkout::Kept)>,
     pub(crate) remote: super::remote::Picks,
+    pub(crate) renaming: Option<(SessionId, String)>,
+    pub(crate) deleting: Option<Deleting>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Deleting {
+    pub(crate) id: SessionId,
+    pub(crate) title: String,
+    pub(crate) worktree: Option<PathBuf>,
+    pub(crate) kept: Option<checkout::Kept>,
+}
+
+pub(crate) const RENAME_ID: &str = "repo-session-rename";
+pub(crate) const CLOSE_TAB_FIRST: &str = "Close its tab first";
+pub(crate) const STOP_FIRST: &str = "Stop the agent first";
 
 impl Start {
     pub(crate) fn next_load(&mut self) -> u64 {
@@ -329,7 +355,15 @@ impl Start {
                 self.filter.set(*f, v.clone());
                 None
             }
-            Pick::Refresh | Pick::Nothing => None,
+            Pick::Archived => {
+                self.filter.archived = !self.filter.archived;
+                None
+            }
+            Pick::Rename(_)
+            | Pick::Archive(..)
+            | Pick::Delete(_)
+            | Pick::Refresh
+            | Pick::Nothing => None,
         }
     }
 
@@ -343,7 +377,10 @@ impl Start {
     }
 
     pub(crate) fn escape(&mut self) -> bool {
-        if self.open.take().is_some() {
+        if self.open.take().is_some()
+            || self.renaming.take().is_some()
+            || self.deleting.take().is_some()
+        {
             return true;
         }
         self.card.take().is_some()
@@ -380,10 +417,34 @@ impl Start {
             Chip::Model => self.model_items(),
             Chip::Checkout => self.checkout_items(),
             Chip::Filter => self.filter_items(rows),
+            Chip::Row(id) => row_items(id, rows),
         })
     }
 
+    pub(crate) fn ask_delete(&mut self, id: SessionId, rows: &[SessionRow]) {
+        let stored = self.loaded.stored.iter().find(|s| s.listed.id == id);
+        let title = rows
+            .iter()
+            .find(|r| r.session == Some(id))
+            .map_or_else(|| title(None), |r| r.title.clone());
+        self.deleting = Some(Deleting {
+            id,
+            title,
+            worktree: stored.and_then(|s| s.listed.worktree.clone()),
+            kept: stored.and_then(|s| s.kept.clone()),
+        });
+    }
+
     fn filter_items(&self, rows: &[SessionRow]) -> Vec<Item<Pick, ()>> {
+        let archived = Item::act(super::sessions::ARCHIVED_FILTER, Pick::Archived)
+            .checked(self.filter.archived);
+        [archived, Item::Sep]
+            .into_iter()
+            .chain(self.facet_items(rows))
+            .collect()
+    }
+
+    fn facet_items(&self, rows: &[SessionRow]) -> Vec<Item<Pick, ()>> {
         Facet::ALL
             .iter()
             .map(|f| {
@@ -431,6 +492,28 @@ impl Start {
         items.push(Item::act("Refresh models", Pick::Refresh));
         items
     }
+}
+
+fn row_items(id: SessionId, rows: &[SessionRow]) -> Vec<Item<Pick, ()>> {
+    let row = rows.iter().find(|r| r.session == Some(id));
+    let open = row.is_some_and(|r| matches!(r.key, RowKey::Tab(_)));
+    let working = row.is_some_and(|r| r.working);
+    let archived = row.is_some_and(|r| r.archived);
+    let word = if archived { "Unarchive" } else { "Archive" };
+    let mut archive = Item::act(word, Pick::Archive(id, !archived));
+    let mut delete = Item::act("Delete…", Pick::Delete(id)).danger();
+    if working {
+        archive = archive.disabled(STOP_FIRST);
+        delete = delete.disabled(STOP_FIRST);
+    } else if open {
+        delete = delete.disabled(CLOSE_TAB_FIRST);
+    }
+    vec![
+        Item::act("Rename", Pick::Rename(id)),
+        archive,
+        Item::Sep,
+        delete,
+    ]
 }
 
 pub(crate) fn checkout_word(c: Checkout) -> &'static str {
@@ -583,16 +666,18 @@ pub(crate) fn load(spec: &LoadSpec) -> Loaded {
             let audited = l.ended_at.map(|_| counts.get(&key).copied().unwrap_or(0));
             let age = super::model::age(spec.now, l.started_at.unix_timestamp());
             let synced = l.synced_tip.as_deref();
-            let worktree = l
+            let read = l
                 .worktree
                 .as_deref()
                 .map(|p| worktree_note(spec, p, synced));
+            let (worktree, kept) = read.map_or((None, None), |(n, k)| (Some(n), k));
             Stored {
                 listed: l,
                 about,
                 age,
                 audited,
                 worktree,
+                kept,
             }
         })
         .collect();
@@ -689,18 +774,22 @@ fn project_names(spec: &LoadSpec) -> Vec<String> {
     out
 }
 
-fn worktree_note(spec: &LoadSpec, path: &Path, synced: Option<&str>) -> String {
+fn worktree_note(
+    spec: &LoadSpec,
+    path: &Path,
+    synced: Option<&str>,
+) -> (String, Option<checkout::Kept>) {
     let Some((s, repo)) = spec
         .session
         .as_ref()
         .and_then(|s| Some((s, s.repo_row.as_ref()?)))
     else {
-        return "worktree kept".into();
+        return ("worktree kept".into(), None);
     };
     match checkout::inspect(&s.git, &repo.path, path, &repo.default_branch, synced) {
-        Ok(Some(why)) => format!("worktree kept: {why}"),
-        Ok(None) => "worktree kept".into(),
-        Err(e) => format!("worktree unreadable: {e}"),
+        Ok(Some(why)) => (format!("worktree kept: {why}"), Some(why)),
+        Ok(None) => ("worktree kept".into(), None),
+        Err(e) => (format!("worktree unreadable: {e}"), None),
     }
 }
 
@@ -727,6 +816,46 @@ pub(crate) fn drop_worktree(
         checkout::audit(g, id, &steps);
     }
     r
+}
+
+pub(crate) fn delete_session(
+    repo: &jobs::Session,
+    gate: Option<&Gatekeeper>,
+    d: &Deleting,
+    store_dir: &Path,
+) -> Result<Retired, String> {
+    if let Some(path) = &d.worktree {
+        let seen = d.kept.as_ref().filter(|k| k.loses_work());
+        match drop_worktree(repo, gate, d.id, path, seen)? {
+            Retired::Removed | Retired::Kept(checkout::Kept::NotOurs) => {}
+            kept @ Retired::Kept(_) => return Ok(kept),
+        }
+    }
+    let forget = |s: &Store| sessions::forget(s.conn(), store_dir, d.id);
+    jobs::with_store(repo, forget)
+        .ok_or("the store is not open")?
+        .map_err(mono_core::err::text)?;
+    Ok(Retired::Removed)
+}
+
+pub(crate) fn rename(repo: &jobs::Session, id: SessionId, name: &str) -> Result<(), String> {
+    let write = |s: &Store| sessions::rename(s.conn(), id, Some(name));
+    changed(jobs::with_store(repo, write))
+}
+
+pub(crate) fn archive(repo: &jobs::Session, id: SessionId, on: bool) -> Result<(), String> {
+    let at = on.then(time::OffsetDateTime::now_utc);
+    let write = |s: &Store| sessions::set_archived(s.conn(), id, at);
+    changed(jobs::with_store(repo, write))
+}
+
+fn changed(r: Option<mono_core::store::Result<bool>>) -> Result<(), String> {
+    match r {
+        Some(Ok(true)) => Ok(()),
+        Some(Ok(false)) => Err("the session row is gone".into()),
+        Some(Err(e)) => Err(mono_core::err::text(e)),
+        None => Err("the store is not open".into()),
+    }
 }
 
 pub(crate) fn replay(
@@ -800,10 +929,10 @@ pub(crate) fn rows(project: &str, live: &[Live], loaded: &Loaded) -> Vec<Session
                     .map(|h| format!("synced at {}", super::model::short_id(h))),
                 drop: tab.is_none() && s.worktree.is_some(),
                 model: model.unwrap_or_else(|| NO_MODEL.into()),
-                title: s
-                    .about
-                    .text
+                title: l
+                    .name
                     .clone()
+                    .or_else(|| s.about.text.clone())
                     .or_else(|| l.title.clone())
                     .unwrap_or_else(|| title(branch.as_deref())),
                 project: project.to_owned(),
@@ -823,6 +952,8 @@ pub(crate) fn rows(project: &str, live: &[Live], loaded: &Loaded) -> Vec<Session
                 marks: tab
                     .map(|t| super::sessions::marks(&t.knobs))
                     .unwrap_or_default(),
+                session: Some(l.id),
+                archived: l.archived,
             }
         })
         .collect();
@@ -849,6 +980,8 @@ pub(crate) fn rows(project: &str, live: &[Live], loaded: &Loaded) -> Vec<Session
             synced: None,
             drop: false,
             marks: super::sessions::marks(&t.knobs),
+            session: t.session,
+            archived: false,
         });
     }
     out
@@ -965,11 +1098,60 @@ pub(crate) fn menu_view<'a>(
     s: &'a Start,
     rows: &[SessionRow],
 ) -> Option<Element<'a, Msg>> {
+    if let Some(d) = &s.deleting {
+        return Some(delete_question(l, d));
+    }
     let open = s.open.as_ref()?;
     let items = s.items(rows)?;
     let (x, y) = open.at;
     let at = Placement::At(iced::Point::new(x, y));
     Some(menu::view_plain(l, items, open.nav.clone(), at).map(Msg::Menu))
+}
+
+pub(crate) const DELETE_GONE: &str =
+    "The conversation, its transcript and its worktree are removed permanently.";
+
+fn delete_question(l: Look, d: &Deleting) -> Element<'_, Msg> {
+    use iced::widget::{button, text};
+    let line = |t: String, tone| l.text(t).size(l.meta()).color(color(tone));
+    let mut col = column![
+        l.text(format!("Delete “{}”?", d.title))
+            .color(color(theme::TEXT_STRONG))
+    ]
+    .spacing(6);
+    if let Some(p) = &d.worktree {
+        let path = text(p.display().to_string())
+            .size(l.meta())
+            .font(theme::mono_font())
+            .color(color(theme::TEXT_MUTED));
+        col = col.push(path);
+    }
+    col = col.push(line(DELETE_GONE.into(), theme::TEXT_MUTED));
+    if let Some(k) = d.kept.as_ref().filter(|k| k.loses_work()) {
+        col = col.push(line(
+            format!("The worktree has {k}; it is lost too."),
+            theme::ERROR,
+        ));
+    }
+    let answers = row![
+        button(l.text("Delete"))
+            .style(button::danger)
+            .on_press(Msg::DeleteAnswer(true)),
+        button(l.text("Cancel"))
+            .style(button::text)
+            .on_press(Msg::DeleteAnswer(false)),
+    ]
+    .spacing(6);
+    let card = container(col.push(answers))
+        .padding(12)
+        .max_width(480)
+        .style(crate::widgets::menu::card_style(l));
+    iced::widget::opaque(
+        container(card)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center(Length::Fill),
+    )
 }
 
 #[cfg(test)]
