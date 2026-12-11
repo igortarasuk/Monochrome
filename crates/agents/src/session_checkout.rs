@@ -968,6 +968,82 @@ pub fn drop_worktree<A: Access>(
     (r, steps)
 }
 
+pub struct Solo<'a> {
+    pub store: &'a Store,
+    pub claims: Claims,
+}
+
+impl Access for Solo<'_> {
+    fn with<T>(&self, f: impl FnOnce(&Store) -> T) -> Option<T> {
+        Some(f(self.store))
+    }
+
+    fn claim(&self, path: &Path) -> bool {
+        self.claims.claim(path)
+    }
+
+    fn release(&self, path: &Path) {
+        self.claims.release(path);
+    }
+
+    fn claims(&self) -> Vec<PathBuf> {
+        self.claims.all()
+    }
+}
+
+pub fn purge_repo<A: Access>(
+    git: &Git,
+    store: &A,
+    repo: &Repo,
+    store_dir: &Path,
+) -> Result<usize, String> {
+    let text = mono_core::err::text;
+    let read = |s: &Store| -> mono_core::store::Result<_> {
+        let ids = sessions::ids_of_repo(s.conn(), repo.id)?;
+        Ok((ids, sessions::open_worktrees(s.conn(), repo.id)?))
+    };
+    let (ids, open) = store.with(read).ok_or(NO_STORE)?.map_err(text)?;
+    let synced = |w: &sessions::OpenWorktree| w.synced_tip.clone();
+    let lost: Vec<String> = open
+        .iter()
+        .filter_map(|w| {
+            let seen = inspect(
+                git,
+                &repo.path,
+                &w.path,
+                &repo.default_branch,
+                synced(w).as_deref(),
+            );
+            let k = seen.ok().flatten().filter(Kept::loses_work)?;
+            Some(format!("{} ({k})", w.path.display()))
+        })
+        .collect();
+    if !lost.is_empty() {
+        return Err(format!("{PURGE_REFUSED}: {}", lost.join(", ")));
+    }
+    for w in &open {
+        let o = Owned {
+            repo: repo.id,
+            project: &repo.path,
+            session: w.session,
+            path: &w.path,
+            default_branch: &repo.default_branch,
+        };
+        match drop_worktree(git, store, &o, None).0? {
+            Retired::Removed | Retired::Kept(Kept::NotOurs) => {}
+            Retired::Kept(k) => return Err(format!("{} kept: {k}", w.path.display())),
+        }
+    }
+    let mut gone = 0;
+    for id in ids {
+        let forget = |s: &Store| sessions::forget(s.conn(), store_dir, id);
+        gone += usize::from(store.with(forget).ok_or(NO_STORE)?.map_err(text)?);
+    }
+    Ok(gone)
+}
+
+pub const PURGE_REFUSED: &str = "not deleted: these worktrees hold uncommitted work";
+
 fn mark_removed(store: &Store, session: SessionId) {
     let now = time::OffsetDateTime::now_utc();
     if let Err(e) = sessions::worktree_removed(store.conn(), session, now) {

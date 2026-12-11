@@ -175,6 +175,7 @@ pub(crate) enum ShelfEdit {
     Delete(String),
     Member(RepoId, bool),
     Leave(RepoId, Vec<String>),
+    LeaveWithSessions(RepoId, Vec<String>),
 }
 
 impl Write {
@@ -235,6 +236,7 @@ pub(crate) enum Msg {
     Proceed(RepoId, Intent),
     Refuse(String),
     DeleteAnswer(bool),
+    DeleteSessions(bool),
     DeleteGroupAnswer(bool),
     Profile(Option<String>),
 }
@@ -294,6 +296,7 @@ pub(crate) struct RailModel {
     hover: Option<Target>,
     menu: Option<Menu>,
     confirm: Option<RepoId>,
+    purge: bool,
     confirm_group: Option<String>,
     editors: Vec<String>,
     editors_job: u64,
@@ -402,6 +405,9 @@ impl RailModel {
             .filter(|p| **p != here)
             .cloned()
             .collect();
+        if self.purge {
+            return self.shelf(ShelfEdit::LeaveWithSessions(id, others));
+        }
         self.shelf(ShelfEdit::Leave(id, others))
     }
 
@@ -652,7 +658,12 @@ impl RailModel {
             Msg::Proceed(id, Intent::Delete) => {
                 if self.project(id).is_some() {
                     self.confirm = Some(id);
+                    self.purge = false;
                 }
+                Vec::new()
+            }
+            Msg::DeleteSessions(on) => {
+                self.purge = on;
                 Vec::new()
             }
             Msg::Refuse(why) => {
@@ -1313,6 +1324,10 @@ impl RailModel {
 
     pub(crate) fn confirming(&self) -> Option<&Project> {
         self.project(self.confirm?)
+    }
+
+    pub(crate) fn purging(&self) -> bool {
+        self.purge
     }
 
     pub(crate) fn confirming_group(&self) -> Option<&str> {

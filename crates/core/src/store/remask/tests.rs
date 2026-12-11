@@ -42,7 +42,7 @@ const NOT_FREE_TEXT: &[(&str, &str)] = &[
         "id:key workstream:key harness:enum model:enum started_at:time ended_at:time \
          transcript_path:path base_branch:ref repo:key profile:key worktree:path \
          worktree_branch:ref worktree_removed_at:time synced_tip:hash synced_head:hash \
-         synced_at:time mono:key parent:key profile_dir:path",
+         synced_at:time mono:key parent:key profile_dir:path archived_at:time",
     ),
     (
         "infra_node",
@@ -155,13 +155,9 @@ const NOT_YET: &[(&str, &str)] = &[
 ];
 const NOT_YET_COUNT: usize = 1;
 
-/// The columns masked for the precise surface, each with one word for the consumer that needs its
-/// text whole: `prompt` (handed to an agent), `branch` (turned into a branch name), `command`
-/// (a command line the engineer wrote), `skill` (becomes a skill body), `shown` (the engineer's
-/// own words, edited and saved again). Every other registered column is an archive.
 const PRECISE: &[(&str, &str)] = &[
     ("task", "title:branch purpose:prompt"),
-    ("session", "title:shown"),
+    ("session", "title:shown name:shown"),
     (
         "infra_node",
         "location:prompt access:prompt check_cmd:command logs:prompt notes:prompt",
@@ -533,6 +529,9 @@ fn probes() -> Vec<(&'static str, Probe)> {
                 profile: None,
             };
             sessions::set_origin(f.c(), f.session, &origin).unwrap();
+        }),
+        ("session.name", |f, t| {
+            sessions::rename(f.c(), f.session, Some(t)).unwrap();
         }),
         ("infra_node.location", |f, t| {
             let n = node(t);

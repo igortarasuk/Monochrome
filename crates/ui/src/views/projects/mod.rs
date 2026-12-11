@@ -268,7 +268,8 @@ impl ProjectsView {
 
     pub(crate) fn overlay(&self, l: Look) -> Option<Element<'_, Msg>> {
         if let Some(p) = self.model.confirming() {
-            return Some(delete_question(l, &p.name, &p.path.display().to_string()));
+            let path = p.path.display().to_string();
+            return Some(delete_question(l, &p.name, &path, self.model.purging()));
         }
         if let Some(g) = self.model.confirming_group() {
             return Some(delete_group_question(l, g));
@@ -288,7 +289,12 @@ impl ProjectsView {
     }
 }
 
-fn delete_question<'a>(l: Look, name: &str, path: &str) -> Element<'a, Msg> {
+pub(crate) const DELETE_SESSIONS: &str = "Also delete its sessions and their worktrees";
+
+fn delete_question<'a>(l: Look, name: &str, path: &str, purge: bool) -> Element<'a, Msg> {
+    let sessions = kit::input::check(l, purge)
+        .label(DELETE_SESSIONS)
+        .on_toggle(|on| model::Msg::DeleteSessions(on).into());
     question(
         l,
         format!("Delete {name}?"),
@@ -296,12 +302,15 @@ fn delete_question<'a>(l: Look, name: &str, path: &str) -> Element<'a, Msg> {
             l.text(path.to_owned())
                 .size(l.mono)
                 .font(theme::mono_font())
-                .color(color(theme::TEXT_MUTED)),
+                .color(color(theme::TEXT_MUTED))
+                .into(),
             l.text(
                 "The project leaves Monochrome with its settings. The directory is not touched.",
             )
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED)),
+            .color(color(theme::TEXT_MUTED))
+            .into(),
+            sessions.into(),
         ],
         model::Msg::DeleteAnswer,
     )
@@ -313,7 +322,8 @@ fn delete_group_question<'a>(l: Look, name: &str) -> Element<'a, Msg> {
         format!("Delete group {name}?"),
         [l.text("Its projects move to ungrouped; none is removed.")
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))],
+            .color(color(theme::TEXT_MUTED))
+            .into()],
         model::Msg::DeleteGroupAnswer,
     )
 }
@@ -321,7 +331,7 @@ fn delete_group_question<'a>(l: Look, name: &str) -> Element<'a, Msg> {
 fn question<const N: usize>(
     l: Look,
     title: String,
-    lines: [iced::widget::Text<'_>; N],
+    lines: [Element<'_, Msg>; N],
     answer: fn(bool) -> model::Msg,
 ) -> Element<'_, Msg> {
     let mut col = column![l.text(title).color(color(theme::TEXT_STRONG))].spacing(6);
@@ -1750,6 +1760,34 @@ mod tests {
         assert!(matches!(m.as_slice(), [model::Msg::DeleteAnswer(false)]));
         let m = msgs(&v, "Delete");
         assert!(matches!(m.as_slice(), [model::Msg::DeleteAnswer(true)]));
+    }
+
+    #[test]
+    fn the_delete_question_offers_to_delete_the_sessions_and_says_so_in_the_write() {
+        let reg = registry();
+        let sprout = reg.ungrouped[1].id;
+        let (mut v, _rt) = rail(reg);
+        let _ = v.update(model::Msg::Proceed(sprout, model::Intent::Delete).into());
+        let m = msgs(&v, DELETE_SESSIONS);
+        assert!(
+            matches!(m.as_slice(), [model::Msg::DeleteSessions(true)]),
+            "{m:?}"
+        );
+        let _ = v.update(model::Msg::DeleteSessions(true).into());
+        let fx = v.model.update(model::Msg::DeleteAnswer(true));
+        let purged = fx.iter().any(|e| {
+            matches!(e, model::Effect::Write(model::Write::Shelf(_, model::ShelfEdit::LeaveWithSessions(id, _))) if *id == sprout)
+        });
+        assert!(purged, "{fx:?}");
+        let _ = v.update(model::Msg::Proceed(sprout, model::Intent::Delete).into());
+        let fx = v.model.update(model::Msg::DeleteAnswer(true));
+        let kept = fx.iter().any(|e| {
+            matches!(
+                e,
+                model::Effect::Write(model::Write::Shelf(_, model::ShelfEdit::Leave(..)))
+            )
+        });
+        assert!(kept, "the box starts unticked on each question: {fx:?}");
     }
 
     fn cut_label(ui: &mut iced_test::Simulator<'_, Msg>, name: &str, suffix: &str) -> bool {

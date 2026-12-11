@@ -3,7 +3,7 @@ use rusqlite::{Connection, Row, params};
 use super::codec::{
     Result, atomic, opt, opt_uuid_col, path_text, ts_col, ts_text, uuid_col, uuid_text,
 };
-use super::sessions::{LISTED_MAX, Listed, listed};
+use super::sessions::{LISTED_COLUMNS, LISTED_MAX, Listed, listed};
 use crate::domain::{Mono, MonoId, RepoId, SessionId};
 use crate::redact::Redacted;
 
@@ -146,12 +146,10 @@ pub fn lineage(
 }
 
 pub fn sessions(conn: &Connection, id: MonoId) -> Result<Vec<Listed>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, model, title, base_branch, profile, started_at, ended_at, \
-         CASE WHEN worktree_removed_at IS NULL THEN worktree END, synced_tip, synced_head, \
-         CASE WHEN worktree_removed_at IS NOT NULL THEN worktree END, interrupted \
-         FROM session WHERE mono = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {LISTED_COLUMNS} FROM session WHERE mono = ?1 \
+             ORDER BY started_at DESC, id DESC LIMIT ?2"
+    ))?;
     let max = i64::try_from(LISTED_MAX).unwrap_or(i64::MAX);
     stmt.query_and_then(params![uuid_text(id.0), max], listed)?
         .collect()

@@ -1,0 +1,2 @@
+ALTER TABLE session ADD COLUMN name TEXT;
+ALTER TABLE session ADD COLUMN archived_at TEXT;

@@ -51,7 +51,10 @@ pub(crate) const MASKED: &[Masked] = &[
         "task",
         &[("title", Plain, Precise), ("purpose", Plain, Precise)],
     ),
-    plain("session", &[("title", Plain, Precise)]),
+    plain(
+        "session",
+        &[("title", Plain, Precise), ("name", Plain, Precise)],
+    ),
     plain(
         "infra_node",
         &[
@@ -202,9 +205,6 @@ fn table(conn: &Connection, rules: &Rules, t: &Masked) -> Result<usize> {
     Ok(changed)
 }
 
-/// Masks every registered column again with `rules`, a bounded batch of rows per transaction.
-/// Freed pages are overwritten and the WAL truncated when anything changed, so the old text does
-/// not stay in the files.
 pub fn all(conn: &Connection, rules: &Rules) -> Result<Remasked> {
     let before: bool = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
     conn.pragma_update(None, "secure_delete", true)?;

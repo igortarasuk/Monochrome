@@ -32,6 +32,8 @@ fn listed(title: Option<&str>, ended: bool, interrupted: bool) -> Listed {
         synced_tip: None,
         synced_head: None,
         interrupted,
+        name: None,
+        archived: false,
     }
 }
 
