@@ -124,7 +124,7 @@ fn a_rule_spans_the_room() {
 }
 
 #[test]
-fn a_table_aligns_and_cuts_its_cells() {
+fn a_table_aligns_and_wraps_its_cells() {
     let md = "| name | note |\n|---|---|\n| a | short |\n| bb | a much longer note |";
     let r = rows(md, Tone::Plain, 0, 80);
     assert_eq!(
@@ -138,8 +138,16 @@ fn a_table_aligns_and_cuts_its_cells() {
     );
     assert!(seg(&r, 0, "name").bold);
     let narrow = rows(md, Tone::Plain, 0, 16);
-    assert_eq!(texts(&narrow)[3], "bb   │ a much l…");
-    assert!(texts(&narrow).iter().all(|t| t.chars().count() <= 16));
+    assert_eq!(
+        &texts(&narrow)[3..],
+        ["bb   │ a much   ", "     │ longer   ", "     │ note     "]
+    );
+    assert!(
+        texts(&narrow)
+            .iter()
+            .all(|t| !t.contains('…') && t.chars().count() <= 16),
+        "nothing is cut and nothing overflows"
+    );
 }
 
 #[test]
@@ -223,13 +231,25 @@ fn regroup_merges_equal_styles() {
 }
 
 #[test]
-fn fit_pads_or_cuts_to_the_width() {
-    assert_eq!(width(&fit(&[Seg::plain("ab")], 4)), 4);
-    let cut = fit(&[Seg::plain("abcdef")], 4);
+fn a_cell_pads_to_its_width_and_wraps_at_spaces_keeping_its_styles() {
+    assert_eq!(width(&pad(&[Seg::plain("ab")], 4)), 4);
+    let code = Seg {
+        text: "deploy:test".into(),
+        code: true,
+        ..Seg::default()
+    };
+    let lines = wrap_cell(&[Seg::plain("run "), code, Seg::plain(" now")], 6);
+    let text = |l: &Vec<Seg>| l.iter().map(|s| s.text.as_str()).collect::<String>();
     assert_eq!(
-        cut.iter().map(|s| s.text.as_str()).collect::<String>(),
-        "abc…"
+        lines.iter().map(text).collect::<Vec<_>>(),
+        ["run ", "deploy", ":test ", "now"],
+        "a word longer than the column is split, never cut"
     );
+    assert!(
+        lines[1].iter().all(|s| s.code),
+        "the code span keeps its style"
+    );
+    assert_eq!(wrap_cell(&[], 5), [Vec::<Seg>::new()]);
     assert_eq!(flat(&[Seg::plain("a\nb")])[0].text, "a b");
 }
 
