@@ -1,4 +1,4 @@
-use mono_core::rules::plan_draft::{Check, Item, check};
+use mono_core::rules::plan_draft::{Check, Item, check, hours_of, parents_of};
 use time::Date;
 
 use super::doc::SprintDoc;
@@ -96,11 +96,13 @@ impl Draft {
 }
 
 pub(crate) fn verdict(doc: &SprintDoc, draft: &Draft) -> Check {
+    let items = draft.effective();
+    let week = doc.week_for(&items);
     check(
-        &draft.effective(),
+        &items,
         &doc.weekdays(),
-        &doc.parents(),
-        &doc.existing_hours(),
+        &parents_of(&week, &doc.issues),
+        &hours_of(&week),
     )
 }
 

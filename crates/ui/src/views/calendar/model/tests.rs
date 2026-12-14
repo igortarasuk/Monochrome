@@ -1107,6 +1107,20 @@ fn the_verdict_needs_a_filled_row_and_marks_the_first_problem() {
 }
 
 #[test]
+fn a_new_parent_without_subtasks_passes_and_drops_its_hours() {
+    let doc = sample_doc();
+    let mut d = Draft::default();
+    let k = d.add(Some(date!(2026 - 10 - 12)));
+    d.edit(&k, Edit::Parent("ENG-7".into()));
+    d.edit(&k, Edit::Title("Plan".into()));
+    d.edit(&k, Edit::Description("Why".into()));
+    d.edit(&k, Edit::Hours(6));
+    let v = verdict(&doc, &d);
+    assert!(v.valid, "{:?}", v.errors);
+    assert_eq!(v.hours_by_day[&date!(2026 - 10 - 12)], 8);
+}
+
+#[test]
 fn a_duplicate_title_is_marked_not_sent() {
     let doc = sample_doc();
     let mut d = Draft::default();

@@ -2,11 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use mono_agents::linear::sprint::{Label, Sprint, team_labels};
 use mono_core::rules::hygiene::{Problem, sprint_hygiene};
-use mono_core::rules::plan_draft::{Parent, hours_of, parents_of, weekdays_of};
+use mono_core::rules::plan_draft::{
+    Item, Parent, hours_of, named_parents, parents_of, weekdays_of,
+};
 use mono_core::rules::planning::{Summary, summary};
 use mono_core::rules::sprint::{
     Cycle, Plan, SprintIssue, StateKind, WorkflowState, done_state, placement, started_state,
-    week_plan,
+    week_plan, week_plan_named,
 };
 use mono_core::zone::LocalZone;
 use time::{Date, OffsetDateTime, Weekday};
@@ -150,8 +152,13 @@ impl SprintDoc {
         hours_of(&self.plan)
     }
 
-    pub(crate) fn parents(&self) -> Vec<Parent> {
-        parents_of(&self.plan, &self.issues)
+    pub(crate) fn week_for(&self, items: &[Item]) -> Plan {
+        let named = named_parents(items);
+        week_plan_named(self.cycle.as_ref(), &self.issues, &self.zone, &named)
+    }
+
+    pub(crate) fn parents_for(&self, items: &[Item]) -> Vec<Parent> {
+        parents_of(&self.week_for(items), &self.issues)
     }
 
     pub(crate) fn new_issue_state(&self) -> Option<&WorkflowState> {

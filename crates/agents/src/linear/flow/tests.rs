@@ -264,6 +264,22 @@ fn a_clean_plan_carries_label_ids_and_skips_a_step_that_exists() {
 }
 
 #[test]
+fn a_cycle_issue_without_subtasks_is_a_parent_and_its_hours_leave_the_day() {
+    let rows = vec![row(
+        json!({"parent": "ENG-7", "title": "Pin the gateway health check timeout", "description": "Result: the check stops flapping.", "estimate": 3, "due": "2026-10-16"}),
+    )];
+    let ready = plan_rows(
+        &labelled(),
+        &cycle_without_monday(),
+        rows,
+        &LocalZone::utc(),
+    )
+    .unwrap();
+    assert!(ready.items[0].label_ids.is_empty());
+    assert_eq!(ready.day_totals["2026-10-16"], 8);
+}
+
+#[test]
 fn hygiene_scores_each_member_on_the_four_marks_of_a_closed_issue() {
     let server = serve(vec![(200, fixture("hygiene_closed.json"))]);
     let ask = HygieneAsk {
