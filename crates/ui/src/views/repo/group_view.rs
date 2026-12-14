@@ -1,6 +1,3 @@
-//! What a tab group shows: the tab body picked by the active tab, the empty state, the file pane
-//! with its editor and minimap, and the PDF pane.
-
 use iced::widget::{column, container, mouse_area, row};
 use iced::{Element, Length};
 

@@ -98,7 +98,6 @@ pub struct Session {
     events: mpsc::Receiver<SessionEvent>,
     input: Box<dyn Input>,
     recorder: Option<Recorder>,
-    /// The span the session was started in: what a call from another thread (the app's) acts in.
     span: tracing::Span,
 }
 

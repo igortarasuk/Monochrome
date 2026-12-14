@@ -5,13 +5,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use iced::Task;
 use tokio::runtime::Handle;
 
-/// The one way the UI runs work off its thread: blocking jobs on the runtime's blocking pool.
-/// The second field counts jobs in flight; the test harness sets it, production leaves it empty.
 #[derive(Clone)]
 pub(crate) struct Pool(pub Handle, Option<Arc<AtomicUsize>>);
 
-/// Requests of one kind, keyed by a number that only grows (a repository generation). Entering a
-/// newer key makes every older job of the lane that has not started yet skip its work.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Lane(Arc<AtomicU64>);
 
@@ -25,9 +21,6 @@ impl Lane {
     }
 }
 
-/// What a running job asks between its steps: has its lane been given a newer key since the job
-/// was issued? One atomic load. A job that sees `now` returns `None`, which sends no message, like
-/// a job skipped before it started; a step already running is not interrupted.
 #[derive(Clone, Debug)]
 pub(crate) struct Stale(Lane, u64);
 
@@ -62,7 +55,6 @@ impl Pool {
         Self(self.0, Some(in_flight))
     }
 
-    /// `None` when the job panicked or the runtime is gone.
     pub(crate) fn run<T: Send + 'static>(
         &self,
         f: impl FnOnce() -> T + Send + 'static,
@@ -76,7 +68,6 @@ impl Pool {
         }
     }
 
-    /// A job nobody waits for. It still counts as in flight while it runs.
     pub(crate) fn detach(&self, f: impl FnOnce() + Send + 'static) {
         self.0.spawn(self.run(f));
     }
@@ -99,11 +90,6 @@ impl Pool {
         Task::perform(self.run(f), done)
     }
 
-    /// Like `task`, for a request that a newer one of the same lane replaces. A job whose key is
-    /// already superseded when its turn comes does not run and sends no message. A running job
-    /// gets a `Stale` token; one that loops or shells out more than once checks it between steps
-    /// and returns `None` to stop, which also sends no message. A job that finished is not
-    /// touched: the model's own generation check decides what a late result is worth.
     pub(crate) fn task_in<T: Send + 'static, M: Send + 'static>(
         &self,
         lane: &Lane,

@@ -28,7 +28,6 @@ static SHOWN: Mutex<Option<HashMap<u32, Target>>> = Mutex::new(None);
 static BUS: OnceLock<Option<Connection>> = OnceLock::new();
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 
-/// What `initialize` hands the bridge: the dock badge channel and the Plasma settings file.
 struct Bridge {
     badge: Sender<usize>,
     plasma_rc: Option<PathBuf>,
@@ -247,7 +246,6 @@ pub(crate) fn show(notice: Notice) -> Receiver<Result<(), String>> {
     resolved(result)
 }
 
-/// Leaves a click on a notification for the next `drain_clicks`.
 pub(crate) fn queue_click(target: Target) {
     if let Ok(mut queue) = CLICKS.lock() {
         queue.push_back(target);

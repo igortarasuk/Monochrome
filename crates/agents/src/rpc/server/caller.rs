@@ -8,9 +8,6 @@ use crate::rpc::proto::{Method, RpcError, SESSION, TOKEN};
 pub(crate) const NOT_PROVEN: &str =
     "the session is not proven: a call that names a session must come from that session";
 
-/// The session a request acts for, proven by its token, or none (an engineer's CLI helper).
-/// Only `verify` builds one, and it takes the claim and the token out of the params, so a
-/// handler learns the session from here or not at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Caller {
     session: Option<SessionId>,
@@ -24,7 +21,6 @@ impl Caller {
         self.session
     }
 
-    /// The span a call acts in: the proven session's, or none for an engineer's helper.
     pub(super) fn span(self) -> tracing::Span {
         self.session.map_or_else(tracing::Span::none, |id| {
             mono_core::logging::session_span(id.0, None::<&str>)

@@ -45,10 +45,8 @@ fn the_day_with_the_switch_is_23_or_25_hours_long() {
 fn today_flips_at_local_midnight_on_both_sides() {
     let z = kyiv();
     let day = |at| z.date_at(at).to_string();
-    // winter, +02:00: local midnight is 22:00 UTC
     assert_eq!(day(datetime!(2026-01-15 21:59:59 UTC)), "2026-01-15");
     assert_eq!(day(datetime!(2026-01-15 22:00 UTC)), "2026-01-16");
-    // summer, +03:00: local midnight is 21:00 UTC
     assert_eq!(day(datetime!(2026-07-15 20:59:59 UTC)), "2026-07-15");
     assert_eq!(day(datetime!(2026-07-15 21:00 UTC)), "2026-07-16");
 }

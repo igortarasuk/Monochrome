@@ -12,14 +12,11 @@ use crate::widgets::menu;
 impl App {
     pub(super) fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            // With the window closed, the only keys and clicks are the popup's.
             Message::Chord(..) | Message::Pressed | Message::Modifiers(_)
                 if self.main.is_none() =>
             {
                 Task::none()
             }
-            // A closing popup or a closed window says it lost the keyboard late: that is not the
-            // main window's.
             Message::Focus(id, _) if self.main != Some(id) => Task::none(),
             Message::Chord(chord, status) => {
                 self.focused = true;

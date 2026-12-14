@@ -42,7 +42,6 @@ const VALUE_MAX: usize = 4096;
 pub(crate) const ENTROPY_MIN: usize = 16;
 pub(crate) const ENTROPY_BITS: f64 = 3.5;
 
-/// How a key ranks on the archive surface.
 #[cfg(test)]
 pub(crate) fn tier(key: &str) -> Tier {
     rank(key, Surface::Archive, false)
@@ -106,7 +105,6 @@ fn named_code(value: &str, key: &str) -> bool {
         || key.eq_ignore_ascii_case(value)
 }
 
-/// An account or contract address: public by construction, so `token: 0x…` names a token.
 fn address(value: &str) -> bool {
     value
         .strip_prefix("0x")
@@ -286,8 +284,6 @@ fn after_scheme(text: &str, from: usize) -> Option<(usize, usize)> {
     Some((s, e))
 }
 
-/// The precise surface reads a secret name's value as the archive does, so a `name: value` in the
-/// middle of a line counts, and keeps out only what is certainly code or a plain word.
 fn precise_code(value: &str, key: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     let b = value.as_bytes();

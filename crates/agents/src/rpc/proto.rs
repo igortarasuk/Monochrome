@@ -7,9 +7,6 @@ pub const MAX_LINE: usize = 1024 * 1024;
 pub const SESSION: &str = "session";
 pub const TOKEN: &str = "token";
 
-/// The variables the app sets for an agent child and its helper subcommands read: where the
-/// socket is, and which session the child is. The third, the session proof, is
-/// `broker::proof::ENV`.
 pub const SOCKET_ENV: &str = "MONOCHROME_SOCKET";
 pub const SESSION_ENV: &str = "MONOCHROME_SESSION";
 

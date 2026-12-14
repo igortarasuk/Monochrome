@@ -14,14 +14,10 @@ use objc2_foundation::{
 use super::art::{self, Ink, Mood};
 use super::{Event, OPEN, QUIT, Status};
 
-/// The menu bar is 22 points high; the icon is drawn at twice its point size for Retina.
 const POINTS: f64 = 18.0;
 const PIXELS: usize = 36;
 const VARIABLE_LENGTH: f64 = -1.0;
-/// Seconds between two frames of the working icon.
 const BEAT: f64 = 0.45;
-/// `kCoreEventClass` and `kAEReopenApplication`: the app is launched again while it runs, from
-/// the Dock, Finder or Spotlight.
 const CORE_EVENTS: u32 = u32::from_be_bytes(*b"aevt");
 const REOPEN: u32 = u32::from_be_bytes(*b"rapp");
 
@@ -58,12 +54,9 @@ define_class!(
 struct Tray {
     item: Retained<NSStatusItem>,
     line: Retained<NSMenuItem>,
-    /// The menu items and the Apple Event manager keep a weak reference to their target.
     target: Retained<Target>,
     shown: Option<(Mood, Status)>,
-    /// Every mood drawn once: the timer only swaps them.
     frames: Vec<(Mood, Retained<NSImage>)>,
-    /// Runs while the icon shows work, and advances `phase`.
     timer: Option<Retained<NSTimer>>,
     phase: u8,
 }
@@ -88,12 +81,9 @@ impl Tray {
         }
     }
 
-    /// Starts the timer while an agent works and stops it otherwise.
     fn pace(&mut self, working: bool) {
         match (&self.timer, working) {
             (None, true) => {
-                // The common modes, not the default one alone: an open status menu runs the loop
-                // in tracking mode, and the icon would freeze while it is open.
                 let timer = unsafe {
                     let timer = NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
                         BEAT,
@@ -117,7 +107,6 @@ impl Tray {
 }
 
 thread_local! {
-    /// The status item belongs to the main thread, the only one AppKit lets touch it.
     static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
 }
 
@@ -143,7 +132,6 @@ fn image(mood: Mood) -> Option<Retained<NSImage>> {
     if data.is_null() {
         return None;
     }
-    // The representation was allocated just above with PIXELS * PIXELS * 4 bytes.
     unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), data, pixels.len()) };
     let points = NSSize::new(POINTS, POINTS);
     rep.setSize(points);
@@ -204,8 +192,6 @@ pub(crate) fn start() -> bool {
     })
 }
 
-/// `NSApplication` installs its own reopen handler while it launches and winit does not pass
-/// that one on; this runs after launch, from the first update, and takes its place.
 fn listen_for_reopen(target: &Target) {
     let events = NSAppleEventManager::sharedAppleEventManager();
     let handler: &AnyObject = target;
@@ -263,8 +249,6 @@ pub(crate) fn show(status: Status) {
     });
 }
 
-/// With its window closed the app leaves the Dock and the app switcher and stays in the menu
-/// bar; it comes back to both, and to the front, when the window opens again.
 pub(crate) fn foreground(on: bool) {
     let Some(main) = MainThreadMarker::new() else {
         return;
@@ -283,8 +267,6 @@ pub(crate) fn foreground(on: bool) {
     }
 }
 
-/// With no window left, an app that stays active keeps the keyboard from the one used before;
-/// hiding it hands the keyboard back. A hidden app shows no window, so it is shown again first.
 pub(crate) fn hide(on: bool) {
     let Some(main) = MainThreadMarker::new() else {
         return;

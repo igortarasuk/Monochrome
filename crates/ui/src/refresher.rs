@@ -15,7 +15,6 @@ use crate::views::repo::jobs;
 
 pub(crate) mod pipeline;
 
-/// The core default, widened: the refresher has no default of its own.
 pub(crate) const DEFAULT_SECS: u64 = mono_core::settings::FORGE_REFRESH_DEFAULT as u64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,9 +105,6 @@ impl Refresher {
         }
     }
 
-    /// A start that failed leaves nothing running, so the next `want` of the
-    /// same key tries again. A failure of an older start says nothing about
-    /// the newer one.
     pub(crate) fn failed(&mut self, seq: u64) {
         if seq == self.seq {
             self.key = None;

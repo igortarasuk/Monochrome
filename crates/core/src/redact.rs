@@ -39,19 +39,14 @@ impl std::fmt::Debug for Masked {
     }
 }
 
-/// Text that went through the redaction rules. The store binds every column it declares as
-/// masked text through this type, so unmasked text cannot reach those columns. Every way in names
-/// its surface: `archive` for text that is only kept, `precise` for text the product acts on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Redacted(String);
 
 impl Redacted {
-    /// Masked with every built-in rule, heuristics included.
     pub fn archive(text: &str) -> Self {
         Rules::builtin().mask(text, Surface::Archive)
     }
 
-    /// Masked only where a built-in rule is certain: credential formats, never a hash or a name.
     pub fn precise(text: &str) -> Self {
         Rules::builtin().mask(text, Surface::Precise)
     }
@@ -60,31 +55,24 @@ impl Redacted {
         &self.0
     }
 
-    /// A JSON document whose string values under `keys` (all of them when `keys` is empty) are
-    /// masked.
     pub fn json(text: &str, keys: &[&str], surface: Surface) -> Self {
         Rules::builtin().mask_json(text, keys, surface)
     }
 
-    /// Text read back from an archive that only ever receives masked text (the recorded
-    /// transcript). The one way in that does not mask; use it for nothing else.
     pub fn from_archive(text: &str) -> Self {
         Self(text.to_owned())
     }
 
-    /// One line: line breaks become spaces.
     #[must_use]
     pub fn flatten(&self) -> Self {
         Self(self.0.replace(['\n', '\r'], " "))
     }
 
-    /// The home directory shown as `~`.
     #[must_use]
     pub fn under(&self, home: &Home) -> Self {
         Self(home.mask(&self.0))
     }
 
-    /// A command line kept as a JSON list of words, for the audit archive.
     pub fn argv(text: &str) -> Self {
         Rules::builtin().mask_argv(text)
     }
@@ -103,10 +91,6 @@ impl Rules {
         Redacted(self.apply(text, &ctx).text)
     }
 
-    /// Masks the string values inside a JSON document, so a match cannot cut the structure and
-    /// ids and hashes beside the text stay whole. Only values under `keys` are masked (every
-    /// string when `keys` is empty). Text that is not JSON is masked as plain text; a document
-    /// that changes nothing comes back byte for byte.
     pub fn mask_json(&self, text: &str, keys: &[&str], surface: Surface) -> Redacted {
         let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(text) else {
             return self.mask(text, surface);
@@ -117,9 +101,6 @@ impl Rules {
         Redacted(doc.to_string())
     }
 
-    /// A command line kept as a JSON list of words, masked for the archive. The rules read the
-    /// words as one line, so a secret that follows its flag (`--token abc`) is found; each word
-    /// is masked on its own too. Text that is not a list of strings is masked as plain text.
     pub fn mask_argv(&self, text: &str) -> Redacted {
         let archive = |t: &str| self.mask(t, Surface::Archive);
         let Ok(words) = serde_json::from_str::<Vec<String>>(text) else {
@@ -200,7 +181,6 @@ pub fn prepare() -> usize {
     Rules::builtin().len()
 }
 
-/// Masked for an archive or a log: every built-in rule, heuristics included.
 pub fn redact_text(text: &str) -> String {
     Redacted::archive(text).into_string()
 }

@@ -158,8 +158,6 @@ pub fn remote_for(git: &Git, project: &Path, base: &str) -> Option<String> {
     remote_of(&r, base)
 }
 
-/// The ref to compare `base` against: its remote-tracking branch when `remote` has one, else the
-/// local branch.
 pub fn compare_ref(git: &Git, project: &Path, remote: Option<&str>, base: &str) -> String {
     match remote {
         Some(r) if exists(git, project, &format!("refs/remotes/{r}/{base}")) => {

@@ -327,7 +327,6 @@ pub fn fetch(
         .map(drop)
 }
 
-/// Creates `name` and switches to it: from `from` without tracking it, or from HEAD.
 pub fn switch_new(
     git: &Git,
     repo: &Path,

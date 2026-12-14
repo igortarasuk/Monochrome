@@ -77,7 +77,6 @@ enum Message {
     RailSplitterPressed,
     SplitterMoved(f32),
     SplitterReleased,
-    /// A window gained or lost the keyboard; only the main window's focus is the app's.
     Focus(iced::window::Id, bool),
     WidthLoaded(Option<f32>),
     WidthSaved(Result<(), String>),
@@ -124,9 +123,7 @@ enum Overlay {
 }
 
 struct App {
-    /// The window; `None` while the app sits in the tray.
     main: Option<iced::window::Id>,
-    /// The window of what agents ask while the app sits in the tray, and its cards.
     popup: Option<(iced::window::Id, usize)>,
     tray: tray::Tray,
     bus: BusHandle,

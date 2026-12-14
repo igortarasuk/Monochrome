@@ -30,13 +30,10 @@ fn check_parent(conn: &Connection, id: TaskId, parent: Option<TaskId>) -> Result
     Ok(())
 }
 
-/// Title and purpose name hashes, ids and branches the agent acts on: precise masking.
 fn masked(text: &str) -> Redacted {
     Redacted::precise(text)
 }
 
-/// The task as `insert` and `update` store it, so a caller comparing text from outside with a
-/// stored task compares like with like.
 pub fn as_stored(t: &Task) -> Task {
     Task {
         title: masked(&t.title).into_string(),

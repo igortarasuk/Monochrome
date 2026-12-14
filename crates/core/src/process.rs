@@ -226,20 +226,16 @@ impl Program {
     }
 }
 
-/// A regular file, behind symlinks, with an execute bit set for anyone.
 pub fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     p.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The first executable `name` in the absolute directories of `path`, a `PATH` value. A relative
-/// entry is skipped: it would resolve against whatever directory the process happens to be in.
 pub fn find_on_path(path: &OsStr, name: &str) -> Option<PathBuf> {
     find_where(path, name, &is_executable)
 }
 
-/// [`find_on_path`] with the test for "can run" supplied.
 pub fn find_where(path: &OsStr, name: &str, accepts: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     std::env::split_paths(path)
         .filter(|d| d.is_absolute())

@@ -130,7 +130,6 @@ fn write_shelf(conn: &rusqlite::Connection, profile: &str, shelf: &Shelf) -> Res
     )?)
 }
 
-/// For tests of how a reader treats a shelf row that stopped parsing.
 #[cfg(any(test, feature = "test-support"))]
 pub fn plant_shelf(
     conn: &rusqlite::Connection,

@@ -1,6 +1,3 @@
-//! Effects of project search and the file finder: the file list, text search with its context and
-//! replace, and fuzzy ranking.
-
 use std::sync::Arc;
 
 use iced::Task;
@@ -10,8 +7,6 @@ use crate::views::repo::model::{self, ContextJob, RankJob, ReplaceJob, SearchJob
 use crate::views::repo::{Msg, jobs};
 use model::Msg as M;
 
-/// The files of the project, or of a followed session's worktree, for the finder and the search
-/// scope. The answer is scoped to the search that asked.
 pub(super) fn list_files(
     j: &Jobs<'_>,
     g: u64,

@@ -98,7 +98,6 @@ pub(crate) fn open_store_at(path: &Path) -> Option<Store> {
     }
 }
 
-/// The git the settings name, or git on `path` (the launch `PATH`) when no settings are open.
 pub(crate) fn git_from(settings: Option<&Settings>, path: &OsStr) -> Result<Git, ErrorCard> {
     let title = "Cannot open the repository";
     let binary = match settings {
@@ -306,7 +305,6 @@ pub(crate) fn commit_detail(s: &Session, id: &str) -> Result<model::DetailDoc, E
         .map_err(|e| ErrorCard::read("Cannot read the commit", &e))
 }
 
-/// `None` when a newer diff was asked for while this one was being read.
 pub(crate) fn diff(
     s: &Session,
     key: &DiffKey,
@@ -730,7 +728,6 @@ pub(crate) fn numstat(s: &Session) -> Option<(u64, u64)> {
     Some(model::sum_numstat(&stats))
 }
 
-/// `None` when a newer log was asked for while this one was being read.
 pub(crate) fn log(
     s: &Session,
     scope: RefScope,

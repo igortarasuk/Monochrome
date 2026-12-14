@@ -33,16 +33,12 @@ const LINTS_MISSING: &[&str] = &[];
 
 const UI_LIB: &str = "crates/ui/src/lib.rs";
 
-/// What the binary takes from `mono-ui`: the entry point and the wiring it hands in.
 const UI_EXPORTS: &[&str] = &["run", "AgentWiring"];
 
 const GIT_HOME: &str = "crates/git/";
 
 const PROCESS_HOME: &str = "crates/core/src/process.rs";
 
-/// Each needs what the runner does not do: replace the current process (`exec`), a pty, a
-/// cleared environment with `arg0`, an interactive login shell on the terminal, a daemon that
-/// outlives the parent.
 const FROZEN_PROCESS_SPAWNS: &[(&str, usize)] = &[
     ("crates/sync/src/daemon.rs", 1),
     ("apps/monochrome/src/login_path.rs", 1),
@@ -56,16 +52,12 @@ const ZONE_HOME: &str = "crates/core/src/zone.rs";
 
 const LOCAL_OFFSET_READS: &[&str] = &["current_local_offset", "local_offset_at", "now_local"];
 
-/// The binaries' boot modules: the only files that read the process environment. Each reads it
-/// once, into the value it hands down (`Environment` in `apps/monochrome`, the same in `mono-sync`'s
-/// `main`); `login_path` writes `PATH` once, before any thread starts.
 const BOOT_MODULES: &[&str] = &[
     "apps/monochrome/src/environment.rs",
     "apps/monochrome/src/login_path.rs",
     "apps/mono-sync/src/main.rs",
 ];
 
-/// A path, not a call: `unwrap_or_else(std::env::temp_dir)` reads the environment as well.
 const ENVIRONMENT_READS: &[&str] = &[
     "env::var",
     "env::home_dir",
@@ -78,15 +70,8 @@ const ENVIRONMENT_READS: &[&str] = &[
     "from_default_env",
 ];
 
-/// Reads below the boot modules that no boot value reaches yet, shrink-only.
-const FROZEN_ENVIRONMENT_READS: &[(&str, usize)] = &[
-    // `Git::locate`: no production caller is left (task 41); mono-sync takes the boot `PATH` in
-    // its daemon `Options`, the UI the launch `PATH`, both through `Git::locate_in`.
-    ("crates/git/src/run.rs", 1),
-];
+const FROZEN_ENVIRONMENT_READS: &[(&str, usize)] = &[("crates/git/src/run.rs", 1)];
 
-/// Settings rows kept by hand: keys that are not a `Setting`, so they have no typed accessor.
-/// Everything else reaches the settings table through `mono_core::settings::Settings`.
 const SETTINGS_ROW_HOMES: &[&str] = &[
     "crates/core/src/store/settings.rs",
     "crates/core/src/settings.rs",
@@ -101,13 +86,11 @@ const SETTINGS_ROW_CALLS: &[&str] = &[
 
 const FROZEN_SETTINGS_ROWS: &[(&str, usize)] = &[];
 
-/// The only files that build a log subscriber or a log writer.
 const LOG_HOMES: &[&str] = &[
     "crates/core/src/logging.rs",
     "apps/monochrome/src/logfile.rs",
 ];
 
-/// Field names a log call may not carry: the value of any of them is a secret.
 const SECRET_FIELDS: &[&str] = &[
     "token",
     "secret",
@@ -127,8 +110,6 @@ const SQL_HOMES: &[&str] = &[
     "crates/sync/src/queue.rs",
 ];
 
-/// Settings keep their rows in the core database and take the store's connection, so their
-/// signatures name the driver type; they still may not run SQL (`SQL_HOMES` is for that).
 const DRIVER_HOMES: &[&str] = &["crates/core/src/settings.rs", "crates/core/src/settings/"];
 
 const SQL_CALLS: &[&str] = &[
@@ -156,10 +137,6 @@ const FROZEN_SIZES: &[(&str, usize)] = &[
 
 const FROZEN_LINT_BYPASSES: &[(&str, usize)] = &[("apps/monochrome/src/login_path.rs", 1)];
 
-/// Items in production files that exist only for tests (`#[cfg(test)]` on a fn, field, variant,
-/// match arm, constant or `use`; a test module is not counted). Each is a test accessor or a
-/// field the tests read, never a feature: code that only tests reach is deleted with its tests.
-/// Frozen at today's count per file; it may only shrink.
 const FROZEN_TEST_GATES: &[(&str, usize)] = &[
     ("apps/monochrome/src/logfile.rs", 1),
     ("crates/agents/src/audit/store.rs", 2),
@@ -255,7 +232,6 @@ const UI_HOME: &str = "crates/ui/src/";
 
 const STATE_HOLDERS: &[&str] = &["OnceLock", "Mutex", "RwLock", "LazyLock", "Atomic"];
 
-/// Process-wide state in the UI crate: what it is and why a value passed down cannot replace it.
 const FROZEN_UI_STATE: &[(&str, usize, &str)] = &[
     (
         "crates/ui/src/notify/linux.rs",
@@ -374,8 +350,6 @@ const FROZEN_SPACING_COPIES: &[(&str, usize)] = &[];
 
 const FROZEN_HOVER_READS: &[(&str, usize)] = &[];
 
-/// Raw iced widgets a view builds with its own look instead of asking the kit. Each entry is a
-/// look that is not the kit's and awaits a design decision; none may be added.
 const FROZEN_RAW_CHECKBOXES: &[(&str, usize)] = &[("crates/ui/src/views/repo/branch_view.rs", 1)];
 
 const FROZEN_RAW_TEXT_INPUTS: &[(&str, usize)] = &[
@@ -886,7 +860,6 @@ fn log_sinks_are_built_only_where_every_line_is_masked() {
     rule.check(&problems);
 }
 
-/// The text of every `tracing::<level>!( .. )` call in `text`, parentheses balanced.
 fn log_calls(text: &str) -> Vec<String> {
     let mut calls = Vec::new();
     for level in ["error", "warn", "info", "debug", "trace"] {
@@ -913,13 +886,10 @@ fn log_calls(text: &str) -> Vec<String> {
     calls
 }
 
-/// A field of a log call named like a secret: `token = ..`, `?secret,` or `%password)`.
 fn names_a_secret_field(call: &str) -> Option<&'static str> {
     names_a_field(call, SECRET_FIELDS)
 }
 
-/// The first of `names` that a log call has as a field: `name = ..`, `?name,` or `%name)`; never
-/// a word inside the message or a longer name.
 fn names_a_field(call: &str, names: &[&'static str]) -> Option<&'static str> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     names.iter().copied().find(|name| {
@@ -958,11 +928,8 @@ fn log_calls_carry_no_field_named_like_a_secret() {
     rule.check(&problems);
 }
 
-/// Code that acts for an agent session runs inside `logging::session_span`, which carries the
-/// session and the repository on every line; a call there does not name them again.
 const SESSION_OWNED: &[&str] = &["crates/agents/src/harness/", "crates/agents/src/rpc/server"];
 
-/// Field names the session span owns, in any spelling a call site has used.
 const SPAN_FIELDS: &[&str] = &["session", "session_id", "sid", "repo", "repo_id"];
 
 #[test]
@@ -1409,8 +1376,6 @@ fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-/// The `#[cfg(test)]` attributes on items other than modules: a test module is wholly test code,
-/// and what sits inside one is not counted.
 fn test_gated_items(text: &str) -> usize {
     let lines: Vec<&str> = text.lines().collect();
     let (mut found, mut at) = (0, 0);

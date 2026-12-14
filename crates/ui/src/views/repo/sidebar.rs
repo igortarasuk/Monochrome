@@ -1,6 +1,3 @@
-//! The left column of the workspace: its tab strip with the toggles of each tab, and the sessions
-//! list with its search and the other devices' rows.
-
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 

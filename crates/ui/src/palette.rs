@@ -160,12 +160,9 @@ impl Palette {
         self.matches.retain(|ix| self.enabled[*ix]);
         self.query = query;
         self.selected = 0;
-        // The first row is the selection: the list starts there too.
         drop(self.list.scroll_to_row::<()>(0, self.matches.len()));
     }
 
-    /// A query typed in the open palette: also scrolls the list to its top,
-    /// so the selected first row is the one on screen.
     pub(crate) fn typed<M: Send + 'static>(&mut self, query: String) -> iced::Task<M> {
         self.set_query(query);
         self.list.scroll_to_row(0, self.matches.len())

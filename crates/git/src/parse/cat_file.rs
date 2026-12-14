@@ -29,7 +29,6 @@ pub fn parse_batch_check(output: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// The size of each blob in the reply, `None` for a line that is not a blob.
 pub fn parse_blob_sizes(output: &str) -> Vec<Option<u64>> {
     output
         .lines()

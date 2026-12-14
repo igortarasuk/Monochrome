@@ -367,7 +367,6 @@ pub(crate) fn wrap_chord() -> Chord {
 
 pub(crate) fn editor_takes(chord: &Chord) -> bool {
     let folds = RepoAction::ALL.into_iter().filter_map(fold_chord);
-    // Replace on macOS has no other key, so it shadows Fetch in the editor.
     (cfg!(target_os = "macos") && *chord == Chord::ctrl_alt(Key::Char('f')))
         || *chord == Chord::ctrl(Key::Char('g'))
         || *chord == Chord::ctrl(Key::Char('s'))

@@ -1,7 +1,3 @@
-//! Effects on files and the explorer: directory listings, the text of a file in the working tree, at
-//! HEAD or committed, parse and layout work for open editors, saves, find, and the file-system
-//! actions of the explorer.
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +15,6 @@ use crate::views::repo::model::{self, ErrorCard, Tab};
 use crate::views::repo::{Msg, died, jobs};
 use model::Msg as M;
 
-/// A file inside an agent's worktree: the worktree root and the path under it.
 pub(super) type InWorktree = Option<(PathBuf, String)>;
 
 pub(super) fn list_dir(j: &Jobs<'_>, (g, seq): (u64, u64), rel: String) -> Task<Msg> {

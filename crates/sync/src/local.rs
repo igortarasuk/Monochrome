@@ -9,10 +9,8 @@ use crate::queue::Queue;
 
 pub const SYNC: &str = "sync";
 
-/// The daemon's executable, a sibling of the app's own.
 pub const BINARY: &str = "mono-sync";
 
-/// Where the daemon's executable sits, given the running executable.
 pub fn binary_beside(exe: &Path) -> PathBuf {
     exe.with_file_name(BINARY)
 }

@@ -913,8 +913,6 @@ impl CalendarView {
 
     fn grid<'a>(&'a self, l: Look, doc: &'a SprintDoc, w: f32, h: f32) -> Element<'a, Msg> {
         let col_w = ((w - px(DAYS - 1, GAP)) / count(DAYS)).max(1.0);
-        // Before the first report no bar is known to show: the room is that of the list as
-        // `width_beside_bar` takes it, with the bar's room off.
         let room = self
             .lists
             .card_room()

@@ -29,7 +29,6 @@ fn int(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// Profiles that hold team-audience records or skills of their own (not received ones).
 pub fn team_profiles(conn: &Connection) -> Result<Vec<Option<String>>> {
     let mut stmt = conn.prepare(
         "SELECT DISTINCT profile FROM memory WHERE audience = 'team' AND origin IS NULL \

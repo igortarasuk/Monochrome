@@ -825,7 +825,6 @@ impl RepoModel {
                 ));
                 return Vec::new();
             }
-            // Only the files the results list: nothing the user was not shown.
             None => Arc::new(listed),
         };
         self.search.replacing = true;

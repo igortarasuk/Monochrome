@@ -1,7 +1,3 @@
-//! The repository view as host of the session page and the shell: session messages routed with
-//! the repository context, agents started or handed work, the resolve-with-agent flow, zoom and
-//! close of the session tab, and text generated through a session's fork.
-
 use std::sync::Arc;
 
 use iced::widget::column;

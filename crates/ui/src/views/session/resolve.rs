@@ -34,7 +34,6 @@ fn op_line(head: &HeadState) -> Option<String> {
     })
 }
 
-/// Refs, branch names and paths the agent acts on: precise masking, so a hash stays whole.
 fn named(text: &str) -> Redacted {
     Redacted::precise(text)
 }

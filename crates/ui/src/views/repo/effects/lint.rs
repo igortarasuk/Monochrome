@@ -1,6 +1,3 @@
-//! The lint effect: one scan of the repository on the pool, wired to the diagnostics cache and the
-//! scan's cancel flag.
-
 use std::sync::Arc;
 
 use iced::Task;
@@ -8,7 +5,6 @@ use iced::Task;
 use crate::views::repo::model;
 use crate::views::repo::{Msg, RepoView, jobs};
 
-/// What a scan shares with the rest of the application: where results land and how to stop it.
 #[derive(Clone)]
 pub(in crate::views::repo) struct LintWiring {
     pub(in crate::views::repo) cache: Arc<mono_core::diagnostics::DiagnosticsCache>,

@@ -425,7 +425,6 @@ impl RepoModel {
         fx
     }
 
-    /// Drops the first `n` paths of a cut-paste from the clipboard that held them.
     fn spend(&mut self, op: &FsOp, n: usize) {
         let FsOp::Paste {
             paths,

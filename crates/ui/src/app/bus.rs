@@ -21,7 +21,6 @@ impl Hash for BusHandle {
     }
 }
 
-/// The inbox of approval notes, taken once by the subscription that starts first.
 #[derive(Clone)]
 pub(super) struct ApprovalFeed(pub(super) AgentWiring);
 

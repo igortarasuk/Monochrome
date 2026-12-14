@@ -47,8 +47,6 @@ fn corrupt(column: &'static str, detail: impl std::fmt::Display) -> Error {
     }
 }
 
-/// A masked text binds as its text; a plain string is not accepted where a column is declared
-/// masked, see `store::remask`.
 impl rusqlite::ToSql for crate::redact::Redacted {
     fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
         self.as_str().to_sql()
@@ -151,8 +149,6 @@ pub(crate) fn path_text(p: &std::path::Path) -> Result<String> {
         .ok_or_else(|| corrupt("path", "not valid UTF-8"))
 }
 
-/// The one transaction helper: `BEGIN IMMEDIATE` at the outermost level, a savepoint inside an
-/// open transaction; rolls back when `f` fails.
 pub fn atomic<T, E: From<Error>>(
     conn: &rusqlite::Connection,
     f: impl FnOnce() -> std::result::Result<T, E>,

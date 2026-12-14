@@ -217,8 +217,6 @@ pub(crate) fn read_window_profile(path: &std::path::Path) -> Option<String> {
 
 pub(crate) type WriteGate = std::sync::Arc<std::sync::Mutex<u64>>;
 
-/// The writes of one saved value: each takes the next number, and a writer that holds an older
-/// number than the newest one that went through writes nothing.
 #[derive(Default)]
 pub(crate) struct Saved {
     seq: u64,

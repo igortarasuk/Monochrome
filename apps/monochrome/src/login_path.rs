@@ -18,8 +18,6 @@ pub(crate) enum Outcome {
     Failed(String),
 }
 
-/// Merges the PATH of the engineer's login shell into the given one and exports the result for
-/// the children this process starts. `shell` and `current` come from the boot environment.
 pub(crate) fn import(shell: Option<&Path>, current: &OsStr) -> Outcome {
     if std::io::stdin().is_terminal() {
         return Outcome::Skipped("started from a terminal");

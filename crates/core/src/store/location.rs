@@ -1,12 +1,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The variable that names the database file.
 pub const DB_ENV: &str = "MONOCHROME_DB";
 
-/// Where the database lives: `MONOCHROME_DB` when set and not empty, else `monochrome/monochrome.db`
-/// under an absolute `XDG_DATA_HOME`, else under `$HOME/.local/share`. The caller reads the three
-/// variables once at boot and passes them in.
 #[must_use]
 pub fn default_path(
     db: Option<OsString>,

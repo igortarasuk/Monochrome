@@ -209,8 +209,6 @@ impl SessionView {
         at: Instant,
         ctx: &Ctx<'_>,
     ) -> Task<Msg> {
-        // A start the user stopped and then began again is superseded: its
-        // session is torn down and its failure says nothing about the new one.
         let stale = self.model.superseded(id, launch);
         let opened = match r.map(|s| s.take()) {
             Ok(Some(Started::Opened(o))) => *o,

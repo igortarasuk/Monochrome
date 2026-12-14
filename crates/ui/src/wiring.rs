@@ -144,8 +144,6 @@ fn notes(inbox: Option<Inbox>) -> impl Stream<Item = Shared<Note>> {
     })
 }
 
-/// What a job that shares records reaches besides the store: the gate whose vault masks values,
-/// the audit trail and the `PATH` it finds git on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Trust {
     pub(crate) gate: Option<Arc<Gatekeeper>>,
@@ -193,7 +191,6 @@ impl AgentWiring {
     }
 }
 
-/// What a session that ended or learned tells the rest of the process.
 #[derive(Clone)]
 pub(crate) struct Ties {
     pub(crate) wiring: AgentWiring,

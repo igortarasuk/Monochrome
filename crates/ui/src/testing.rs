@@ -18,8 +18,6 @@ pub(crate) fn drain<T: Send + 'static>(t: Task<T>) -> Vec<T> {
         .collect()
 }
 
-/// Whether the task quits the app. Other actions are dropped as they come, so a task that waits
-/// on a window's answer ends instead of waiting for a window that is not there.
 pub(crate) fn exits<T: Send + 'static>(t: Task<T>) -> bool {
     let Some(stream) = task::into_stream(t) else {
         return false;
@@ -28,8 +26,6 @@ pub(crate) fn exits<T: Send + 'static>(t: Task<T>) -> bool {
     iced::futures::executor::block_on(stream.as_mut())
 }
 
-/// What a task asked of the windows. The measurements are answered as they are asked, so a task
-/// that waits on a window ends; other actions are dropped as they come.
 #[derive(Debug, Default)]
 pub(crate) struct Asked<T> {
     pub(crate) outputs: Vec<T>,
@@ -67,7 +63,6 @@ pub(crate) fn asked<T: Send + 'static>(t: Task<T>, size: iced::Size, maximized: 
     out
 }
 
-/// A pool whose jobs in flight are counted, so a flow can wait until nothing is running.
 pub(crate) fn counting_pool(
     handle: tokio::runtime::Handle,
 ) -> (
@@ -78,15 +73,12 @@ pub(crate) fn counting_pool(
     (crate::pool::Pool::new(handle).counting(busy.clone()), busy)
 }
 
-/// A wiring with its own bus, as the shell hands them to a view.
 pub(crate) fn wired(
     wiring: crate::wiring::AgentWiring,
 ) -> (crate::wiring::AgentWiring, mono_core::events::Bus) {
     (wiring, mono_core::events::Bus::new())
 }
 
-/// Ties to an empty wiring on a pool whose runtime runs no thread of its own: for specs that end
-/// sessions and have nothing to publish.
 pub(crate) fn idle_ties() -> crate::wiring::Ties {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -100,7 +92,6 @@ pub(crate) fn idle_ties() -> crate::wiring::Ties {
     }
 }
 
-/// Whether an event that `want` accepts is waiting on the receiver.
 pub(crate) fn heard(
     rx: &mut tokio::sync::broadcast::Receiver<mono_core::events::Event>,
     want: impl Fn(&mono_core::events::Event) -> bool,
@@ -192,7 +183,6 @@ pub(crate) fn editor_model(rel: &str, text: &str) -> mono_core::editor::EditorMo
     m
 }
 
-/// A search path that holds git, for the jobs that look it up instead of reading `PATH`.
 pub(crate) fn git_search() -> std::ffi::OsString {
     let git = mono_git::run::Git::locate().expect("git on PATH");
     git.binary
@@ -202,7 +192,6 @@ pub(crate) fn git_search() -> std::ffi::OsString {
         .to_owned()
 }
 
-/// A wiring whose launch finds git, for the views whose jobs look it up.
 pub(crate) fn wiring() -> crate::wiring::AgentWiring {
     crate::wiring::AgentWiring::default().with_launch(mono_core::environment::Launch {
         path: Some(git_search()),
@@ -210,7 +199,6 @@ pub(crate) fn wiring() -> crate::wiring::AgentWiring {
     })
 }
 
-/// A `Trust` whose jobs find git.
 pub(crate) fn trust() -> crate::wiring::Trust {
     crate::wiring::Trust {
         git_path: git_search(),

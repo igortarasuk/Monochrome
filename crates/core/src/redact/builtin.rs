@@ -122,9 +122,6 @@ fn compiled() -> &'static Vec<(&'static str, Regex)> {
     })
 }
 
-/// Rules whose pattern also fits ordinary words: `gitlab` reads any `gl…-` name
-/// (`global-config-…`), `password-like` any long word of three character classes (a checksummed
-/// address). The gitleaks entries cover the GitLab token prefixes on the precise surface.
 const HEURISTIC: [&str; 2] = ["gitlab", "password-like"];
 
 pub(crate) fn find(id: &str, text: &str, surface: Surface) -> Vec<(usize, usize)> {
@@ -245,7 +242,6 @@ const PREFIXES: [&str; 12] = [
     "eyJ",
 ];
 
-/// The password of `user:pass@host`; on the archive surface a bare `user@` too.
 fn userinfo(text: &str, password_only: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;

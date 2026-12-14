@@ -1,8 +1,3 @@
-//! App state that lives in the settings table without being a setting: layout widths, the
-//! embedding pair, the base refresh memo, the Linear label cache. They have no page, no default
-//! and no scope rule of their own, so they are not a `Setting`; this is the one place that spells
-//! their keys and touches their rows. Values are stored as the caller formats them.
-
 use rusqlite::Connection;
 
 use super::Scope;
@@ -59,7 +54,6 @@ impl State {
     }
 }
 
-/// The labels last seen on each Linear issue, one row per issue identifier.
 pub mod issue_labels {
     use super::{Connection, Result, settings};
 

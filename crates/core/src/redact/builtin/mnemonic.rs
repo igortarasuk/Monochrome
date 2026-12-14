@@ -1,7 +1,3 @@
-//! A BIP-39 mnemonic given as a value: 12, 15, 18, 21 or 24 lowercase words of three to eight
-//! letters, quoted or running to the end of the line. Only read after a name that holds one, never
-//! in running prose.
-
 const COUNTS: [usize; 5] = [12, 15, 18, 21, 24];
 
 fn blank(b: &[u8], mut i: usize) -> usize {
@@ -11,7 +7,6 @@ fn blank(b: &[u8], mut i: usize) -> usize {
     i
 }
 
-/// The words after `from` (past blanks and one `=`), if they are a mnemonic.
 pub(crate) fn after(text: &str, from: usize) -> Option<(usize, usize)> {
     let b = text.as_bytes();
     let mut i = blank(b, from);

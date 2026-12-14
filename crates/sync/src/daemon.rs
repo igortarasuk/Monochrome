@@ -134,7 +134,6 @@ pub struct Options {
     pub home: Option<String>,
     pub agent: Option<PathBuf>,
     pub ssh_dir: Option<PathBuf>,
-    /// The search path git is found on: the binary's boot `PATH`.
     pub path: Option<std::ffi::OsString>,
 }
 

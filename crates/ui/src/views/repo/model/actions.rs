@@ -1,6 +1,3 @@
-//! The palette actions: which exist, whether each applies to what is on screen, and the effects
-//! of running one.
-
 use mono_git::ops::OpRequest;
 use mono_git::state::Op;
 

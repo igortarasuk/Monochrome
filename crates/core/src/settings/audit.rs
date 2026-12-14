@@ -199,8 +199,6 @@ fn write_rules(settings: &Settings, rules: &[Rule]) -> Result<()> {
     settings.write_unlocked(&Scope::Global, Setting::AuditRules, &parsed)
 }
 
-/// The only way to change the stored rule list: the read, the edit and the write happen under one
-/// lock, so two editors in a process cannot overwrite each other. A list with faults is refused.
 pub fn edit_rules<T>(
     settings: &Settings,
     edit: impl FnOnce(Vec<Rule>) -> std::result::Result<(Vec<Rule>, T), String>,
@@ -213,8 +211,6 @@ pub fn edit_rules<T>(
     Ok(out)
 }
 
-/// Like [`edit_rules`], for a list that may hold marked faults: it then only accepts a change that
-/// shrinks the faults, see [`write_shrinking`].
 pub fn edit_rules_marked<T>(
     settings: &Settings,
     edit: impl FnOnce(&[Rule], &[Fault]) -> std::result::Result<(Vec<Rule>, T), String>,

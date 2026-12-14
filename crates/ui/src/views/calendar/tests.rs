@@ -258,8 +258,6 @@ fn a_child_card_names_its_parent_right_of_the_title_at_13_and_16_px() {
             .find(iced::widget::Id::new(super::view::CARD_ID))
             .unwrap()
             .bounds();
-        // Cards keep the scroll bar's room, as `width_beside_bar` has them before and after the
-        // first report, so the card ends that room short of the column's edge.
         let right = wed.x + wed.width - crate::kit::card::PAD - crate::kit::scroll::ROOM;
         assert!(
             (part.x + part.width - right).abs() < 1.0,

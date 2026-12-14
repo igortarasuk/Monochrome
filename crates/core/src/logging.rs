@@ -1,13 +1,3 @@
-//! The one way a log line reaches a sink. Every line is masked before it is written, so a binary
-//! that sets up its own subscriber cannot forget to. Log lines are an archive and get every rule:
-//! the built-in ones, and once the binary installs a [`LiveMask`] the engineer's own rules and the
-//! vault values too. The error a failed binary prints is read by its caller (an agent running a
-//! helper subcommand) and gets the precise built-in rules, so the ids it names survive.
-//!
-//! A line reads `time LEVEL session=<id> repo=<id> target: message fields`. The part up to the
-//! session fields is written by our own code from known-safe ids and is masked precisely (an id
-//! is not a long word to hide); the rest is the message and the event's fields, masked in full.
-
 use std::io::Write;
 use std::sync::{Arc, OnceLock};
 
@@ -19,17 +9,11 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::redact::{Redacted, Rules, Surface};
 
-/// The one spelling of the span that every line for an agent session sits in, and of its fields.
 pub const SESSION_SPAN: &str = "session";
 pub const SESSION: &str = "session";
 pub const REPO: &str = "repo";
-/// Separates what our code wrote (time, level, span fields) from what the call site wrote.
 const BOUNDARY: char = '\u{1e}';
 
-/// The span of one agent session. Enter it on every thread and task that acts for the session
-/// (`inherit` for a thread, `Instrument` for a task); each line logged inside carries the ids.
-/// It is an error-level span so no level filter hides it, under a target the own-crate filters
-/// pass.
 #[must_use]
 pub fn session_span(
     id: impl std::fmt::Display,
@@ -43,8 +27,6 @@ pub fn session_span(
     )
 }
 
-/// `work` wrapped to run inside the span that is current now: the way a spawned thread joins the
-/// session of the thread that started it.
 pub fn inherit<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let span = tracing::Span::current();
     move || span.in_scope(work)
@@ -52,15 +34,10 @@ pub fn inherit<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
 
 type Source = dyn Fn() -> Option<Arc<Rules>> + Send + Sync;
 
-/// Where the writer gets the rules that mask log lines. The binary creates one before the
-/// subscriber exists, hands a clone to `init_*`, and installs the accessor of its live rules once
-/// they exist. Until then, and in a binary that never installs one, the built-in rules apply.
 #[derive(Clone, Default)]
 pub struct LiveMask(Arc<OnceLock<Box<Source>>>);
 
 impl LiveMask {
-    /// Sets the accessor, once; `false` when one is installed already. It returns the rules in
-    /// force now (one `Arc` clone, no lock held while a line is masked) or `None` for the built-in.
     pub fn install(&self, source: impl Fn() -> Option<Arc<Rules>> + Send + Sync + 'static) -> bool {
         self.0.set(Box::new(source)).is_ok()
     }
@@ -70,7 +47,6 @@ impl LiveMask {
     }
 }
 
-/// Formats an event as `time LEVEL <session span fields> target: message fields`.
 pub struct Shape;
 
 impl<S, N> FormatEvent<S, N> for Shape
@@ -114,7 +90,6 @@ impl Sink for Stderr {
     }
 }
 
-/// One formatted event, collected whole and masked when it is dropped.
 pub struct Line {
     buf: Vec<u8>,
     sink: Arc<dyn Sink>,
@@ -161,8 +136,6 @@ pub fn lines(sink: Arc<dyn Sink>, mask: LiveMask) -> impl Fn() -> Line + Send + 
     }
 }
 
-/// The filter named by `RUST_LOG` (read once by the binary and passed in) when it parses, else
-/// `default`.
 #[must_use]
 pub fn filter(rust_log: Option<&str>, default: &str) -> EnvFilter {
     rust_log
@@ -170,29 +143,22 @@ pub fn filter(rust_log: Option<&str>, default: &str) -> EnvFilter {
         .unwrap_or_else(|| EnvFilter::new(default))
 }
 
-/// Panic messages carry whatever the failing code formatted into them. They go through the
-/// installed subscriber, so they are masked like every other line.
 pub fn panics_to_log() {
     std::panic::set_hook(Box::new(|info| {
         tracing::error!("panic: {info}\n{}", std::backtrace::Backtrace::capture());
     }));
 }
 
-/// What a binary prints when `main` fails: the error chain, masked where a secret is certain.
 #[must_use]
 pub fn fatal_text(error: &anyhow::Error) -> String {
     Redacted::precise(&format!("Error: {error:#}\n")).into_string()
 }
 
-/// The end of a failed `main`: the masked error on stderr and the failure exit code. The
-/// runtime's own report of a returned `Err` is not masked.
 pub fn fatal(error: &anyhow::Error) -> std::process::ExitCode {
     Stderr.put(fatal_text(error).as_bytes());
     std::process::ExitCode::FAILURE
 }
 
-/// The setup of a binary that logs to stderr only (helper subcommands, the sync daemon and
-/// server): lines masked by the built-in rules, `rust_log` or `default` as the filter.
 pub fn init_stderr(rust_log: Option<&str>, default: &str) {
     tracing_subscriber::fmt()
         .with_env_filter(filter(rust_log, default))
@@ -203,7 +169,6 @@ pub fn init_stderr(rust_log: Option<&str>, default: &str) {
     panics_to_log();
 }
 
-/// A process-wide subscriber for a test that needs the lines of threads it does not control.
 #[cfg(any(test, feature = "test-support"))]
 pub mod capture {
     use std::sync::{Arc, Mutex, PoisonError};
@@ -227,12 +192,6 @@ pub mod capture {
         }
     }
 
-    /// Makes every line of the process land in the returned buffer, shaped and masked as in the
-    /// app. The subscriber is global: one test per process (nextest runs it so).
-    ///
-    /// # Panics
-    ///
-    /// When a global subscriber is installed already.
     pub fn install() -> Arc<Captured> {
         let seen = Arc::new(Captured::default());
         let subscriber = tracing_subscriber::fmt()

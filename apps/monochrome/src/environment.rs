@@ -1,7 +1,3 @@
-//! The process environment, read once at boot. Everything below `main` receives these values; the
-//! libraries never read the environment (`std::env::var` is disallowed by clippy, and the
-//! architecture test `the_environment_is_read_only_in_the_boot_modules` lists the boot modules).
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -11,22 +7,16 @@ use mono_agents::rpc::proto::{SESSION_ENV, SOCKET_ENV};
 use mono_core::environment::Launch;
 use mono_core::store::location::DB_ENV;
 
-/// A repository to open at start, beside the paths on the command line.
 pub(crate) const REPO_ENV: &str = "MONOCHROME_REPO";
 
 pub(crate) struct Environment {
     pub(crate) args: Vec<String>,
-    /// What views and services below the binary receive.
     pub(crate) launch: Launch,
     pub(crate) db: Option<OsString>,
     pub(crate) state_home: Option<OsString>,
-    /// Set by the app for an agent child (`proto::SOCKET_ENV`).
     pub(crate) socket: Option<OsString>,
-    /// Set by the app for an agent child (`proto::SESSION_ENV`).
     pub(crate) session: Option<OsString>,
-    /// Set by the app for an agent child (`broker::proof::ENV`); never printed.
     pub(crate) proof: Option<Proof>,
-    /// The engineer's own API endpoint (`BASE_URL_ENV`).
     pub(crate) upstream: Option<String>,
     pub(crate) repo: Option<PathBuf>,
     pub(crate) rust_log: Option<String>,

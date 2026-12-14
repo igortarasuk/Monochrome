@@ -3,8 +3,6 @@ use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use time::{Date, OffsetDateTime, UtcOffset};
 
-/// The user's time zone: what the UTC offset is at any instant, DST included.
-/// Created once at boot and passed down; no one else reads the host clock zone.
 #[derive(Clone)]
 pub struct LocalZone(TimeZone);
 
@@ -26,15 +24,12 @@ impl LocalZone {
             .map_or_else(|_| Self::utc(), |o| Self(TimeZone::fixed(o)))
     }
 
-    /// A zone from a POSIX TZ rule such as `EET-2EEST,M3.5.0/3,M10.5.0/4`.
     pub fn posix(rule: &str) -> Result<Self, String> {
         TimeZone::posix(rule)
             .map(Self)
             .map_err(|e| format!("time zone rule {rule:?}: {e}"))
     }
 
-    /// The system zone (`TZ`, then `/etc/localtime`), read once at boot. When it
-    /// cannot be told the zone is UTC and the second value says why.
     pub fn system() -> (Self, Option<String>) {
         match TimeZone::try_system() {
             Ok(zone) => (Self(zone), None),
@@ -59,12 +54,10 @@ impl LocalZone {
         self.to_local(at).date()
     }
 
-    /// The local midnight that starts the day `at` falls in.
     pub fn start_of_day(&self, at: OffsetDateTime) -> OffsetDateTime {
         self.midnight_of(self.date_at(at))
     }
 
-    /// The local midnight that ends the day `at` falls in.
     pub fn midnight_after(&self, at: OffsetDateTime) -> OffsetDateTime {
         let day = self.date_at(at);
         self.midnight_of(day.next_day().unwrap_or(day))

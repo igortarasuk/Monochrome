@@ -56,8 +56,6 @@ pub fn committed(git: &Git, repo: &Path, snap: &Snapshot) -> Result<Option<Commi
     }))
 }
 
-/// Commits on any local branch between two RFC 3339 instants, newest first, with the files each
-/// touched.
 pub fn between(
     git: &Git,
     repo: &Path,

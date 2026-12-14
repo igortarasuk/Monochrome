@@ -46,9 +46,6 @@ fn backend_info(id: window::Id) -> Task<Message> {
     .map(Message::Backend)
 }
 
-/// Blocking jobs that may run at once. Jobs wait on children and on notification replies for
-/// seconds, so the cap is far above any real load; past it, jobs queue and a superseded one is
-/// skipped (`Pool::task_in`) instead of starting.
 const BLOCKING_JOBS: usize = 32;
 
 impl App {

@@ -380,7 +380,6 @@ fn a_copied_secret_is_wiped_on_exit_before_its_timer_fires() {
     pick(&mut v, "acme-token");
     let board = Board::default();
     v.clearer = board.clearer();
-    // Run the copy but never deliver the delayed ClearDue.
     let t = v.apply(M::Copy);
     let mut queue = run(t, &board);
     queue.retain(|m| !matches!(m, Msg::Model(M::ClearDue(_))));

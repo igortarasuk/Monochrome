@@ -1026,9 +1026,9 @@ fn a_switch_to_a_profile_shows_its_account_data_without_a_press() {
 #[test]
 fn a_clock_and_a_card_date_wear_the_offset_of_their_own_side_of_a_switch() {
     let kyiv = LocalZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap();
-    let summer = 1_784_116_800; // 2026-07-15 12:00 UTC
+    let summer = 1_784_116_800;
     assert_eq!(clock(summer, summer, &kyiv), "15:00");
-    let winter = 1_768_478_400; // 2026-01-15 12:00 UTC
+    let winter = 1_768_478_400;
     assert_eq!(clock(winter, winter, &kyiv), "14:00");
     assert_eq!(clock(summer - 200 * 86_400, summer, &kyiv), "12-27 14:00");
 }

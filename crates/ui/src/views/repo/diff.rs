@@ -812,8 +812,6 @@ pub(crate) fn build_review(key: DiffKey, files: Vec<(FileDiff, HunkOp)>, cap: us
     )
 }
 
-/// The document of a diff git printed too much of to read: the commit card when there is one
-/// and a note where the files would be.
 pub(crate) fn too_large(key: DiffKey, card: Option<CommitCard>, e: &TooLarge) -> DiffDoc {
     let input = Input {
         key,
@@ -830,7 +828,6 @@ pub(crate) fn too_large(key: DiffKey, card: Option<CommitCard>, e: &TooLarge) ->
     build_with(input, &[])
 }
 
-/// What stands in the place of the hunks of a file that has none to show.
 fn content_note(content: &Content) -> Option<String> {
     match content {
         Content::Text => None,

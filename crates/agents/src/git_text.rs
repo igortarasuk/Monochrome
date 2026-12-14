@@ -68,8 +68,6 @@ fn masked(rules: &Rules, text: &str) -> String {
     rules.apply(text, &Ctx::wire()).text
 }
 
-/// How much more than a section's limit is masked, so a secret that straddles the cut is still
-/// seen whole while a 32 MiB patch is not run through every rule.
 const WINDOW: usize = 4;
 
 fn whole_lines<'a>(cut: &'a str, of: &str) -> &'a str {

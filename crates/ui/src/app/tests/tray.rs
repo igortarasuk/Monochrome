@@ -24,7 +24,6 @@ fn seat(app: &mut App, repo: RepoId, events: Vec<SessionEvent>) -> Target {
     Target::Session { repo, tab }
 }
 
-/// Two projects, the tray up, and an agent of the second one asking for a permission.
 fn asking() -> (App, tokio::runtime::Runtime, Vec<RepoId>, Target) {
     let (mut app, rt, ids) = with_projects(&["acme", "beta"]);
     let _ = app.update(Message::Rail(projects::model::Msg::Select(ids[1]).into()));
@@ -34,7 +33,6 @@ fn asking() -> (App, tokio::runtime::Runtime, Vec<RepoId>, Target) {
     (app, rt, ids, target)
 }
 
-/// The same, the window closed to the tray and the first project in front.
 fn asking_closed() -> (App, tokio::runtime::Runtime, Vec<RepoId>, Target) {
     let (mut app, rt, ids, target) = asking();
     let _ = app.update(Message::Rail(projects::model::Msg::Select(ids[0]).into()));
@@ -52,8 +50,6 @@ fn popup(app: &App) -> iced_test::Simulator<'_, Message> {
     )
 }
 
-/// A card answers only once it has been the front card for a moment: the click lands after
-/// that delay in real use.
 fn arm(app: &mut App, target: Target) {
     let Target::Session { repo, tab } = target else {
         unreachable!()
@@ -139,8 +135,6 @@ fn closing_to_the_tray_lets_go_of_held_keys_and_a_dragged_splitter() {
 const SIZE: iced::Size = iced::Size::new(900.0, 700.0);
 const FIRST: iced::Size = iced::Size::new(1280.0, 800.0);
 
-/// The close request, with the window answering what is asked of it, and what the app does with
-/// the answers.
 fn closed_as(app: &mut App, size: iced::Size, maximized: bool) -> window::Id {
     let main = app.main.expect("the window is open");
     let seen = asked(app.update(Message::CloseRequested), size, maximized);
@@ -269,8 +263,6 @@ fn quit_from_the_tray_with_nothing_unsaved_quits_with_the_window_closed() {
     assert!(exits(quits));
 }
 
-/// A click on a notification is queued by a native callback that wakes the app; the update the
-/// wake runs picks the click up, and the window opens on what was clicked.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_wake_runs_the_update_that_takes_a_queued_click_and_opens_the_window() {

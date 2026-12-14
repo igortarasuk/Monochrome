@@ -119,13 +119,8 @@ struct Compiled {
     anchored: bool,
 }
 
-/// The catalogue's shared lead-in: a keyword, then an assignment operator, then the value.
 const KEYWORD_LEAD: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
 
-/// Whether the secret the pattern finds has a shape of its own. A rule without the keyword
-/// lead-in matches a credential format; one with it is anchored only when the captured value
-/// starts with literal text (`key-`, `NRAK-`), not with a bare character class that a hash, a
-/// uuid or a name after the keyword also fills.
 fn anchored(pattern: &str) -> bool {
     let Some(at) = pattern.find(KEYWORD_LEAD) else {
         return true;
@@ -137,8 +132,6 @@ fn anchored(pattern: &str) -> bool {
         .is_some_and(|c| !matches!(c, '[' | '(' | '"'))
 }
 
-/// A git sha or a 32-byte hash. `sourcegraph-access-token` also accepts a bare 40-hex value, so a
-/// sha after the word "sourcegraph" would be taken for a token.
 fn digest(secret: &str) -> bool {
     matches!(secret.len(), 40 | 64) && secret.bytes().all(|c| c.is_ascii_hexdigit())
 }

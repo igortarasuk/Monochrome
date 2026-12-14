@@ -49,7 +49,6 @@ impl GitSettings {
         Ok(())
     }
 
-    /// The configured binary, or git on `path` (the launch `PATH`) when none is set.
     pub fn git(&self, path: &std::ffi::OsStr) -> std::result::Result<Git, GitError> {
         Git::resolve(&self.binary, path)
     }

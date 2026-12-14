@@ -35,8 +35,6 @@ pub(crate) use linux::{
     set_dock_badge, show,
 };
 
-/// A click on a notification, from a native callback: left for the next update, which the wake
-/// runs, since with the window closed nothing else would.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn clicked(target: Target) {
     queue_click(target);

@@ -216,7 +216,6 @@ fn paste(root: &Path, paths: &[String], into: &str, mode: ClipMode) -> Result<Fs
     for (n, path) in paths.iter().enumerate() {
         match paste_one(root, path, into, mode) {
             Ok(to) => last = Some(to),
-            // Paths already moved stay moved; say how many so the editor can follow.
             Err(e) if mode == ClipMode::Cut && n > 0 => {
                 return Err(FsError::Partway {
                     moved: n,
@@ -477,7 +476,6 @@ mod tests {
             into: s("src"),
             mode: ClipMode::Cut,
         };
-        // top.txt moves into src, then src/a.rs exists there already.
         fs::write(root.join("src/dup.txt"), "x").unwrap();
         fs::write(root.join("dup.txt"), "y").unwrap();
         let r = run(root, &git(), &cut(&["top.txt", "dup.txt"]), &nowhere());

@@ -41,18 +41,11 @@ pub enum Scope {
     All,
 }
 
-/// Where masked text goes, which decides how far the built-in rules reach.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Surface {
-    /// Traffic to a model: code in a request is not taken for a secret.
     Wire,
-    /// Transcripts, logs, audit rows, notes and memory: every built-in rule, heuristics included,
-    /// because a wrong mask there costs nothing.
     #[default]
     Archive,
-    /// Text the product executes, compares or shows as the engineer's own words: only what is
-    /// certainly a secret (vault values, the engineer's rules, credential formats), never the
-    /// length and entropy heuristics that also match hashes, ids and names.
     Precise,
 }
 

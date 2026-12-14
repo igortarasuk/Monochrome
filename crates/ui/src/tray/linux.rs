@@ -1,6 +1,3 @@
-//! The tray icon on Linux: a `StatusNotifierItem` with a `com.canonical.dbusmenu` menu, the pair
-//! KDE, the GNOME `AppIndicator` extension, Waybar and the other trays read.
-
 #![allow(
     clippy::used_underscore_binding,
     reason = "the interface macro reads the unused D-Bus arguments back by name in its dispatch code"
@@ -28,21 +25,12 @@ const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-/// Seconds a call to the bus or a watcher may take before it fails; the UI thread waits on none
-/// longer than this.
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
-/// Between two frames of the working icon.
 const BEAT: Duration = Duration::from_millis(450);
-/// A watcher that just took its name may not serve its object yet, or a panel may still be
-/// starting: registration is retried after this, doubling up to [`REGISTER_RETRY_MAX`], for as
-/// long as a watcher owns the name.
 const REGISTER_RETRY: Duration = Duration::from_millis(300);
 const REGISTER_RETRY_MAX: Duration = Duration::from_secs(30);
-/// How long the tray may be gone before the app is told it stays gone: a panel restart takes
-/// a second or two and is not worth a window.
 const GRACE: Duration = Duration::from_secs(5);
 
-/// Panels ask for 22 or 24 pixels and scale; twice that stays sharp on a dense screen.
 const PIXELS: usize = 48;
 
 const ROOT: i32 = 0;
@@ -55,7 +43,6 @@ const ROWS: [i32; 4] = [OPEN_ID, LINE_ID, RULE_ID, QUIT_ID];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Shown {
     status: Status,
-    /// The frame of the working icon; the beat thread advances it.
     phase: u8,
     revision: u32,
 }
@@ -75,27 +62,17 @@ impl Shown {
     }
 }
 
-/// Where the item stands with the watcher: it is there for the desktop only while it is
-/// registered and a host draws what the watcher holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Link {
     registered: bool,
-    /// `None` when the watcher does not say (no `IsStatusNotifierHostRegistered` property and no
-    /// host signal seen): a registered item is then taken to be shown, since a watcher that
-    /// accepts items without ever announcing a host is the usual shape of a minimal one.
     host: Option<bool>,
-    /// When the item stopped being up, until the grace period ends or it is up again.
     down_since: Option<Instant>,
 }
 
-/// What the grace thread does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Poll {
-    /// Nothing is pending.
     Idle,
-    /// Look again after this long, or when the link changes.
     Wait(Duration),
-    /// The grace period ended with the item still down.
     Lost,
 }
 
@@ -104,8 +81,6 @@ impl Link {
         self.registered && self.host.unwrap_or(true)
     }
 
-    /// Applies a change; `true` when availability turned over. Time is the caller's, so the
-    /// grace period can be driven without a clock.
     fn apply(&mut self, now: Instant, change: impl FnOnce(&mut Self)) -> bool {
         let was = self.up();
         change(self);
@@ -118,8 +93,6 @@ impl Link {
         was != is
     }
 
-    /// The watcher took the item. A host signal heard first is newer than the property read
-    /// that may have gone out before it, so the property fills a blank only.
     fn registered_with(&mut self, property: Option<bool>) {
         self.registered = true;
         if self.host.is_none() {
@@ -136,7 +109,6 @@ impl Link {
         self.host = None;
     }
 
-    /// Whether the loss is due, and if not, how long until it is. A loss is reported once.
     fn poll(&mut self, now: Instant) -> Poll {
         let Some(since) = self.down_since else {
             return Poll::Idle;
@@ -151,7 +123,6 @@ impl Link {
     }
 }
 
-/// The pause before registration try `attempt` (counting from 0 for the first retry).
 fn backoff(attempt: u32) -> Duration {
     let factor = 1_u32.checked_shl(attempt).unwrap_or(u32::MAX);
     REGISTER_RETRY
@@ -161,10 +132,8 @@ fn backoff(attempt: u32) -> Duration {
 
 struct Core {
     shown: Mutex<Shown>,
-    /// Wakes the beat thread when the icon starts or stops showing work.
     beat: Condvar,
     link: Mutex<Link>,
-    /// Wakes the grace thread when availability changes.
     grace: Condvar,
 }
 
@@ -180,18 +149,12 @@ struct Tray {
     core: Shared,
 }
 
-/// The connection that serves the icon, with the state its callbacks and threads share: they run
-/// on the bus's own thread and the tray's, threads the UI does not own. It is set once, by the
-/// first `start`: with no session bus then, there is no tray for the rest of the run (a bus
-/// that comes up later is not looked for).
 static TRAY: OnceLock<Option<Tray>> = OnceLock::new();
 
 fn read(core: &Core) -> Shown {
     core.shown.lock().map_or(Shown::START, |s| *s)
 }
 
-/// One pixel as the tray wants it: straight (not premultiplied) ARGB32, most significant byte
-/// first. The drawing is premultiplied; a transparent pixel has no colour to give back.
 fn argb([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     let straight = |c: u8| {
         if a == 0 {
@@ -204,7 +167,6 @@ fn argb([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     [a, straight(r), straight(g), straight(b)]
 }
 
-/// The icon as the tray wants it.
 fn pixmap(mood: Mood) -> Pixmap {
     let pixels = art::draw(mood, PIXELS, Ink::Tile)
         .as_chunks::<4>()
@@ -429,8 +391,6 @@ where
     }
 }
 
-/// Records a change of the link. The app hears at once that availability changed, and, only if
-/// the item stays down for [`GRACE`], once that it was lost; the grace thread keeps the time.
 fn relink(core: &Core, change: impl FnOnce(&mut Link)) {
     let changed = {
         let Ok(mut link) = core.link.lock() else {
@@ -444,8 +404,6 @@ fn relink(core: &Core, change: impl FnOnce(&mut Link)) {
     }
 }
 
-/// The one thread that times losses: it sleeps until a link goes down, then until its grace
-/// ends, and reports the loss if the link is still down. It holds the lock only to look.
 fn mourn(core: &Core) {
     let Ok(mut link) = core.link.lock() else {
         return;
@@ -473,8 +431,6 @@ fn mourn(core: &Core) {
     }
 }
 
-/// Blocks until the icon shows work and a beat has passed, then moves it to the next frame.
-/// `false` when the state is gone.
 fn beat(core: &Core) -> bool {
     let Ok(mut shown) = core.shown.lock() else {
         return false;
@@ -498,7 +454,6 @@ fn beat(core: &Core) -> bool {
     }
 }
 
-/// The one thread that animates: it sleeps while the icon shows no work.
 fn animate(core: &Core, bus: &Connection) {
     while beat(core) {
         tell(bus, ITEM_PATH, ITEM, "NewIcon", &());
@@ -512,7 +467,6 @@ fn watcher_has_owner(bus: &Connection) -> bool {
         .unwrap_or(false)
 }
 
-/// `None` when the watcher has no such property.
 fn host_registered(bus: &Connection) -> Option<bool> {
     let reply = bus
         .call_method(
@@ -529,9 +483,6 @@ fn host_registered(bus: &Connection) -> Option<bool> {
     }
 }
 
-/// Registers the item with the watcher that is on the bus now, again and again, pausing longer
-/// each time, until it takes the item or leaves the bus. The thread that runs it is the
-/// watcher's own and never waited for.
 fn attach(core: &Core, bus: &Connection, name: &str) {
     for attempt in 0_u32.. {
         if attempt > 0 {
@@ -579,9 +530,6 @@ fn host_signals(bus: &Connection) -> zbus::Result<MessageIterator> {
     MessageIterator::for_match_rule(rule, bus, None)
 }
 
-/// Registers each time a watcher takes its name: a panel that starts after the app, or
-/// restarts under it. `changes` was subscribed before this runs, so a watcher that appears
-/// while the owner is looked up is heard of by its signal.
 fn watch(core: &Core, bus: &Connection, name: &str, changes: MessageIterator) {
     if watcher_has_owner(bus) {
         attach(core, bus, name);
@@ -598,7 +546,6 @@ fn watch(core: &Core, bus: &Connection, name: &str, changes: MessageIterator) {
     }
 }
 
-/// Follows the watcher's host signals, which tell whether anything draws the items.
 fn hosts(core: &Core, signals: MessageIterator) {
     for message in signals.flatten() {
         let header = message.header();
@@ -633,8 +580,6 @@ fn connect() -> zbus::Result<Tray> {
         .serve_at(ITEM_PATH, Item(core.clone()))?
         .serve_at(MENU_PATH, Menu(core.clone()))?
         .build()?;
-    // Both subscriptions are in place (the bus has answered each AddMatch) before any thread
-    // reads the watcher's state, so no signal can fall between a read and a subscription.
     let hosts_heard = host_signals(&bus)?;
     let owner_heard = owner_changes(&bus)?;
     let c = core.clone();
@@ -650,10 +595,6 @@ fn connect() -> zbus::Result<Tray> {
     Ok(Tray { bus, core })
 }
 
-/// `false` when there is no session bus (or it refuses the tray's subscriptions): that is
-/// decided once, by the first call, and kept for the run, since no bus means no tray. With the
-/// bus up the item is served and the threads that register it run, whether or not a watcher is
-/// there yet: `available` says when the desktop draws it.
 pub(crate) fn start() -> bool {
     TRAY.get_or_init(|| match connect() {
         Ok(tray) => Some(tray),
@@ -665,7 +606,6 @@ pub(crate) fn start() -> bool {
     .is_some()
 }
 
-/// Whether the item is registered with a watcher that has a host to draw it.
 pub(crate) fn available() -> bool {
     let Some(Some(tray)) = TRAY.get() else {
         return false;
@@ -709,10 +649,8 @@ pub(crate) fn show(status: Status) {
     );
 }
 
-/// Linux has no Dock to leave: the window is simply closed and opened.
 pub(crate) fn foreground(_: bool) {}
 
-/// The window manager gives the keyboard back when a window closes.
 pub(crate) fn hide(_: bool) {}
 
 #[cfg(test)]
@@ -737,7 +675,6 @@ mod tests {
 
     #[test]
     fn a_half_transparent_pixel_is_given_back_its_colour() {
-        // 50% alpha premultiplied: the colour (128, 64, 0) was halved to (64, 32, 0).
         assert_eq!(argb([64, 32, 0, 128]), [128, 128, 64, 0]);
         assert_eq!(argb([0, 0, 0, 0]), [0, 0, 0, 0]);
         assert_eq!(argb([1, 2, 3, 255]), [255, 1, 2, 3]);
@@ -785,7 +722,6 @@ mod tests {
         Duration::from_secs(n)
     }
 
-    /// A link that is up, as of `t0`.
     fn up_link() -> Link {
         let mut link = Link::default();
         let t0 = Instant::now();

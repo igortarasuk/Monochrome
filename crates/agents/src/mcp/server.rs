@@ -884,12 +884,8 @@ pub fn tools_match_methods() -> Result<(), String> {
     }
 }
 
-/// Parameters the rpc takes from the helper subcommands and no model may pass, so no tool offers
-/// them: `tool-exec` names where a revealed value goes.
 const RPC_ONLY: &[(&str, &str)] = &[("secret.reveal", "into")];
 
-/// The caller-visible parameters of a method (`session` and `token` are added by the server)
-/// against the tool's schema: same names, same required ones.
 pub(crate) fn parameters_differ(
     method: &proto::Method,
     schema: &serde_json::Map<String, Value>,

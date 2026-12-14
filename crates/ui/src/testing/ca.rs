@@ -1,6 +1,3 @@
-//! A sync server's CA and its server certificate, built the way the server builds them, without
-//! linking the server.
-
 use rcgen::{
     BasicConstraints, CertificateParams, CidrSubnet, DnType, ExtendedKeyUsagePurpose,
     GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints,
