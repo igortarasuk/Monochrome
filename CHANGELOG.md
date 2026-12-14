@@ -10,6 +10,13 @@ a minor release can contain breaking changes.
 
 ### Added
 
+- Sessions can be renamed, archived and deleted from a right press on their row. Delete asks first,
+  names the work that would be lost, and removes the row, the transcript and the worktree; an open
+  tab cannot be deleted and a working session cannot be archived. Deleting a project can take its
+  sessions with it.
+- Agents can read a Slack thread from a message link and post into a thread or a channel; every post
+  shows the exact text and where it goes, and is sent only after Allow.
+- Shift+Insert pastes in the composer, the editor and the terminal, like Ctrl+V.
 - Closing the window keeps Monochrome running in the tray (the menu bar on macOS, the
   StatusNotifierItem tray on Linux), so agents, shells and background refreshes go on. The tray
   menu reopens the window or quits. The icon shows when agents work and when one waits for an
@@ -20,6 +27,11 @@ a minor release can contain breaking changes.
 
 ### Changed
 
+- Starting Monochrome again shows the running window, also one closed to the tray, instead of
+  opening a second app.
+- A message goes out at once while the branch check runs beside it.
+- The agent's answer fills the transcript width, and table cells wrap inside their column instead
+  of being cut.
 - Agents prove their session to the app for every tool call that names it (secrets, memory, notes,
   reports, skills, Mono sessions, infra and Linear tools); a session id alone is no longer enough.
 - A database written by a newer Monochrome is refused instead of opened: the main and audit
@@ -32,6 +44,10 @@ a minor release can contain breaking changes.
 
 ### Fixed
 
+- The sprint planner accepts a parent created in the cycle that has no subtasks yet, and its own
+  estimate no longer counts toward its day; Calendar → Plan week accepts it as well.
+- Monochrome started from inside an agent session no longer sends its own traffic through that
+  session's proxy.
 - Secrets in task and session titles, prompts, review comments, skills and infrastructure notes
   are masked again where only the dropped heuristics used to catch them: `--private-key 0x…` and
   other secret flags followed by a space, keys such as `SIGNING_KEY`, `VALIDATOR_KEY`, `MNEMONIC`,
