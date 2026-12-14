@@ -210,18 +210,6 @@ fn meta_text<'a>(l: Look, s: String, tone: u32) -> iced::widget::Text<'a> {
         .wrapping(Wrapping::None)
 }
 
-#[cfg(test)]
-pub(crate) fn row_view<'a, M: Clone + 'a>(
-    l: Look,
-    r: &'a SessionRow,
-    width: f32,
-    selected: bool,
-    press: M,
-    drop: Option<M>,
-) -> Element<'a, M> {
-    row_view_named(l, r, width, (selected, press), drop, None)
-}
-
 pub(crate) fn row_view_named<'a, M: Clone + 'a>(
     l: Look,
     r: &'a SessionRow,
@@ -317,6 +305,17 @@ pub(crate) mod tests {
     use super::*;
     use crate::kit::row::{meta_line, row3};
     use crate::testing::simulator;
+
+    pub(crate) fn row_view<'a, M: Clone + 'a>(
+        l: Look,
+        r: &'a SessionRow,
+        width: f32,
+        selected: bool,
+        press: M,
+        drop: Option<M>,
+    ) -> Element<'a, M> {
+        row_view_named(l, r, width, (selected, press), drop, None)
+    }
 
     fn foot(r: &SessionRow) -> String {
         let parts = foot_parts(r);
