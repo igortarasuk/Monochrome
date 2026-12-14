@@ -195,7 +195,7 @@ pub(crate) fn create_with(
         &cycle.id,
         state_id,
         items,
-        &doc.parents(),
+        &doc.parents_for(items),
     );
     Ok(made
         .into_iter()

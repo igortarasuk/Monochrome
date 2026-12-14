@@ -146,7 +146,16 @@ fn identifier_order(a: &str, b: &str) -> Ordering {
 pub const WEEK_DAYS: usize = 5;
 
 pub fn week_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZone) -> Plan {
-    let mut plan = build_plan(cycle, issues, zone);
+    week_plan_named(cycle, issues, zone, &[])
+}
+
+pub fn week_plan_named(
+    cycle: Option<&Cycle>,
+    issues: &[SprintIssue],
+    zone: &LocalZone,
+    named: &[&str],
+) -> Plan {
+    let mut plan = build_plan_named(cycle, issues, zone, named);
     for day in plan.days.split_off(plan.days.len().min(WEEK_DAYS)) {
         plan.unscheduled.extend(day.issues);
     }
@@ -154,6 +163,15 @@ pub fn week_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZone
 }
 
 pub fn build_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZone) -> Plan {
+    build_plan_named(cycle, issues, zone, &[])
+}
+
+fn build_plan_named(
+    cycle: Option<&Cycle>,
+    issues: &[SprintIssue],
+    zone: &LocalZone,
+    named: &[&str],
+) -> Plan {
     let mut sorted: Vec<&SprintIssue> = issues.iter().collect();
     sorted.sort_by(|a, b| identifier_order(&a.identifier, &b.identifier));
     let mut days: Vec<Day> = cycle
@@ -174,7 +192,7 @@ pub fn build_plan(cycle: Option<&Cycle>, issues: &[SprintIssue], zone: &LocalZon
         done_hours: 0,
     };
     for issue in sorted {
-        if issue.child_count > 0 {
+        if issue.child_count > 0 || named.contains(&issue.identifier.as_str()) {
             plan.parents.push(issue.clone());
             continue;
         }

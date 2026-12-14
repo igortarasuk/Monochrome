@@ -47,6 +47,13 @@ pub fn hours_of(plan: &Plan) -> BTreeMap<Date, u32> {
     plan.days.iter().map(|d| (d.date, d.hours)).collect()
 }
 
+pub fn named_parents(items: &[Item]) -> Vec<&str> {
+    items
+        .iter()
+        .filter_map(|i| i.parent_identifier.as_deref())
+        .collect()
+}
+
 pub fn parents_of(plan: &Plan, issues: &[SprintIssue]) -> Vec<Parent> {
     plan.parents
         .iter()

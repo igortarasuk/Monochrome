@@ -5,8 +5,8 @@ use mono_core::rules::linear_flow::{
     close_warnings, due_on_create, estimate_choice, keep_plan_marker, parse_due, ticked,
     tightened_due,
 };
-use mono_core::rules::plan_draft::{Item, check, hours_of, parents_of, weekdays_of};
-use mono_core::rules::sprint::{format_date, parse_date, week_plan};
+use mono_core::rules::plan_draft::{Item, check, hours_of, named_parents, parents_of, weekdays_of};
+use mono_core::rules::sprint::{format_date, parse_date, week_plan_named};
 use mono_core::zone::LocalZone;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -1095,7 +1095,6 @@ pub fn plan_rows(
     if rows.is_empty() {
         return Err(invalid("the plan has no items"));
     }
-    let week = week_plan(Some(cycle), &sprint.issues, zone);
     let mut problems: Vec<(usize, String)> = Vec::new();
     let mut items = Vec::new();
     for (ix, row) in rows.into_iter().enumerate() {
@@ -1121,6 +1120,7 @@ pub fn plan_rows(
             label_ids,
         });
     }
+    let week = week_plan_named(Some(cycle), &sprint.issues, zone, &named_parents(&items));
     let verdict = check(
         &items,
         &weekdays_of(&week),
