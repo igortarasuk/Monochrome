@@ -21,8 +21,6 @@ use crate::store::{
 const AT: time::OffsetDateTime = datetime!(2026-11-14 09:00:00 UTC);
 const FAKE: &str = "abc123fake";
 
-/// Columns of the schema that do not hold free text, each with one word of why. Columns are
-/// `name:why` pairs.
 const NOT_FREE_TEXT: &[(&str, &str)] = &[
     (
         "repo",
@@ -148,11 +146,7 @@ const NOT_FREE_TEXT: &[(&str, &str)] = &[
     ("vector", "kind:enum"),
 ];
 
-/// Text columns that hold free text and are not masked yet. Frozen: it may only shrink.
-const NOT_YET: &[(&str, &str)] = &[
-    // the sync envelope; its text is masked before it is built, the rest is key material
-    ("share", "body"),
-];
+const NOT_YET: &[(&str, &str)] = &[("share", "body")];
 const NOT_YET_COUNT: usize = 1;
 
 const PRECISE: &[(&str, &str)] = &[
@@ -175,7 +169,6 @@ const PRECISE: &[(&str, &str)] = &[
     ("mono_run", "prompt:prompt error:shown"),
 ];
 
-/// Registered columns no store function writes yet.
 const NO_WRITER: &[&str] = &["mono_schedule.prompt"];
 
 fn words(list: &str) -> impl Iterator<Item = &str> {
@@ -489,7 +482,6 @@ fn node(text: &str) -> InfraNode {
 
 type Probe = fn(&Fx, &str);
 
-/// One real writer path per registered column, each handed a fake secret.
 fn probes() -> Vec<(&'static str, Probe)> {
     vec![
         ("task.title", |f, t| {

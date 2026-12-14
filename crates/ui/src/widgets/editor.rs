@@ -427,7 +427,6 @@ pub(crate) fn key_action(
     }
     match key {
         keyboard::Key::Named(named) => match named {
-            // A modified Enter is an app chord (Zoom, Open file).
             Named::Enter if !m.command() && !m.alt() => cmd(Command::Newline),
             Named::Tab if m.shift() => cmd(Command::Outdent),
             Named::Tab => cmd(Command::Indent),

@@ -27,8 +27,6 @@ fn style(l: Look) -> container::Style {
     }
 }
 
-/// A raised panel with a one-pixel outline in `tone` and no shadow: a question the app asks, an
-/// approval, a notice that wants an answer. The caller sets an id or a width if it needs one.
 pub(crate) fn outlined<'a, M: 'a>(
     l: Look,
     tone: u32,

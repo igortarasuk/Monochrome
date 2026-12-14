@@ -24,7 +24,6 @@ pub type LinearClient = Arc<dyn Fn() -> Result<(Client, LinearSettings), String>
 pub struct LinearAccess {
     pub client: LinearClient,
     pub path_env: OsString,
-    /// Where the classifier child runs.
     pub temp_dir: PathBuf,
     pub zone: LocalZone,
 }

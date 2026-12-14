@@ -156,8 +156,6 @@ fn render(lines: &[Vec<&str>], kept: &[usize]) -> String {
     parts.join("\n\n")
 }
 
-/// Names, titles, branches and paths the agent acts on: masked where a secret is certain, so a
-/// hash or an id in them reaches the agent whole.
 fn one_line(text: &str) -> String {
     precise(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }

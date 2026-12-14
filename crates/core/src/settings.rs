@@ -1182,8 +1182,6 @@ impl Settings {
         })
     }
 
-    /// Writes one setting. The redaction rule list is refused: it changes only through
-    /// [`edit_rules`] and [`edit_rules_marked`], which hold the write lock around the read.
     pub fn write(&self, scope: &Scope, setting: Setting, value: &Parsed) -> Result<()> {
         if setting == Setting::AuditRules {
             return Err(Error::Invalid(format!(
@@ -1304,7 +1302,6 @@ fn apply(
     Ok(())
 }
 
-/// For tests of how a reader treats a row that stopped parsing: a typed write would refuse it.
 #[cfg(any(test, feature = "test-support"))]
 impl Setting {
     pub fn plant(self, conn: &rusqlite::Connection, text: &str) -> store::Result<()> {

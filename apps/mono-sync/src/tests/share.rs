@@ -188,7 +188,6 @@ fn record(
     )
     .unwrap()[0]
         .clone();
-    // The store masks what it is given; these tests need a row written before it did.
     d.store
         .conn()
         .execute(

@@ -168,8 +168,6 @@ fn the_log_day_follows_the_zone_through_a_dst_switch() {
     let at = |t: OffsetDateTime| MIDNIGHT.store(t.unix_timestamp(), Ordering::SeqCst);
     at(datetime!(2026-10-25 12:00 UTC));
     daily.put(b"noon\n");
-    // 21:30 UTC is 23:30 in winter time: still the 25th. A fixed +03:00 read in
-    // summer would call it 00:30 on the 26th and rotate an hour and a half early.
     at(datetime!(2026-10-25 21:30 UTC));
     daily.put(b"late\n");
     assert_eq!(daily.today(), date!(2026 - 10 - 25));

@@ -1,19 +1,13 @@
-//! Whether a key or flag name names a secret: the one reading `assign` and `pass-arg` share.
-
 use super::Surface;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tier {
-    /// Names a secret: any value that is not a placeholder is one.
     Name,
-    /// Ends like a secret name (`mytoken`, `Authorization`).
     Ending,
-    /// Names something that may be key material (`*_key`, `seed`, `salt`): the value decides.
     Key,
     Other,
 }
 
-/// The names the wire has always read; the wire keeps exactly these.
 const WIRE_NAMES: [&str; 20] = [
     "pass",
     "passwd",
@@ -65,7 +59,6 @@ const MORE_NAMES: [&str; 25] = [
     "recovery_phrase",
 ];
 
-/// A last part that says the value is about the secret, not the secret.
 const ABOUT: [&str; 32] = [
     "path", "file", "filename", "dir", "url", "uri", "endpoint", "host", "port", "type", "mode",
     "id", "name", "ttl", "timeout", "expiry", "expires", "length", "len", "size", "count",
@@ -73,10 +66,8 @@ const ABOUT: [&str; 32] = [
     "method", "scope",
 ];
 
-/// The same for a flag, which also names how the secret arrives (`--password-stdin`).
 const FLAG_ABOUT: [&str; 6] = ["stdin", "cmd", "command", "prompt", "var", "policy"];
 
-/// The legacy flag words the wire keeps.
 const WIRE_FLAG: [&str; 8] = [
     "pass",
     "password",
@@ -106,10 +97,8 @@ const ENDINGS: [&str; 10] = [
     "bearer",
 ];
 
-/// Last parts whose value is a secret only when it looks like key material.
 const VALUED: [&str; 7] = ["key", "seed", "salt", "cookie", "sig", "phrase", "words"];
 
-/// What comes before a last `key` in names that are public by nature.
 const PUBLIC: [&str; 24] = [
     "public",
     "pub",
@@ -137,7 +126,6 @@ const PUBLIC: [&str; 24] = [
     "i18n",
 ];
 
-/// Last parts under which a mnemonic is looked for besides a secret name.
 const WORDS: [&str; 4] = ["mnemonic", "seed", "phrase", "words"];
 
 pub(crate) fn parts(key: &str) -> Vec<String> {
@@ -169,8 +157,6 @@ fn has(ps: &[String], names: &[&str]) -> bool {
     })
 }
 
-/// How a key (`flag` false) or a command-line flag (`flag` true) ranks. The wire reads only the
-/// names it always read; the archive and precise surfaces read the full definition.
 pub(crate) fn rank(name: &str, surface: Surface, flag: bool) -> Tier {
     let name = name.trim_start_matches('-');
     match (surface, flag) {
@@ -236,8 +222,6 @@ fn full(name: &str, flag: bool) -> Tier {
     }
 }
 
-/// Whether a mnemonic is looked for after a name of this rank: off the wire, under a secret name
-/// or one that holds words (`mnemonic`, `seed`, `phrase`, `words`).
 pub(crate) fn holds_words(name: &str, rank: Tier, surface: Surface) -> bool {
     surface != Surface::Wire
         && (rank == Tier::Name
@@ -246,9 +230,6 @@ pub(crate) fn holds_words(name: &str, rank: Tier, surface: Surface) -> bool {
                 .is_some_and(|l| WORDS.contains(&l.as_str())))
 }
 
-/// A value that looks like key material: hex of 32 or more digits (not 40, a commit sha or with
-/// `0x` an address), base64 or base58 of 32 or more with upper and lower case and digits, or a
-/// quoted word of 16 or more with letters and digits.
 pub(crate) fn key_material(value: &str, quoted: bool) -> bool {
     let hex = value.strip_prefix("0x").unwrap_or(value);
     if hex.bytes().all(|c| c.is_ascii_hexdigit()) {

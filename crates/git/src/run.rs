@@ -57,9 +57,6 @@ impl Git {
         }
     }
 
-    /// Git from the process `PATH`. The one read of the environment below the binaries, left for
-    /// `mono-sync` and the tests (frozen in the architecture tests); a caller that has the boot
-    /// `PATH` uses `locate_in`.
     #[allow(
         clippy::disallowed_methods,
         reason = "frozen: callers without a boot value"
@@ -75,7 +72,6 @@ impl Git {
             .ok_or(GitError::NotFound)
     }
 
-    /// The configured binary, or git on `path` when none is configured.
     pub fn resolve(configured: &str, path: &std::ffi::OsStr) -> Result<Self, GitError> {
         if configured.is_empty() {
             return Self::locate_in(path);
@@ -186,8 +182,6 @@ impl Git {
     }
 }
 
-/// For git and for the tools that run git underneath (gh, glab, claude, linters): no prompt,
-/// the C locale, no repository inherited from the parent.
 pub fn git_environment(program: Program) -> Program {
     let quiet = program
         .with_env("GIT_TERMINAL_PROMPT", "0")

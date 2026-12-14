@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use crate::proto::Target;
 
-/// The verbs a device runs; the server's verbs and the binary's usage text live with the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Join {
@@ -86,7 +85,6 @@ impl Flags {
     }
 }
 
-/// `None` when `verb` is not a device verb.
 pub fn parse(verb: &str, f: &Flags) -> Option<Result<Command, String>> {
     device(verb, f).transpose()
 }
@@ -155,7 +153,6 @@ fn device(verb: &str, f: &Flags) -> Result<Option<Command>, String> {
     }))
 }
 
-/// `client-stop` and `status`: the verbs that read the local queue only.
 pub fn local(cmd: &Command) -> anyhow::Result<String> {
     Ok(match cmd {
         Command::Stop { dir } => {

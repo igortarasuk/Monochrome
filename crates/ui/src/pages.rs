@@ -69,7 +69,6 @@ impl Page {
     }
 }
 
-/// What a page is built from.
 pub(crate) struct Env {
     pub(crate) pool: Pool,
     pub(crate) db: Option<PathBuf>,
@@ -78,7 +77,6 @@ pub(crate) struct Env {
     pub(crate) bus: Bus,
 }
 
-/// What the shell knows about projects, read-only, for a page's hooks.
 #[derive(Clone, Copy)]
 pub(crate) struct Roster<'a> {
     rail: &'a RailModel,
@@ -107,8 +105,6 @@ impl<'a> Roster<'a> {
     }
 }
 
-/// The page's standing in the window after one message. `was` and `now` say whether its tab was
-/// in front before and after; `covered` that an overlay is up.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stage {
     pub(crate) was: bool,
@@ -122,7 +118,6 @@ pub(crate) struct Keys<'a> {
     pub(crate) overlay: bool,
 }
 
-/// What a page asks the shell to do, because the shell owns the other side of it.
 #[derive(Clone, Debug)]
 pub(crate) enum Ask {
     Jump { repo: RepoId, branch: String },
@@ -185,12 +180,9 @@ impl<M: Send + 'static> Step<M> {
     }
 }
 
-/// The contract between the shell and one page. A page implements the hooks it has an opinion
-/// about; the rest do nothing.
 pub(crate) trait Host {
     type Msg: Clone + std::fmt::Debug + Send + 'static;
 
-    /// When the tab is in front, the page owns the keys and the workspace behind it stays quiet.
     const COVERS: bool = false;
 
     fn build(env: &Env) -> Self;
@@ -201,10 +193,8 @@ pub(crate) trait Host {
 
     fn handle(&mut self, msg: Self::Msg, at: Roster<'_>) -> Step<Self::Msg>;
 
-    /// The tab was opened or brought forward by the user.
     fn opened(&mut self, at: Roster<'_>, who: &Profiled) -> Step<Self::Msg>;
 
-    /// The window's profile changed; `shown` says whether this page is in front.
     fn profile(&mut self, _who: &Profiled, _shown: bool) -> Step<Self::Msg> {
         Step::none()
     }
@@ -225,7 +215,6 @@ pub(crate) trait Host {
         None
     }
 
-    /// The message Escape sends while this page is in front and no overlay is up.
     fn escape(&self) -> Option<Self::Msg> {
         None
     }
@@ -254,7 +243,6 @@ pub(crate) fn menu_key(chord: &Chord) -> Option<menu::Key> {
     }
 }
 
-/// The profile directory a page filters its rows by; none when it reads every profile.
 pub(crate) fn profile_dir(who: &Profiled) -> Option<String> {
     match who {
         Profiled::Only(dir) => dir.clone(),
@@ -262,8 +250,6 @@ pub(crate) fn profile_dir(who: &Profiled) -> Option<String> {
     }
 }
 
-/// The one place pages are listed: a `Page`, the field that holds its view, the view. Everything
-/// the shell does for every page, it does here.
 macro_rules! registry {
     ($($page:ident $field:ident: $view:ty),+ $(,)?) => {
         #[derive(Clone, Debug)]

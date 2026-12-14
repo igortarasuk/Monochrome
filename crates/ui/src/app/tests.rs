@@ -3476,7 +3476,6 @@ mod forge {
     #[test]
     fn the_app_subscribes_to_the_pipeline_cache() {
         let (app, _rt) = super::app();
-        // The tray menu's events are the seventh.
         assert_eq!(app.subscription().units(), 7);
     }
 

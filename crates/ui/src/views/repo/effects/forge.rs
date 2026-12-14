@@ -1,6 +1,3 @@
-//! Effects that talk to the forge: whether it is reachable, and pushing a branch to open a merge
-//! request.
-
 use iced::Task;
 use mono_agents::forge::RunnerFor;
 

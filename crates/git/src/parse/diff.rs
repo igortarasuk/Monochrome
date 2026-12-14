@@ -42,7 +42,6 @@ pub struct Hunk {
     pub lines: Vec<Line>,
 }
 
-/// What a file shows in place of hunks when it has none to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
     Text,

@@ -46,8 +46,6 @@ pub(crate) struct AgentTab {
     pub(super) pid: Option<u32>,
     pub(crate) commands: Vec<String>,
     pub(super) run: u64,
-    /// Counts the times this tab began starting; a start result carries the
-    /// value it was launched under so a stale one is recognised on arrival.
     pub(super) launch: u64,
     pub(crate) choice: Choice,
     pub(crate) picked: bool,

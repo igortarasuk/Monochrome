@@ -1,11 +1,3 @@
-//! A diff over the whole-output cap, shown without the files that are over the per-file cap.
-//!
-//! When git prints more than [`Caps::diff`], the changed paths are listed with `--raw` (bounded
-//! by the number of files), the blob size of each side is asked from `cat-file`, and the diff is
-//! run again with the oversized paths excluded. Each excluded file comes back as a [`FileDiff`]
-//! marked [`Content::TooLarge`], in the place git listed it. Whenever the smaller diff cannot be
-//! matched with the listing, the outcome stays [`TooLarge`] for the whole output.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -19,22 +11,18 @@ use crate::run::{Git, LOCAL};
 const GLOBAL: [&str; 3] = ["-c", "core.quotePath=false", "--no-optional-locks"];
 const RAW: [&str; 3] = ["--raw", "-z", "--no-abbrev"];
 
-/// The command that prints the diff and the one that lists its paths, each without the `--`.
 pub(crate) struct Plan<'a> {
     full: Vec<&'a str>,
     list: Vec<&'a str>,
     work_tree: bool,
 }
 
-/// The options of the listing: the diff's own, except the context that would ask for a patch.
 pub(crate) fn list_options() -> Vec<&'static str> {
     let own = DIFF_OPTS.into_iter().filter(|o| *o != CONTEXT_ARG);
     RAW.into_iter().chain(own).collect()
 }
 
 impl<'a> Plan<'a> {
-    /// `rest`: what follows the diff options (revisions, `--cached`). `work_tree`: the new side
-    /// of the diff is the files on disk, whose ids git does not print.
     pub(crate) fn new(
         (full_head, list_head): (&[&'a str], &[&'a str]),
         rest: &[&'a str],
@@ -61,12 +49,9 @@ struct Trimmed {
     whole: TooLarge,
 }
 
-/// How the files of the smaller diff and the left-out ones interleave.
 pub(crate) struct Order(Option<Trimmed>);
 
 impl Order {
-    /// The files git printed with the left-out ones put back, or the whole-output outcome when
-    /// the printed files are not the listed ones.
     pub(crate) fn apply(self, printed: Vec<FileDiff>) -> Result<Vec<FileDiff>, ReadError> {
         let Some(Trimmed { slots, whole }) = self.0 else {
             return Ok(printed);
@@ -122,7 +107,6 @@ pub(crate) fn fetch(
     })
 }
 
-/// The file a one-path diff over the cap stands for, or `None` when it cannot be told.
 pub(crate) fn one_file(
     (git, cwd): (&Git, &Path),
     list: &[&str],
@@ -185,7 +169,6 @@ fn left_out(change: Change, caps: Caps) -> FileDiff {
     }
 }
 
-/// Per change, whether either side is over `cap` bytes. `None` when the sizes cannot be read.
 fn oversized(
     (git, cwd): (&Git, &Path),
     changes: &[Change],

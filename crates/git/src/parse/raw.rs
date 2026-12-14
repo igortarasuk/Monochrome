@@ -1,5 +1,3 @@
-//! `git diff --raw -z --no-abbrev`: one record per changed path, with blob ids and no content.
-
 use super::{ParseError, Result};
 use crate::parse::diff::FileStatus;
 
@@ -12,8 +10,6 @@ pub struct Side {
 }
 
 impl Side {
-    /// The blob this side names, or `None` when there is no file, the id was not computed
-    /// (a work tree file) or it is a submodule commit.
     pub fn blob(&self) -> Option<&str> {
         let named = !self.id.is_empty() && self.id.bytes().any(|b| b != b'0');
         (named && self.mode != SUBMODULE).then_some(&self.id)
@@ -33,9 +29,6 @@ pub struct Change {
     pub new_path: Option<String>,
 }
 
-/// The records of a raw listing. Anything git can print that a diff shows differently from one
-/// record (a type change, an unmerged path) is an error, so a caller cannot pair records with
-/// diff entries by position.
 pub fn parse_raw(input: &[u8]) -> Result<Vec<Change>> {
     let invalid = |value: &[u8]| ParseError::Invalid {
         what: "raw diff record",

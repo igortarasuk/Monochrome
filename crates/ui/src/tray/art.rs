@@ -1,19 +1,12 @@
-//! The tray icon as pixels: the four lines of the app mark, drawn for one mood.
-
-/// What the icon says about the agents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mood {
     Idle,
-    /// An agent works; the phase picks the line that is lit.
     Working(u8),
-    /// An agent waits for an answer.
     Asking,
 }
 
-/// How the pixels are coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ink {
-    /// Black with alpha only: the menu bar tints it (macOS template image).
     #[cfg_attr(
         not(target_os = "macos"),
         allow(
@@ -22,11 +15,9 @@ pub(crate) enum Ink {
         )
     )]
     Template,
-    /// The app mark on its own dark tile: readable on a light and on a dark panel.
     Tile,
 }
 
-/// The mark is drawn in the 128 unit box of `assets/app/monochrome.svg`.
 const BOX: f32 = 128.0;
 const STROKE: f32 = 11.0;
 const LINES: [(f32, f32, f32); 4] = [
@@ -69,10 +60,8 @@ fn in_tile(x: f32, y: f32) -> bool {
     dx * dx + dy * dy <= TILE_RADIUS * TILE_RADIUS
 }
 
-/// The template has no tile around the mark, so its lines are drawn larger.
 const TEMPLATE_ZOOM: f32 = 1.3;
 
-/// Colour and strength of one sample point, front layer first.
 fn sample(x: f32, y: f32, mood: Mood, ink: Ink) -> Option<([u8; 3], f32)> {
     if mood == Mood::Asking && in_dot(x, y) {
         return Some(match ink {
@@ -108,7 +97,6 @@ fn sample(x: f32, y: f32, mood: Mood, ink: Ink) -> Option<([u8; 3], f32)> {
     (ink == Ink::Tile && in_tile(x, y)).then_some((TILE, 1.0))
 }
 
-/// The icon as `size` by `size` RGBA pixels with premultiplied alpha, top row first.
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,

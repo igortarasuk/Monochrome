@@ -46,8 +46,6 @@ fn keep(text: &str, s: usize, e: usize) -> bool {
         && !v.contains("****")
 }
 
-/// The secret a flag carries. The flag's name decides, read as `assign` reads a key; the wire
-/// keeps its own narrower reading.
 fn flagged(text: &str, c: &Captures<'_>, rank: Tier) -> Option<(usize, usize)> {
     let (s, e, quoted) = value_of(c, 2)?;
     let secret = match rank {

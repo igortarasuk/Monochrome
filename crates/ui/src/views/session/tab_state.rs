@@ -4,7 +4,6 @@ use super::SessionView;
 use super::model::TabId;
 use crate::clipboard;
 
-/// Where the transcript was left when the tab was last shown.
 #[derive(Clone, Copy)]
 pub(super) enum Place {
     End,
@@ -24,8 +23,6 @@ impl Place {
     }
 }
 
-/// What the view keeps for one tab besides the model. Closing the tab drops
-/// the whole struct, so nothing of a closed tab outlives it.
 #[derive(Default)]
 pub(super) struct TabState {
     pub(super) composer: Option<text_editor::Content>,

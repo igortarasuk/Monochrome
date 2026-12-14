@@ -1,6 +1,3 @@
-//! Effects that act on the screen, not on a job: keyboard focus, scrolling a list to a row, and
-//! the clipboard.
-
 use iced::Task;
 
 use crate::views::repo::model::Focus;
@@ -41,8 +38,6 @@ impl RepoView {
         self.search_list.reveal(row, n)
     }
 
-    /// The absolute path of `rel` in the project (the project itself for an empty one) on the
-    /// clipboard.
     pub(super) fn copy_path(&self, rel: &str) -> Task<Msg> {
         match &self.session {
             Some(s) if rel.is_empty() => iced::clipboard::write(s.root.display().to_string()),

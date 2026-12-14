@@ -64,7 +64,6 @@ const LADDER: Ladder = Ladder {
     steps: &[Step::Sql(SCHEMA)],
 };
 
-/// A failure of the profile's sync queue database; the driver's error type stays in this module.
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct Error(#[from] rusqlite::Error);

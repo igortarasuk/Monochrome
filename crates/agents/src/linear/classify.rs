@@ -56,7 +56,6 @@ pub fn parse(stdout: &[u8]) -> Option<(String, Vec<String>)> {
 #[derive(Clone, Debug)]
 pub struct Claude {
     pub runner: Program,
-    /// The directory the one-shot child runs in.
     pub cwd: PathBuf,
 }
 

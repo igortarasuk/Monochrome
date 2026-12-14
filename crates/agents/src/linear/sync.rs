@@ -301,9 +301,6 @@ pub fn pull(store: &Store, client: &Client) -> Result<PullReport> {
     Ok(report)
 }
 
-/// A pull masks with the built-in rules only; `remask::all` also masks vault values. A stored text
-/// that is the remote one with more of it masked is kept, so a pull does not put a vault value
-/// back.
 fn keep_masked(remote: &mut String, stored: &str) {
     if *remote != stored && masks_further(stored, remote) {
         stored.clone_into(remote);
@@ -317,8 +314,6 @@ enum Glyph {
     Any,
 }
 
-/// Whether `stored` is `remote` with spans masked: each run of `*` whose length is a mask class
-/// multiple (8) stands for one or more characters.
 fn masks_further(stored: &str, remote: &str) -> bool {
     let mut pattern = Vec::new();
     let chars: Vec<char> = stored.chars().collect();

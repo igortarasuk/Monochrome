@@ -1,6 +1,3 @@
-//! Effects that read or change the repository: the snapshot jobs on their lanes, operations and
-//! panel steps, history reads, blame, attach and the stash list.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 

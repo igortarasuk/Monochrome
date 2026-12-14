@@ -123,14 +123,10 @@ fn side_lines(doc: &DiffDoc, fi: usize, side: CommentSide, start: usize) -> Vec<
     out
 }
 
-/// The text of a diff line or hunk head as the store keeps it: masked for the precise surface, so
-/// an ordinary line is unchanged and only a line that holds a secret differs. Every comparison of
-/// a stored copy with the live diff goes through here.
 fn masked(text: &str) -> String {
     Redacted::precise(text).into_string()
 }
 
-/// The live diff lines, each masked at most once and only when a comparison reaches it.
 struct Live<'d> {
     doc: &'d DiffDoc,
     lines: Vec<OnceCell<String>>,
@@ -151,7 +147,6 @@ impl<'d> Live<'d> {
     }
 }
 
-/// What a comment looks for, masked like the live side.
 struct Wanted {
     anchor: String,
     before: Option<String>,

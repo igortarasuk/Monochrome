@@ -13,8 +13,6 @@ pub(crate) fn hot(status: button::Status) -> bool {
     matches!(status, button::Status::Hovered | button::Status::Pressed)
 }
 
-/// The shell of every borderless button and row face: `fill` (or nothing) behind `ink`, on the
-/// row radius. A style that needs more starts from this and overrides the field.
 pub(crate) fn flat(l: Look, fill: Option<u32>, ink: u32) -> button::Style {
     button::Style {
         background: fill.map(|f| color(f).into()),

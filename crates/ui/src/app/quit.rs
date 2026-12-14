@@ -55,8 +55,6 @@ impl App {
         Task::perform(wait, |_| ()).discard().chain(iced::exit())
     }
 
-    /// Closing the window leaves the app in the tray when there is one; without a tray the
-    /// window is all there is, and closing it quits.
     pub(super) fn close_requested(&mut self) -> Task<Message> {
         if self.tray.is_up() && self.quit.is_none() {
             return self.close_to_tray();
@@ -64,7 +62,6 @@ impl App {
         self.quit_requested()
     }
 
-    /// Quits, after asking about unsaved files in the window.
     pub(super) fn quit_requested(&mut self) -> Task<Message> {
         if self.dirty_files().is_empty() {
             return self.exit();

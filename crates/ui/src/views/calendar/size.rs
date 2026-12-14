@@ -236,8 +236,6 @@ fn part_extra(l: Look, issue: &SprintIssue, room: f32) -> f32 {
     }
 }
 
-/// The room a card's body gets in a column of `room`: a card under a parent
-/// carries the parent's coloured line inside its left edge.
 pub(crate) fn body_room(doc: &SprintDoc, issue: &SprintIssue, room: f32) -> f32 {
     let lined = issue
         .parent_identifier

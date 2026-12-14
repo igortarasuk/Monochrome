@@ -186,8 +186,6 @@ pub fn diff_path(git: &Git, repo: &Path, path: &str, staged: bool) -> Result<Vec
     diff_path_within(git, repo, path, staged, Caps::STANDARD)
 }
 
-/// A diff over the cap is the file itself marked too large, so one path shows what a path
-/// among many does.
 pub(crate) fn diff_path_within(
     git: &Git,
     repo: &Path,
@@ -809,9 +807,6 @@ pub fn range_text(git: &Git, repo: &Path, base_ref: &str) -> RangeText {
     }
 }
 
-/// The patch, or a one-line note in its place when it is over [`limit::DIFF`] or could not be
-/// read, so the reader of the text can tell a skipped patch from an empty one. The caller keeps
-/// the head it needs.
 fn patch_text(git: &Git, repo: &Path, argv: &[&str], stat: &str) -> String {
     match limit::run::<ReadError>(git, repo, argv, LOCAL, ("the patch", limit::DIFF)) {
         Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),

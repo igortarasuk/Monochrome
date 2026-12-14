@@ -123,15 +123,12 @@ pub struct Refusal {
     pub reason: Option<Reason>,
 }
 
-/// Machine-readable cause of a refusal that a client acts on. Old servers do not send it and old
-/// clients ignore it (`Refusal` does not deny unknown fields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     OtherProfile,
     BadActor,
     OtherActor,
-    /// A reason a newer server sent that this client does not know.
     #[serde(other)]
     Unknown,
 }
@@ -146,8 +143,6 @@ impl Reason {
         }
     }
 
-    /// Compatibility: servers older than the `reason` field send only the text; this is the one
-    /// place that recognises it.
     pub fn from_legacy_text(text: &str) -> Option<Self> {
         [Self::OtherProfile, Self::BadActor, Self::OtherActor]
             .into_iter()

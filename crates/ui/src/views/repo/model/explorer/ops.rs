@@ -48,7 +48,6 @@ pub(crate) enum FsOp {
 }
 
 impl FsOp {
-    /// Where each path of a cut-paste lands, in the order it is moved.
     pub(crate) fn cut_targets(&self) -> Vec<(String, String)> {
         let FsOp::Paste {
             paths,
@@ -98,11 +97,7 @@ pub(crate) enum FsError {
     NoIgnoreFile(String),
     Died,
     Io(String),
-    /// A cut-paste that moved its first `moved` paths, then stopped on `cause`.
-    Partway {
-        moved: usize,
-        cause: Box<FsError>,
-    },
+    Partway { moved: usize, cause: Box<FsError> },
 }
 
 impl fmt::Display for FsError {

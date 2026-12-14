@@ -204,10 +204,6 @@ impl VirtualList {
         self.width
     }
 
-    /// The content width as it is with the scroll bar shown, shown or not.
-    /// The bar takes its room only while the content overflows, so a width
-    /// that sizes the content must not follow it: content sized to the wider
-    /// width can overflow, and sized to the narrower one fit, for ever.
     pub(crate) fn width_beside_bar(&self) -> Option<f32> {
         let bar = if self.barred {
             0.0

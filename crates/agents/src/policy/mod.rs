@@ -59,7 +59,6 @@ impl From<AddRuleError> for String {
     }
 }
 
-/// The rules and vault values of every session this run has started, merged: what masks the log.
 #[derive(Default)]
 struct LogRules {
     rules: Vec<Rule>,
@@ -99,17 +98,11 @@ impl Gatekeeper {
         }
     }
 
-    /// The accessor the log writer reads: the rules that mask the log now, or `None` before any
-    /// session has brought the engineer's rules and the vault's values (the built-in rules apply).
-    /// It holds only the small cell the rules are published to, never this gatekeeper, and a
-    /// call is one lock for one `Arc` clone: the rules are compiled when they change, not here.
     pub fn log_source(&self) -> impl Fn() -> Option<Arc<Rules>> + Send + Sync + 'static {
         let live = self.log_live.clone();
         move || live.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Adds rules (a rule of a known id replaces it) and values to what masks the log, then
-    /// publishes the rebuilt set. Values only accumulate, so a rotated value stays masked.
     fn learn_for_logs(&self, rules: &[Rule], values: &[Named]) {
         let failed = {
             let mut known = self.log.lock().unwrap_or_else(PoisonError::into_inner);

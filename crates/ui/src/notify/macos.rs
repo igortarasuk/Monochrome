@@ -193,7 +193,6 @@ pub(crate) fn show(notice: Notice) -> Receiver<Result<(), String>> {
     rx
 }
 
-/// Leaves a click on a notification for the next `drain_clicks`.
 pub(crate) fn queue_click(target: Target) {
     if let Ok(mut queue) = CLICKS.lock() {
         queue.push_back(target);

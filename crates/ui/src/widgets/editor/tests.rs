@@ -2186,7 +2186,6 @@ fn no_app_chord_is_also_taken_by_the_focused_editor_unless_it_is_listed() {
         .into_iter()
         .filter_map(|(_, c)| c)
         .collect();
-    // The quick overlay's chord lives with the app, outside the table.
     chords.push(crate::keymap::Chord::ctrl_shift(crate::keymap::Key::Char(
         ' ',
     )));

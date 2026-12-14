@@ -1,8 +1,3 @@
-//! The tray icon: where the app lives while its window is closed.
-//!
-//! The platform half owns the icon and its menu; this half is what the app sees: start it once,
-//! tell it what the agents do, and listen for what its menu and the desktop ask.
-
 pub(crate) mod art;
 
 use std::sync::Mutex;
@@ -12,7 +7,6 @@ use iced::futures::{Stream, StreamExt, stream};
 
 use art::Mood;
 
-/// What the agents of every open project do, as the icon shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Status {
     pub(crate) working: usize,
@@ -20,7 +14,6 @@ pub(crate) struct Status {
 }
 
 impl Status {
-    /// An answer is owed before work is shown: the first is the one that needs the engineer.
     pub(crate) fn mood(self, tick: u8) -> Mood {
         if self.asking > 0 {
             Mood::Asking
@@ -42,16 +35,11 @@ impl Status {
     }
 }
 
-/// What the icon's menu, or the desktop, asks of the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
     Open,
     Quit,
-    /// Something changed outside the app's messages: with no window open nothing else would
-    /// run the update that picks it up.
     Wake,
-    /// The tray went away and stayed away: a closed window has to come back, or the app is
-    /// out of reach.
     #[cfg_attr(
         not(target_os = "linux"),
         allow(dead_code, reason = "only a Linux panel can leave while the app runs")
@@ -74,7 +62,6 @@ impl Wire {
     }
 }
 
-/// From the menu's callbacks (D-Bus threads on Linux, `AppKit` on macOS) to the subscription.
 static WIRE: Mutex<Option<Wire>> = Mutex::new(None);
 
 fn send(event: Event) {
@@ -83,13 +70,10 @@ fn send(event: Event) {
     }
 }
 
-/// Runs an update from a native callback, such as a click on a notification.
 pub(crate) fn wake() {
     send(Event::Wake);
 }
 
-/// The receiver on loan to a subscription; it goes back to the wire when the stream is dropped,
-/// so a subscription started again still hears the menu.
 struct Lease(Option<UnboundedReceiver<Event>>);
 
 impl Drop for Lease {
@@ -102,7 +86,6 @@ impl Drop for Lease {
     }
 }
 
-/// The menu's requests; one subscription at a time holds the receiver.
 pub(crate) fn events() -> impl Stream<Item = Event> {
     let rx = WIRE
         .lock()
@@ -133,27 +116,22 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{available, foreground, hide, show, start};
 
-/// Puts the icon up. `false` when the desktop has no tray: the app then quits with its window.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn start() -> bool {
     false
 }
 
-/// Whether the icon is there now; the window is closed to it only then.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn available() -> bool {
     false
 }
 
-/// The platform animates the icon itself while an agent works.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn show(_: Status) {}
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn foreground(_: bool) {}
 
-/// `true` hands the keyboard back to the app used before once nothing of ours is on screen;
-/// `false` undoes that before a window of ours shows.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn hide(_: bool) {}
 

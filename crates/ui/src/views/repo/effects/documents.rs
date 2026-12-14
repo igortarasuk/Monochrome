@@ -1,6 +1,3 @@
-//! Effects for documents shown rendered instead of edited: PDF open, draw and upload to the
-//! renderer, and the parse and link check of a markdown preview.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 

@@ -16,7 +16,6 @@ async fn stopped() {
     }
 }
 
-/// The process environment, read once; nothing below `main` reads it.
 struct Environment {
     args: Vec<String>,
     home: Option<std::ffi::OsString>,

@@ -3510,8 +3510,6 @@ fn the_calendar_scene_keeps_the_header_in_one_row_and_each_card_in_its_day() {
             .iter()
             .filter(|s| s.text == ph(Ui::Copy) && s.bounds.y > heads[0].y)
             .count();
-        // Cards keep the scroll bar's room before the first report too, which makes the
-        // estimates a little taller: one card fewer fits the first frame than at the full width.
         assert!(cards >= 9, "{cfg:?}: the cycle's cards are drawn, {cards}");
     });
 }

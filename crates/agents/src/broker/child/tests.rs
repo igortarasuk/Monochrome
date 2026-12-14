@@ -5,8 +5,6 @@ use super::*;
 const PATH: &str = "/usr/bin:/bin";
 const WAIT: Duration = Duration::from_secs(10);
 
-/// Outer bound for a call that must end because the child group was killed, not because the
-/// grandchild's 30 s sleep ran out; wide enough for a loaded machine.
 const BEFORE_THE_SLEEP_ENDS: Duration = Duration::from_secs(25);
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {

@@ -300,9 +300,6 @@ fn work_span(git: &Git, repo: &Path, default: &str, tip: &str) -> Result<Vec<Str
     }
 }
 
-/// The commits a branch brought in, oldest first, with the files each touched: the merge that
-/// landed it on `default` when there is one, else everything since the fork point, else its tip
-/// alone. `None` when the branch exists neither locally nor on origin.
 pub fn branch_work(
     git: &Git,
     repo: &Path,

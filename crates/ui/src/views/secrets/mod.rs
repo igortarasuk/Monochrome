@@ -72,8 +72,6 @@ impl SecretsView {
         self.apply(model::Msg::Opened)
     }
 
-    /// Wipes a copied secret that is still waiting for its delayed clear,
-    /// when the clipboard still holds it. For the last moments of the app.
     pub(crate) fn clear_pending(&mut self) {
         for v in self.model.take_armed() {
             if let Cleared::Failed(why) = (self.clearer)(v.expose()) {

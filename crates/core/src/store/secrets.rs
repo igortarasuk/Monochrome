@@ -281,8 +281,6 @@ pub fn plain_clear(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.execute("DELETE FROM secret_value WHERE name = ?1", params![name])? > 0)
 }
 
-/// Runs `f` in one transaction with freed pages overwritten, so cleared plain values do not stay
-/// in the file.
 pub fn atomic_secure_delete<T, E: From<Error>>(
     conn: &Connection,
     f: impl FnOnce() -> std::result::Result<T, E>,

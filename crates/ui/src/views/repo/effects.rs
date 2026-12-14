@@ -1,8 +1,3 @@
-//! Runs the effects the model asks for. `RepoView::effect` is the table from an effect to the
-//! module of its area; the areas are `git`, `files`, `documents`, `search`, `forge`, `lint` and
-//! `screen`. An area function takes `Jobs`, the pool with the open session, plus the payload and
-//! whatever else it reads, not the view.
-
 mod documents;
 mod files;
 pub(super) mod forge;
@@ -22,8 +17,6 @@ use crate::pool::{Lane, Pool, Stale};
 
 pub(super) use lint::LintWiring;
 
-/// The jobs every snapshot reruns, each keyed by the snapshot generation. A newer snapshot
-/// supersedes the older job of the same lane that has not started.
 #[derive(Default)]
 pub(super) struct Lanes {
     tree: Lane,
@@ -33,8 +26,6 @@ pub(super) struct Lanes {
     committed: Lane,
 }
 
-/// Where a job runs: the pool, and the repository session it reads. Without a session a job that
-/// needs one is not started and its task is empty.
 pub(super) struct Jobs<'a> {
     pool: &'a Pool,
     session: Option<&'a Arc<Session>>,

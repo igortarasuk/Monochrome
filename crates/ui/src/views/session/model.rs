@@ -629,12 +629,10 @@ impl SessionModel {
             .collect()
     }
 
-    /// The start count a new start result must carry to still be wanted.
     pub(super) fn launch_of(&self, id: TabId) -> u64 {
         self.agent(id).map_or(0, |a| a.launch)
     }
 
-    /// Whether the tab began starting again since `launch` was handed out.
     pub(super) fn superseded(&self, id: TabId, launch: u64) -> bool {
         self.agent(id).is_some_and(|a| a.launch != launch)
     }

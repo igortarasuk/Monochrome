@@ -4465,7 +4465,6 @@ fn a_superseded_start_does_not_take_the_place_of_the_newer_one() {
         dirty_buffers: false,
     };
     let (mut v, h, id) = ended_session(&c);
-    // Settles everything except the start results, which are held back.
     let held = |v: &mut SessionView, msgs: Vec<Msg>| -> Vec<Msg> {
         let mut queue: std::collections::VecDeque<Msg> = msgs.into();
         let mut starts = Vec::new();

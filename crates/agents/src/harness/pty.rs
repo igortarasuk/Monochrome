@@ -99,7 +99,6 @@ pub(crate) struct Pty {
     group: Arc<Group>,
 }
 
-/// Called once, on the writer thread, when a queued line could not be written.
 pub(crate) type Undelivered = Box<dyn FnOnce(io::ErrorKind) + Send>;
 
 #[derive(Clone)]

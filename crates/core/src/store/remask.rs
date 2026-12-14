@@ -1,12 +1,3 @@
-//! The registry of columns that hold masked text, and the re-mask that walks it.
-//!
-//! A writer binds a registered column only through `Redacted`, built for the column's surface:
-//! `Precise` for text the product executes, compares, turns into names or shows as the
-//! engineer's own words, `Archive` for text that is only kept. When a rule or a vault value is
-//! added later, `all` masks what is stored again with the same surface. The test in `tests.rs`
-//! compares this registry with the schema, so a new text column has to be declared here or named
-//! as not free text.
-
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, params, params_from_iter};
@@ -19,19 +10,15 @@ const BATCH: usize = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
     Plain,
-    /// A JSON document; the values under these keys are text, every string when empty.
     Json(&'static [&'static str]),
-    /// A JSON list of command line words.
     Argv,
 }
 
-/// A column, how its text is laid out, and the surface its writers mask it for.
 pub(crate) type Column = (&'static str, Shape, Surface);
 
 pub(crate) struct Masked {
     pub(crate) table: &'static str,
     pub(crate) columns: &'static [Column],
-    /// The full-text index over the table; rebuilt after a change so the old tokens go too.
     pub(crate) index: Option<&'static str>,
 }
 
@@ -108,7 +95,6 @@ pub(crate) const MASKED: &[Masked] = &[
     plain("event", &[("body", Plain, Archive)]),
 ];
 
-/// What `all` changed: rows per table, only the tables that changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Remasked {
     tables: BTreeMap<&'static str, usize>,

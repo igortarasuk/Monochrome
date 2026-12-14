@@ -20,8 +20,6 @@ pub struct Team<'a> {
     pub audit: Option<&'a dyn Trail>,
 }
 
-/// Publishes every team item that waits, one run at a time in the process. `rules_for` compiles the
-/// redaction rules of a repository; a repository whose rules are not ready yet waits for the next run.
 pub fn publish_team(
     team: &Team<'_>,
     rules_for: impl Fn(RepoId) -> Result<Rules, String>,
