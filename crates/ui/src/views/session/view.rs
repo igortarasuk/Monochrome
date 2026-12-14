@@ -573,6 +573,9 @@ pub(super) fn composer_keys(id: TabId, suggesting: bool, kp: KeyPress) -> Option
     if shift_insert || (v && kp.modifiers.command() && !kp.modifiers.shift()) {
         return Some(Binding::Custom(Msg::Paste(id)));
     }
+    if named(Named::Insert) && kp.modifiers == iced::keyboard::Modifiers::CTRL {
+        return Some(Binding::Copy);
+    }
     if suggesting && !kp.modifiers.command() {
         let act = if enter || named(Named::Tab) {
             Some(slash::Act::Accept)

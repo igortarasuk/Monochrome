@@ -1248,6 +1248,33 @@ fn the_prompt_follows_the_opening_and_a_failed_start_gives_it_back() {
 }
 
 #[test]
+fn shift_insert_pastes_and_ctrl_insert_copies_in_the_prompt() {
+    use iced::keyboard::{Key, Modifiers};
+    let press = |modifiers: Modifiers| KeyPress {
+        key: Key::Named(Named::Insert),
+        modified_key: Key::Named(Named::Insert),
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        modifiers,
+        text: None,
+        status: text_editor::Status::Focused { is_hovered: false },
+    };
+    assert!(matches!(
+        prompt_keys(press(Modifiers::SHIFT)),
+        Some(Binding::Paste)
+    ));
+    assert!(matches!(
+        prompt_keys(press(Modifiers::CTRL)),
+        Some(Binding::Copy)
+    ));
+    assert!(!matches!(
+        prompt_keys(press(Modifiers::empty())),
+        Some(Binding::Paste | Binding::Copy)
+    ));
+}
+
+#[test]
 fn the_prompt_keys_cancel_and_start_and_the_plus_toggles_the_card() {
     use iced::keyboard::{Key, Modifiers};
     let press = |key: Key, modifiers: Modifiers| KeyPress {

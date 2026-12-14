@@ -1027,6 +1027,16 @@ pub(crate) fn prompt_keys(kp: KeyPress) -> Option<Binding<Msg>> {
         {
             Some(Binding::Custom(Msg::Press))
         }
+        iced::keyboard::Key::Named(Named::Insert)
+            if kp.modifiers == iced::keyboard::Modifiers::SHIFT =>
+        {
+            Some(Binding::Paste)
+        }
+        iced::keyboard::Key::Named(Named::Insert)
+            if kp.modifiers == iced::keyboard::Modifiers::CTRL =>
+        {
+            Some(Binding::Copy)
+        }
         _ => Binding::from_key_press(kp),
     }
 }
