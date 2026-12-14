@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Bumps the workspace version, dates the changelog and tags the release.
-# usage: scripts/release.sh <version>      e.g. 0.2.0 or 0.2.0-rc.1
 set -euo pipefail
 
 version="${1:?usage: scripts/release.sh <version>}"

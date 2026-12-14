@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Prints the CHANGELOG.md entry for one version, for use as release notes.
-# usage: scripts/changelog-section.sh <version>
 set -euo pipefail
 
 version="${1:?usage: scripts/changelog-section.sh <version>}"
