@@ -26,10 +26,10 @@ pub(crate) fn flat(l: Look, fill: Option<u32>, ink: u32) -> button::Style {
 }
 
 fn style(l: Look, active: bool, status: button::Status) -> button::Style {
-    let rest = theme::TEXT_MUTED;
+    let rest = l.ink_muted();
     let hot = hot(status);
     let tone = if hot || active {
-        color(theme::TEXT)
+        color(l.ink())
     } else if status == button::Status::Disabled {
         color(rest).scale_alpha(DISABLED)
     } else {
@@ -263,10 +263,10 @@ fn text_style(l: Look, kind: Kind, status: button::Status) -> button::Style {
         Kind::Primary => (Some(theme::ACCENT), l.accent_text(), None),
         Kind::Secondary => (
             Some(if hot { l.selected() } else { l.raised() }),
-            theme::TEXT,
+            l.ink(),
             Some(l.border_strong()),
         ),
-        Kind::Ghost => (hot.then(|| l.raised()), theme::TEXT, None),
+        Kind::Ghost => (hot.then(|| l.raised()), l.ink(), None),
     };
     let lifted = kind == Kind::Secondary && status != button::Status::Disabled;
     button::Style {
@@ -550,8 +550,8 @@ mod tests {
         use button::Status::{Active, Disabled, Hovered, Pressed};
         let l = Look::DEFAULT;
         let raised = Some(color(l.raised()).into());
-        let muted = color(theme::TEXT_MUTED);
-        let text = color(theme::TEXT);
+        let muted = color(l.ink_muted());
+        let text = color(l.ink());
         for (active, status, tone, fill) in [
             (false, Active, muted, None),
             (false, Disabled, muted.scale_alpha(0.4), None),
@@ -567,7 +567,7 @@ mod tests {
             assert_eq!(s.border.radius, l.radius_row().into());
         }
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         assert_eq!(
@@ -704,7 +704,13 @@ mod tests {
         ));
         off.click(ph(Ui::PaperPlaneRight).as_str()).unwrap();
         assert_eq!(off.into_messages().count(), 0);
-        for l in [l, Look { black: true, ..l }] {
+        for l in [
+            l,
+            Look {
+                theme: mono_core::settings::Theme::Black,
+                ..l
+            },
+        ] {
             for status in [Active, Hovered] {
                 let s = primary_icon_style(l, status);
                 assert_eq!(
@@ -767,10 +773,7 @@ mod tests {
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), sent, "{press:?}");
         }
         let off = style(l, false, button::Status::Disabled);
-        assert_eq!(
-            off.text_color,
-            color(theme::TEXT_MUTED).scale_alpha(DISABLED)
-        );
+        assert_eq!(off.text_color, color(l.ink_muted()).scale_alpha(DISABLED));
         assert!(
             off.background.is_none(),
             "a disabled button is never raised"
@@ -814,11 +817,11 @@ mod tests {
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [5]);
         assert_eq!(
             style(l, true, button::Status::Active).text_color,
-            color(theme::TEXT)
+            color(l.ink())
         );
         assert_eq!(
             style(l, false, button::Status::Active).text_color,
-            color(theme::TEXT_MUTED)
+            color(l.ink_muted())
         );
     }
 
@@ -908,9 +911,12 @@ mod tests {
     #[test]
     fn the_text_buttons_follow_doc_twelve_in_both_themes() {
         use button::Status::{Active, Disabled, Hovered};
-        for black in [false, true] {
+        for theme in [
+            mono_core::settings::Theme::Stone,
+            mono_core::settings::Theme::Black,
+        ] {
             let l = Look {
-                black,
+                theme,
                 ..Look::DEFAULT
             };
             let raised = Some(color(l.raised()).into());
@@ -920,7 +926,7 @@ mod tests {
             assert!(p.border.width.abs() < f32::EPSILON);
             let s = text_style(l, Kind::Secondary, Active);
             assert_eq!(s.background, raised, "raised (I1)");
-            assert_eq!(s.text_color, color(theme::TEXT));
+            assert_eq!(s.text_color, color(l.ink()));
             assert_eq!(s.border.color, color(l.border_strong()));
             assert!((s.border.width - 1.0).abs() < f32::EPSILON);
             assert_eq!(s.shadow, theme::raised_shadow(), "it lies over its block");
@@ -952,7 +958,7 @@ mod tests {
         assert_ne!(
             Look::DEFAULT.accent_text(),
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             }
             .accent_text()

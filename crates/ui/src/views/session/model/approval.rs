@@ -1,3 +1,4 @@
+use crate::theme::Look;
 use std::fmt::Write as _;
 use std::time::Instant;
 
@@ -26,9 +27,9 @@ pub(crate) enum Tone {
 }
 
 impl Tone {
-    pub(crate) fn colour(self) -> u32 {
+    pub(crate) fn colour(self, l: Look) -> u32 {
         match self {
-            Self::Muted => crate::theme::TEXT_MUTED,
+            Self::Muted => l.ink_muted(),
             Self::Alert => crate::theme::REMOVED,
         }
     }

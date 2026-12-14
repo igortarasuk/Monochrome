@@ -118,9 +118,9 @@ fn a_row_says_who_wrote_it_and_what_it_offers() {
     );
     assert_eq!(op_label(Op::Delete, true), "Delete? Press again");
     assert_eq!(op_label(Op::Pin, true), "Pin");
-    assert_eq!(kind_tone(Kind::Gotcha), theme::MODIFIED);
-    assert_eq!(kind_tone(Kind::Decision), theme::ADDED);
-    assert_eq!(kind_tone(Kind::Note), theme::TEXT_MUTED);
+    assert_eq!(kind_tone(Look::DEFAULT, Kind::Gotcha), theme::MODIFIED);
+    assert_eq!(kind_tone(Look::DEFAULT, Kind::Decision), theme::ADDED);
+    assert_eq!(kind_tone(Look::DEFAULT, Kind::Note), theme::TEXT_MUTED);
 }
 
 #[test]

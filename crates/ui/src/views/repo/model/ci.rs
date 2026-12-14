@@ -1,3 +1,4 @@
+use crate::theme::Look;
 use mono_agents::forge::{Pipeline, StageStatus, Status};
 use mono_git::state::HeadState;
 
@@ -20,7 +21,7 @@ pub(crate) enum CiRow {
     },
 }
 
-pub(crate) fn tone(stages: &[StageStatus]) -> u32 {
+pub(crate) fn tone(l: Look, stages: &[StageStatus]) -> u32 {
     let is = |s: Status| stages.iter().any(|x| x.status == s);
     let done = stages
         .iter()
@@ -34,17 +35,17 @@ pub(crate) fn tone(stages: &[StageStatus]) -> u32 {
     } else if done && is(Status::Success) {
         theme::ADDED
     } else {
-        theme::TEXT_MUTED
+        l.ink_muted()
     }
 }
 
-pub(crate) fn status_tone(status: Status) -> u32 {
+pub(crate) fn status_tone(l: Look, status: Status) -> u32 {
     match status {
         Status::Failed => theme::ERROR,
         Status::Success => theme::ADDED,
         Status::Running => theme::ACCENT,
         Status::Pending => theme::WAITING,
-        _ => theme::TEXT_MUTED,
+        _ => l.ink_muted(),
     }
 }
 
@@ -230,7 +231,7 @@ mod tests {
     fn the_chip_takes_the_colour_of_the_worst_stage_only() {
         let t = |v: &[(&str, Status)]| {
             let stages: Vec<StageStatus> = v.iter().map(|(n, s)| stage(n, *s)).collect();
-            tone(&stages)
+            tone(Look::DEFAULT, &stages)
         };
         let table = [
             (
@@ -255,15 +256,15 @@ mod tests {
             ),
             (
                 vec![("a", Status::Success), ("b", Status::Manual)],
-                theme::TEXT_MUTED,
+                Look::DEFAULT.ink_muted(),
             ),
             (
                 vec![("a", Status::Success), ("b", Status::Canceled)],
-                theme::TEXT_MUTED,
+                Look::DEFAULT.ink_muted(),
             ),
             (vec![("a", Status::Pending)], theme::WAITING),
-            (vec![("a", Status::Skipped)], theme::TEXT_MUTED),
-            (vec![], theme::TEXT_MUTED),
+            (vec![("a", Status::Skipped)], Look::DEFAULT.ink_muted()),
+            (vec![], Look::DEFAULT.ink_muted()),
         ];
         for (stages, want) in table {
             assert_eq!(t(&stages), want, "{stages:?}");
@@ -272,12 +273,16 @@ mod tests {
 
     #[test]
     fn a_mark_in_the_panel_is_red_green_moving_or_muted() {
-        assert_eq!(status_tone(Status::Failed), theme::ERROR);
-        assert_eq!(status_tone(Status::Success), theme::ADDED);
-        assert_eq!(status_tone(Status::Running), theme::ACCENT);
-        assert_eq!(status_tone(Status::Pending), theme::WAITING);
+        assert_eq!(status_tone(Look::DEFAULT, Status::Failed), theme::ERROR);
+        assert_eq!(status_tone(Look::DEFAULT, Status::Success), theme::ADDED);
+        assert_eq!(status_tone(Look::DEFAULT, Status::Running), theme::ACCENT);
+        assert_eq!(status_tone(Look::DEFAULT, Status::Pending), theme::WAITING);
         for s in [Status::Manual, Status::Skipped] {
-            assert_eq!(status_tone(s), theme::TEXT_MUTED, "{s:?}");
+            assert_eq!(
+                status_tone(Look::DEFAULT, s),
+                Look::DEFAULT.ink_muted(),
+                "{s:?}"
+            );
         }
     }
 

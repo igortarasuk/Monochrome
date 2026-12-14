@@ -36,7 +36,7 @@ fn the_service_line_names_pid_queue_and_last_push() {
         "pid 41822 · queue 0 · last push 14:02"
     );
     assert_eq!(service_line(&status(false)), "queue 0 · last push 14:02");
-    let (t, tone) = lease_line(&status(true).leases[0], &title);
+    let (t, tone) = lease_line(Look::DEFAULT, &status(true).leases[0], &title);
     assert_eq!(t, "Fix limits window · live here · until 14:05");
     assert_eq!(tone, theme::TEXT);
 }
@@ -58,7 +58,7 @@ fn trouble_shows_only_when_something_is_wrong() {
         trouble(&lost, &title).as_deref(),
         Some("lease lost: Fix limits window")
     );
-    let (t, tone) = lease_line(&lost.leases[0], &title);
+    let (t, tone) = lease_line(Look::DEFAULT, &lost.leases[0], &title);
     assert!(t.starts_with("Fix limits window · lost: the session is live"));
     assert_eq!(tone, theme::WARNING);
     let mut stuck = status(true);

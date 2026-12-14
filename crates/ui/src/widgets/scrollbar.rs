@@ -1,7 +1,7 @@
 use iced::advanced::renderer;
 use iced::{Border, Color, Point, Rectangle, Size, border};
 
-use crate::theme::{self, color};
+use crate::theme::{Look, color};
 
 pub(crate) const WIDTH: f32 = 6.0;
 
@@ -64,10 +64,10 @@ pub(crate) fn top_for(
     (share * (total - 1) as f32).round() as usize
 }
 
-pub(crate) fn colors(theme: &iced::Theme, hot: bool) -> (Color, Color) {
+pub(crate) fn colors(l: Look, theme: &iced::Theme, hot: bool) -> (Color, Color) {
     let p = theme.extended_palette();
     let thumb = if hot {
-        color(theme::TEXT_MUTED)
+        color(l.ink_muted())
     } else {
         p.background.strongest.color
     };
@@ -75,13 +75,14 @@ pub(crate) fn colors(theme: &iced::Theme, hot: bool) -> (Color, Color) {
 }
 
 pub(crate) fn draw(
+    l: Look,
     r: &mut iced::Renderer,
     theme: &iced::Theme,
     (rail, thumb): (Rectangle, Rectangle),
     hot: bool,
 ) {
     use iced::advanced::Renderer as _;
-    let (rail_c, thumb_c) = colors(theme, hot);
+    let (rail_c, thumb_c) = colors(l, theme, hot);
     let quad = |bounds: Rectangle| renderer::Quad {
         bounds,
         border: Border {
@@ -188,11 +189,11 @@ mod tests {
     #[test]
     fn the_thumb_is_brighter_while_hot_and_the_rail_is_the_same() {
         let theme = crate::theme::Look::DEFAULT.iced_theme();
-        let (rail, idle) = colors(&theme, false);
-        let (rail_hot, hot) = colors(&theme, true);
+        let (rail, idle) = colors(Look::DEFAULT, &theme, false);
+        let (rail_hot, hot) = colors(Look::DEFAULT, &theme, true);
         assert_eq!(rail, rail_hot);
         assert_ne!(idle, hot);
-        let accent = color(theme::ACCENT);
+        let accent = color(crate::theme::ACCENT);
         assert!(idle != accent && hot != accent, "neither is the accent");
     }
 }

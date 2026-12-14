@@ -43,7 +43,7 @@ pub(crate) fn notice<'a, M: Clone + 'a>(
 pub(crate) fn empty<'a, M: 'a>(l: Look, text: &str) -> Element<'a, M> {
     container(
         l.text(text.to_owned())
-            .color(color(crate::theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::WordOrGlyph)
             .align_x(iced::alignment::Horizontal::Center),
     )
@@ -91,7 +91,7 @@ mod tests {
         let l = Look::DEFAULT;
         let long = "the board changed underneath, look again, and again, and again";
         let w = 200.0;
-        let el: Element<'_, u8> = notice(l, Ui::Info, theme::TEXT_MUTED, long, w, None);
+        let el: Element<'_, u8> = notice(l, Ui::Info, l.ink_muted(), long, w, None);
         let mut ui = simulator(el);
         assert!(ui.find(long).is_err(), "cut");
         let r = room(l, w, false);
@@ -100,7 +100,7 @@ mod tests {
         let t = ui.find(cut.as_str()).unwrap().bounds();
         assert!(t.width <= r + 0.5, "{t:?} in {r}");
         assert!(room(l, w, true) < r, "the close takes room");
-        let el: Element<'_, u8> = container(notice(l, Ui::Info, theme::TEXT, long, w, Some(1)))
+        let el: Element<'_, u8> = container(notice(l, Ui::Info, l.ink(), long, w, Some(1)))
             .id("n")
             .into();
         let mut ui = simulator(el);

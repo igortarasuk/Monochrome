@@ -5,7 +5,7 @@ use iced::widget::{container, svg};
 use mono_core::settings::FileIcons;
 use mono_core::syntax::{self, Lang};
 
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 
 pub(crate) const FONT: &[u8] = include_bytes!("../assets/seti/seti.ttf");
 
@@ -256,7 +256,7 @@ pub(crate) fn seti<'a>(l: Look, icon: Icon, size: f32) -> iced::widget::Text<'a>
         .line_height(iced::widget::text::LineHeight::Absolute(
             line_h(size).into(),
         ))
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
 }
 
 fn line_h(size: f32) -> f32 {
@@ -266,11 +266,7 @@ fn line_h(size: f32) -> f32 {
 const DIM: f32 = crate::theme::DIM_ALPHA;
 
 pub(crate) fn view<'a, M: 'a>(l: Look, icon: Icon, size: f32, dim: bool) -> Element<'a, M> {
-    let tone = if dim {
-        theme::TEXT_FAINT
-    } else {
-        theme::TEXT_MUTED
-    };
+    let tone = if dim { l.ink_faint() } else { l.ink_muted() };
     let px = ui::size(Look { ui: size, ..l });
     match (l.files, icon.material()) {
         (FileIcons::Material, Some(bytes)) => container(
@@ -282,7 +278,7 @@ pub(crate) fn view<'a, M: 'a>(l: Look, icon: Icon, size: f32, dim: bool) -> Elem
         .center_y(line_h(size))
         .into(),
         (FileIcons::Material, None) => {
-            container(ui::view(ui::Ui::MagnifyingGlass, px).color(color(tone)))
+            container(ui::view(l, ui::Ui::MagnifyingGlass, px).color(color(tone)))
                 .center_y(line_h(size))
                 .into()
         }
@@ -293,9 +289,9 @@ pub(crate) fn view<'a, M: 'a>(l: Look, icon: Icon, size: f32, dim: bool) -> Elem
 pub(crate) fn folder<'a, M: 'a>(l: Look, open: bool, size: f32, dim: bool) -> Element<'a, M> {
     if l.files == FileIcons::SetiGrey {
         let tone = match (dim, open) {
-            (true, _) => theme::TEXT_FAINT,
-            (false, true) => theme::TEXT,
-            (false, false) => theme::TEXT_MUTED,
+            (true, _) => l.ink_faint(),
+            (false, true) => l.ink(),
+            (false, false) => l.ink_muted(),
         };
         return seti(l, Icon::Folder, size)
             .size(size)

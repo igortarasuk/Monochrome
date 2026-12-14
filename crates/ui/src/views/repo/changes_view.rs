@@ -171,7 +171,7 @@ fn tree_face<'a>(l: Look, r: &'a Row<TreeId>, c: RowCtx<'a>) -> Element<'a, Msg>
     let depth = r.depth.saturating_sub(1);
     let name = |text: &'a str, tone: u32| {
         l.text(text)
-            .color(color(if c.selected { theme::TEXT_STRONG } else { tone }))
+            .color(color(if c.selected { l.ink_strong() } else { tone }))
             .wrapping(Wrapping::None)
     };
     match &r.id {
@@ -190,7 +190,7 @@ fn tree_face<'a>(l: Look, r: &'a Row<TreeId>, c: RowCtx<'a>) -> Element<'a, Msg>
                 icon,
             )
             .push(
-                container(name(r.label.as_str(), theme::TEXT))
+                container(name(r.label.as_str(), l.ink()))
                     .width(Length::Fill)
                     .clip(true),
             )
@@ -209,7 +209,7 @@ fn tree_face<'a>(l: Look, r: &'a Row<TreeId>, c: RowCtx<'a>) -> Element<'a, Msg>
                 named = named.push(
                     l.text(n.as_str())
                         .size(l.meta())
-                        .color(color(theme::TEXT_MUTED))
+                        .color(color(l.ink_muted()))
                         .wrapping(Wrapping::None),
                 );
             }
@@ -376,13 +376,9 @@ impl RepoView {
                 model::Msg::Pop(model::PopMsg::Toggle).into(),
             );
             row![
-                container(
-                    l.text(TITLE)
-                        .color(color(theme::TEXT))
-                        .wrapping(Wrapping::None)
-                )
-                .width(Length::Fill)
-                .clip(true),
+                container(l.text(TITLE).color(color(l.ink())).wrapping(Wrapping::None))
+                    .width(Length::Fill)
+                    .clip(true),
                 chip,
             ]
             .spacing(HEAD_GAP)
@@ -481,7 +477,7 @@ impl RepoView {
         row![
             container(
                 l.text(text)
-                    .color(color(theme::TEXT_STRONG))
+                    .color(color(l.ink_strong()))
                     .wrapping(Wrapping::None)
             )
             .width(Length::Fill)

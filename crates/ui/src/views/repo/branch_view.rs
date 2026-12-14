@@ -31,7 +31,7 @@ fn msg(m: PopMsg) -> Msg {
 }
 
 fn muted<'a>(l: Look, s: impl Into<String>) -> iced::widget::Text<'a> {
-    l.text(s.into()).color(color(theme::TEXT_MUTED))
+    l.text(s.into()).color(color(l.ink_muted()))
 }
 
 fn row_state(on: bool) -> RowState {
@@ -59,14 +59,14 @@ fn lead<'a>(l: Look, current: bool) -> Element<'a, Msg> {
     let (icon, tone) = if current {
         (Ui::Check, theme::COMMIT)
     } else {
-        (Ui::GitBranch, theme::TEXT_FAINT)
+        (Ui::GitBranch, l.ink_faint())
     };
     ui::bare(icon, l.icon()).color(color(tone)).into()
 }
 
 fn name<'a>(l: Look, text: &str, on: bool) -> iced::widget::Text<'a> {
     l.text(text.to_owned())
-        .color(tones(row_state(on).selected(), true).label)
+        .color(tones(l, row_state(on).selected(), true).label)
         .wrapping(Wrapping::None)
 }
 
@@ -81,15 +81,15 @@ pub(super) fn local_row(
         .spacing(TAG_GAP)
         .align_y(Vertical::Center);
     if c.default {
-        words = words.push(tag::tag(l, "default", theme::TEXT_MUTED, true));
+        words = words.push(tag::tag(l, "default", l.ink_muted(), true));
     }
     if c.merged && !c.default && !c.current {
-        words = words.push(tag::tag(l, "merged", theme::TEXT_MUTED, false));
+        words = words.push(tag::tag(l, "merged", l.ink_muted(), false));
     }
     match &c.binding {
         Binding::Task { identifier, mr, .. } => {
             let id = identifier.clone().unwrap_or_else(|| "task".into());
-            words = words.push(tag::tag(l, id, theme::TEXT_MUTED, false));
+            words = words.push(tag::tag(l, id, l.ink_muted(), false));
             if let Some(mr) = mr {
                 let press = live.map(|generation| {
                     model::Msg::OpenMr {
@@ -105,7 +105,7 @@ pub(super) fn local_row(
             words = words.push(tag::tag(l, "orphan", theme::MODIFIED, false));
         }
         Binding::Session => {
-            words = words.push(tag::tag(l, SESSION_TAG, theme::TEXT_MUTED, false));
+            words = words.push(tag::tag(l, SESSION_TAG, l.ink_muted(), false));
         }
         Binding::Orphan | Binding::NoStore => {}
     }
@@ -262,7 +262,7 @@ fn stash_action<'a>(
     let off = if risky { None } else { ctx.refusal.clone() };
     let text = if armed { "Confirm drop" } else { label };
     let tone = match (&off, ctx.live, armed) {
-        (Some(_), _, _) | (_, None, _) => theme::TEXT_FAINT,
+        (Some(_), _, _) | (_, None, _) => l.ink_faint(),
         (_, _, true) => theme::ERROR,
         _ => theme::ACCENT,
     };
@@ -300,11 +300,7 @@ fn stash_line<'a>(
 ) -> Element<'a, Msg> {
     match lines {
         StashLine::Note { text, error } => {
-            let tone = if *error {
-                theme::ERROR
-            } else {
-                theme::TEXT_MUTED
-            };
+            let tone = if *error { theme::ERROR } else { l.ink_muted() };
             let t = l
                 .text(text.clone())
                 .size(l.meta())
@@ -326,7 +322,7 @@ fn stash_line<'a>(
                 kit::button::glyph_button(l, caret, msg(PopMsg::StashOpen(r.oid.clone())));
             let text = l
                 .text(r.message.as_str())
-                .color(color(theme::TEXT))
+                .color(color(l.ink()))
                 .wrapping(Wrapping::None);
             let acts = [
                 ("Apply", StashVerb::Apply),
@@ -376,7 +372,7 @@ impl RepoView {
     fn popover_card<'a>(&'a self, l: Look, pop: &'a Popover, cap: f32) -> Element<'a, Msg> {
         let notice = pop.notice.as_ref().map(|n| {
             let tone = if n.neutral {
-                theme::TEXT_MUTED
+                l.ink_muted()
             } else {
                 theme::ERROR
             };
@@ -502,7 +498,7 @@ impl RepoView {
         let tone = if refusal.is_none() {
             theme::ACCENT
         } else {
-            theme::TEXT_FAINT
+            l.ink_faint()
         };
         let mut go = button(l.text("Stash changes…").color(color(tone)))
             .padding([1, 8])

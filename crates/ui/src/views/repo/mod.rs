@@ -1210,7 +1210,7 @@ pub(crate) fn editor_id(group: u32) -> iced::widget::Id {
 }
 
 fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
-    l.text(s.to_owned()).color(color(theme::TEXT_FAINT)).into()
+    l.text(s.to_owned()).color(color(l.ink_faint())).into()
 }
 
 const HEADER_PAD: f32 = theme::MAX_PAD;
@@ -1224,7 +1224,7 @@ fn error_card(l: Look, dismiss: Option<usize>, e: &ErrorCard) -> Element<'_, Msg
     ];
     if let Some(ix) = dismiss {
         title = title.push(
-            button(l.text("dismiss").color(color(theme::TEXT_MUTED)))
+            button(l.text("dismiss").color(color(l.ink_muted())))
                 .padding([0, 6])
                 .style(button::text)
                 .on_press(model::Msg::Dismiss(ix).into()),
@@ -1236,7 +1236,7 @@ fn error_card(l: Look, dismiss: Option<usize>, e: &ErrorCard) -> Element<'_, Msg
             l.text(argv.as_str())
                 .font(theme::mono_font())
                 .size(l.mono)
-                .color(color(theme::TEXT_MUTED)),
+                .color(color(l.ink_muted())),
         );
     }
     body = body.push(

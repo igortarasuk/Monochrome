@@ -161,16 +161,15 @@ impl PageModel {
             return kit::block::body(l, column![empty, settings].spacing(theme::MAX_PAD));
         };
         let (word, tone) = if self.working(m.id) {
-            MonoState::Working.word()
+            MonoState::Working.word(l)
         } else {
-            MonoState::Idle.word()
+            MonoState::Idle.word(l)
         };
         let head = row![
-            l.text(super::glyph(&m.name))
-                .color(color(theme::TEXT_MUTED)),
+            l.text(super::glyph(&m.name)).color(color(l.ink_muted())),
             l.text(m.name.as_str())
                 .size(l.ui + 2.0)
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::None),
             meta(l, word, tone),
         ]
@@ -181,8 +180,8 @@ impl PageModel {
             row![kit::button::primary(l, "New session", start), settings].spacing(theme::MAX_PAD);
         let mut col = column![
             head,
-            meta(l, self.projects_line(m), theme::TEXT_MUTED),
-            meta(l, knobs_line(m), theme::TEXT_MUTED),
+            meta(l, self.projects_line(m), l.ink_muted()),
+            meta(l, knobs_line(m), l.ink_muted()),
             buttons,
         ]
         .spacing(theme::MAX_PAD);
@@ -275,7 +274,7 @@ fn foot(s: &Listed, zone: &LocalZone) -> String {
 }
 
 fn muted(l: Look, t: &str) -> iced::widget::Text<'_> {
-    l.text(t).color(color(theme::TEXT_MUTED))
+    l.text(t).color(color(l.ink_muted()))
 }
 
 fn meta<'a>(l: Look, t: impl Into<String>, tone: u32) -> iced::widget::Text<'a> {

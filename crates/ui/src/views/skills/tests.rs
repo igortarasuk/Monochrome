@@ -101,9 +101,12 @@ fn status_follows_the_flag_and_the_review() {
         [Status::Proposed, Status::Stale, Status::Current].map(Status::word),
         ["proposed", "stale", "current"]
     );
-    assert_eq!(status_tone(Status::Stale), theme::MODIFIED);
-    assert_eq!(status_tone(Status::Proposed), theme::ADDED);
-    assert_eq!(status_tone(Status::Current), theme::TEXT_MUTED);
+    assert_eq!(status_tone(Look::DEFAULT, Status::Stale), theme::MODIFIED);
+    assert_eq!(status_tone(Look::DEFAULT, Status::Proposed), theme::ADDED);
+    assert_eq!(
+        status_tone(Look::DEFAULT, Status::Current),
+        theme::TEXT_MUTED
+    );
 }
 
 #[test]
@@ -189,10 +192,16 @@ fn body_lines_are_marked_only_in_a_diff() {
         kind: LineKind::Removed,
         text: "x".into(),
     };
-    assert_eq!(body_look(&add, true), ("+ ", theme::ADDED));
-    assert_eq!(body_look(&gone, true), ("- ", theme::REMOVED));
-    assert_eq!(body_look(&same("x"), true), ("  ", theme::TEXT));
-    assert_eq!(body_look(&add, false), ("", theme::TEXT));
+    assert_eq!(body_look(Look::DEFAULT, &add, true), ("+ ", theme::ADDED));
+    assert_eq!(
+        body_look(Look::DEFAULT, &gone, true),
+        ("- ", theme::REMOVED)
+    );
+    assert_eq!(
+        body_look(Look::DEFAULT, &same("x"), true),
+        ("  ", theme::TEXT)
+    );
+    assert_eq!(body_look(Look::DEFAULT, &add, false), ("", theme::TEXT));
 }
 
 #[test]

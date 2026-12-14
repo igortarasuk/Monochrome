@@ -219,7 +219,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {

@@ -112,7 +112,7 @@ pub(crate) fn dir_and_name(path: &str) -> (&str, &str) {
 }
 
 fn chip<'a>(l: Look, label: &str, on: bool, press: Option<Msg>) -> Element<'a, Msg> {
-    let tone = if on { theme::ACCENT } else { theme::TEXT_MUTED };
+    let tone = if on { theme::ACCENT } else { l.ink_muted() };
     let mut b = button(
         l.text(label.to_owned())
             .size(l.mono)
@@ -187,13 +187,13 @@ impl RepoView {
             return Some(line(n, theme::ERROR));
         }
         if let Some(r) = &s.replaced {
-            return Some(line(r, theme::TEXT_MUTED));
+            return Some(line(r, l.ink_muted()));
         }
         let d = s.done.as_ref()?;
         d.out.results.stopped.then(|| {
             line(
                 &format!("stopped at {}", thousands(model::MAX_HITS)),
-                theme::TEXT_MUTED,
+                l.ink_muted(),
             )
         })
     }
@@ -261,7 +261,7 @@ impl RepoView {
             step("›", false),
             l.text(s.count_text())
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None),
         ]
         .spacing(kit::row::GAP)
@@ -348,7 +348,7 @@ impl RepoView {
                     Ui::ArrowLineDown
                 };
                 let cell =
-                    container(icons::ui::bare(glyph, l.icon_sm()).color(color(theme::TEXT_FAINT)))
+                    container(icons::ui::bare(glyph, l.icon_sm()).color(color(l.ink_faint())))
                         .width(NO_W)
                         .align_x(Horizontal::Right);
                 kit::row::list_button(l, cell, RowState::Rest, press)
@@ -370,7 +370,7 @@ impl RepoView {
         } else {
             Ui::CaretDown
         };
-        let caret = button(icons::ui::bare(caret, l.meta()).color(color(theme::TEXT_FAINT)))
+        let caret = button(icons::ui::bare(caret, l.meta()).color(color(l.ink_faint())))
             .padding(0)
             .style(|_, _| button::Style::default())
             .on_press(sm(SearchMsg::Fold(f.path.clone())));
@@ -381,14 +381,14 @@ impl RepoView {
                 .wrapping(Wrapping::None)
         };
         let mut path = row![
-            meta(name.to_owned(), theme::TEXT),
-            meta(dir.to_owned(), theme::TEXT_MUTED),
+            meta(name.to_owned(), l.ink()),
+            meta(dir.to_owned(), l.ink_muted()),
         ]
         .spacing(kit::section::GAP);
         if let Some(c) = &f.crumb {
-            path = path.push(meta(c.clone(), theme::TEXT_FAINT));
+            path = path.push(meta(c.clone(), l.ink_faint()));
         }
-        let count = meta(f.spans.len().to_string(), theme::TEXT_MUTED).font(theme::mono_font());
+        let count = meta(f.spans.len().to_string(), l.ink_muted()).font(theme::mono_font());
         let mut head = row![
             caret,
             icons::view(l, self.file_icon(&f.path), l.ui, false),
@@ -445,21 +445,21 @@ impl RepoView {
         let text = f.lines.get(&line).map_or("", String::as_str);
         let spans = f.spans_on(line);
         let tone = color(if spans.is_empty() {
-            theme::TEXT_MUTED
+            l.ink_muted()
         } else {
-            theme::TEXT
+            l.ink()
         });
         let pieces = segments(text, spans)
             .into_iter()
             .map(|(piece, hit)| -> Piece<'static> {
-                span(piece).color(if hit { color(theme::TEXT_STRONG) } else { tone })
+                span(piece).color(if hit { color(l.ink_strong()) } else { tone })
             })
             .collect::<Vec<_>>();
         let number = container(
             l.text(line.to_string())
                 .font(theme::mono_font())
                 .size(l.meta())
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .wrapping(Wrapping::None),
         )
         .width(NO_W)
@@ -555,7 +555,7 @@ fn finder_row<'a>(l: Look, f: &'a Finder, ix: usize, generation: Option<u64>) ->
     let path = f.path(ix).map(|p| p.to_string_lossy().into_owned());
     let path = path.unwrap_or_default();
     let state = RowState::of(ix == f.selected, true, false);
-    let tone = kit::row::tones(state.selected(), true).label;
+    let tone = kit::row::tones(l, state.selected(), true).label;
     let at = match_positions(&f.query, &path);
     let pieces: Vec<_> = accent_runs(&path, &at)
         .into_iter()
@@ -589,7 +589,7 @@ fn finder_row<'a>(l: Look, f: &'a Finder, ix: usize, generation: Option<u64>) ->
 }
 
 fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
-    l.text(s.to_owned()).color(color(theme::TEXT_FAINT)).into()
+    l.text(s.to_owned()).color(color(l.ink_faint())).into()
 }
 
 fn note<'a>(l: Look, s: &str, tone: u32) -> Element<'a, Msg> {
@@ -616,7 +616,7 @@ fn centred<'a>(l: Look, title: &str, rest: Option<Element<'a, Msg>>) -> Element<
     let mut col = column![
         l.text(title.to_owned())
             .size(l.ui * 1.3)
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
     ]
     .spacing(6)
     .align_x(Horizontal::Center);
@@ -639,12 +639,12 @@ fn empty_state<'a>(l: Look) -> Element<'a, Msg> {
         let key = keymap::toggle_chord(t).label();
         let line = row![
             l.text(t.title())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .width(Length::Fixed(l.ui * 18.0)),
             l.text(key)
                 .width(Length::Fixed(l.mono * 10.5))
                 .size(l.mono)
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .font(theme::mono_font()),
         ]
         .spacing(theme::MAX_PAD);
@@ -662,9 +662,7 @@ fn mode_bar<'a>(l: Look) -> Element<'a, Msg> {
     row![
         chip(l, "Text", true, None),
         chip(l, "Symbols", false, None),
-        l.text("needs LSP")
-            .size(l.mono)
-            .color(color(theme::TEXT_FAINT)),
+        l.text("needs LSP").size(l.mono).color(color(l.ink_faint())),
     ]
     .spacing(6)
     .align_y(Vertical::Center)

@@ -165,7 +165,7 @@ pub(super) fn profiles_rows<'a>(
         col = col.push(line);
         if ix < entries.len() {
             let git = row![
-                container(meta(l, "commits as", theme::TEXT_MUTED)).width(em_w(l, PROFILE_NAME_EM)),
+                container(meta(l, "commits as", l.ink_muted())).width(em_w(l, PROFILE_NAME_EM)),
                 kit::input::field(l, PROFILE_GIT_HINT, &row.git, edit(|r, v| r.git = v))
                     .width(Length::Fill)
                     .on_submit(commit),
@@ -226,7 +226,7 @@ impl SettingsView {
             let count = meta(
                 l,
                 sessions_word(self.model.sessions_of(name)),
-                theme::TEXT_MUTED,
+                l.ink_muted(),
             );
             let scan = self.model.scan(name).map(|c| scan_line(l, c));
             Some(

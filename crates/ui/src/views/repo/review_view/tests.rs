@@ -254,7 +254,12 @@ fn the_notes_say_what_runs_where_it_stopped_why_and_what_stays() {
     let (m, id) = reviewing(vec![commit("work", false)], 1);
     let r = m.review(id).unwrap().clone();
     let doc = r.doc.clone().unwrap();
-    let words = |r: &Review| -> Vec<String> { notes(r, &doc).into_iter().map(|n| n.0).collect() };
+    let words = |r: &Review| -> Vec<String> {
+        notes(Look::DEFAULT, r, &doc)
+            .into_iter()
+            .map(|n| n.0)
+            .collect()
+    };
     assert_eq!(words(&r), ["1 uncommitted file stays in the worktree"]);
     let mut busy = r;
     busy.syncing = true;
@@ -279,7 +284,10 @@ fn the_notes_say_what_runs_where_it_stopped_why_and_what_stays() {
         left_behind(4).as_deref(),
         Some("4 uncommitted files stay in the worktree")
     );
-    let tones: Vec<u32> = notes(&busy, &doc).into_iter().map(|n| n.1).collect();
+    let tones: Vec<u32> = notes(Look::DEFAULT, &busy, &doc)
+        .into_iter()
+        .map(|n| n.1)
+        .collect();
     assert_eq!(tones[1], theme::MODIFIED);
     assert_eq!((tones[2], tones[3]), (theme::ERROR, theme::ERROR));
 }

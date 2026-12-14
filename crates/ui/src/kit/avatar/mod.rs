@@ -143,17 +143,17 @@ pub(crate) fn tone_rgb(l: Look, t: u8, state: State, accent: u32) -> Option<u32>
     let tone = match t {
         tone::INK => Some(theme::BG_BLACK),
         tone::BODY => Some(theme::UNTRACKED),
-        tone::LIGHT => Some(theme::TEXT),
-        tone::DARK => Some(theme::TEXT_FAINT),
+        tone::LIGHT => Some(l.ink()),
+        tone::DARK => Some(l.ink_faint()),
         tone::ACCENT => Some(accent),
         tone::ACCENT_DIM => Some(mix(accent, theme::BG_BLACK, 28)),
         tone::MARK => Some(match state {
             State::Waiting => theme::WAITING,
             State::Question => theme::QUESTION,
             State::Failed => theme::FAILED,
-            State::Stopped => theme::IDLE,
+            State::Stopped => l.ink_muted(),
             State::Done => theme::DONE,
-            State::Working | State::Idle | State::Ended => theme::TEXT,
+            State::Working | State::Idle | State::Ended => l.ink(),
         }),
         _ => None,
     };

@@ -114,7 +114,7 @@ impl AuditView {
         };
         let mut col = column![
             container(bar).padding(Padding::from([0.0, PAD]).top(PAD)),
-            said(l, which.into(), theme::TEXT_MUTED),
+            said(l, which.into(), l.ink_muted()),
         ];
         if !page.faults().is_empty() {
             let ids: Vec<&str> = page.faults().iter().map(|m| m.error.id.as_str()).collect();
@@ -145,7 +145,7 @@ impl AuditView {
                 action,
                 super::shape::action_tone(r.action.as_str()),
             ),
-            tag_in(l, None, scope, theme::TEXT_MUTED),
+            tag_in(l, None, scope, l.ink_muted()),
         ];
         let mut used =
             tag_width(l, action, false) + tag_width(l, scope, false) + 3.0 * GAP + l.icon();
@@ -173,11 +173,7 @@ impl AuditView {
             tail.push(small_tool(l, icon, tip.into(), Some(msg(m))));
             used += l.chip() + GAP;
         }
-        let tone = if editing {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT
-        };
+        let tone = if editing { l.ink_strong() } else { l.ink() };
         let id = elide_to(&r.id, (room - used).max(0.0), &|t: &str| ui_width(t, l.ui));
         let mut one = row![
             switch,
@@ -313,7 +309,7 @@ impl AuditView {
             .collect::<Vec<_>>();
         col = col
             .push(section_label(l, "Test a string", None))
-            .push(said(l, rules::TEST_NOTE.into(), theme::TEXT_MUTED))
+            .push(said(l, rules::TEST_NOTE.into(), l.ink_muted()))
             .push(wrap(examples))
             .push(
                 container(tipped(
@@ -330,10 +326,10 @@ impl AuditView {
                 ))
                 .padding([0.0, PAD]),
             );
-        col = col.push(said(l, rules::VAULT_NOTE.into(), theme::TEXT_MUTED));
+        col = col.push(said(l, rules::VAULT_NOTE.into(), l.ink_muted()));
         col = col
             .push(section_label(l, "Archive", None))
-            .push(said(l, REMASK_NOTE.into(), theme::TEXT_MUTED))
+            .push(said(l, REMASK_NOTE.into(), l.ink_muted()))
             .push(
                 container(ghost(
                     l,
@@ -361,13 +357,13 @@ impl AuditView {
                         l.text(t.text.clone())
                             .font(theme::mono_font())
                             .size(l.mono)
-                            .color(color(theme::TEXT))
+                            .color(color(l.ink()))
                             .wrapping(Wrapping::WordOrGlyph),
                     )
                     .padding([0.0, PAD]),
                 );
                 if t.hits.is_empty() {
-                    col = col.push(said(l, rules::NO_HIT.into(), theme::TEXT_MUTED));
+                    col = col.push(said(l, rules::NO_HIT.into(), l.ink_muted()));
                 } else {
                     hits = Some(&t.hits);
                 }

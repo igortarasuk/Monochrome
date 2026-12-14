@@ -6,7 +6,7 @@ use iced::{Element, Length};
 use super::model::TabId;
 use crate::kit::{self, row::RowState};
 use crate::palette::filter;
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 const LIST_ID: &str = "session-slash";
@@ -111,7 +111,7 @@ fn name_row<'a, M: Clone + 'a>(
     state: RowState,
     press: M,
 ) -> Element<'a, M> {
-    let tones = kit::row::tones(state.selected(), true);
+    let tones = kit::row::tones(l, state.selected(), true);
     let (plugin, command) = name.split_once(':').unwrap_or(("", name));
     let line = row![
         l.text(format!("/{command}"))
@@ -120,7 +120,7 @@ fn name_row<'a, M: Clone + 'a>(
             .width(Length::Fill),
         l.text(plugin)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(kit::row::GAP)

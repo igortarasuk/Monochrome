@@ -157,7 +157,7 @@ fn the_cache_key_follows_versions_scroll_and_theme_never_contents() {
         "lint"
     );
     let black = Look {
-        black: true,
+        theme: mono_core::settings::Theme::Black,
         ..Look::DEFAULT
     };
     assert_ne!(base, key(feed(&rows, 1, (1, 1, 0)), 0, black), "the theme");

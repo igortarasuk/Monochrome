@@ -1,6 +1,6 @@
 use iced::widget::text::LineHeight;
 
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 
 pub(crate) const FONT: &[u8] = include_bytes!("../../assets/phosphor/phosphor.ttf");
 
@@ -135,8 +135,8 @@ pub(crate) fn bare<'a>(icon: Ui, size: f32) -> iced::widget::Text<'a> {
         .line_height(LineHeight::Absolute(size.into()))
 }
 
-pub(crate) fn view<'a>(icon: Ui, size: f32) -> iced::widget::Text<'a> {
-    bare(icon, size).color(color(theme::TEXT_MUTED))
+pub(crate) fn view<'a>(l: Look, icon: Ui, size: f32) -> iced::widget::Text<'a> {
+    bare(icon, size).color(color(l.ink_muted()))
 }
 
 #[cfg(test)]
@@ -173,7 +173,7 @@ mod tests {
             20.0
         );
         crate::testing::load_fonts();
-        let el: iced::Element<'_, ()> = view(Ui::X, 16.0).into();
+        let el: iced::Element<'_, ()> = view(Look::DEFAULT, Ui::X, 16.0).into();
         let mut ui = crate::testing::simulator(el);
         let b = ui
             .find(Ui::X.glyph().to_string().as_str())

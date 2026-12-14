@@ -33,11 +33,11 @@ pub(crate) fn stacked(l: Look, width: f32) -> bool {
     width < l.row_h() * NARROW_ROWS
 }
 
-pub(crate) fn kind_tone(k: Kind) -> u32 {
+pub(crate) fn kind_tone(l: Look, k: Kind) -> u32 {
     match k {
         Kind::Gotcha => theme::MODIFIED,
         Kind::Decision => theme::ADDED,
-        Kind::Convention | Kind::Note => theme::TEXT_MUTED,
+        Kind::Convention | Kind::Note => l.ink_muted(),
     }
 }
 
@@ -64,7 +64,7 @@ fn body(v: &MemoryView, l: Look, width: f32) -> Element<'_, Msg> {
         let (icon, tone) = if n.error {
             (Ui::Warning, theme::ERROR)
         } else {
-            (Ui::Info, theme::TEXT_MUTED)
+            (Ui::Info, l.ink_muted())
         };
         let dismiss = Some(Msg::Model(model::Msg::Dismiss));
         page = page.push(block::bar(
@@ -171,7 +171,7 @@ fn toolbar(v: &MemoryView, l: Look, width: f32) -> Element<'_, Msg> {
         container(search).width(Length::Fill),
         l.text(count)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
         more,
         tool_button(
@@ -240,7 +240,7 @@ fn list(v: &MemoryView, l: Look, width: f32) -> Element<'_, Msg> {
             .push(
                 l.text(word)
                     .size(l.meta())
-                    .color(color(kind_tone(r.kind)))
+                    .color(color(kind_tone(l, r.kind)))
                     .wrapping(Wrapping::None),
             )
             .spacing(GAP)
@@ -265,7 +265,7 @@ fn detail(v: &MemoryView, l: Look, width: f32) -> Element<'_, Msg> {
     let title = l
         .text(r.kind.as_str())
         .size(l.title())
-        .color(color(kind_tone(r.kind)))
+        .color(color(kind_tone(l, r.kind)))
         .wrapping(Wrapping::None);
     let mut parts = r.meta();
     parts.push(
@@ -278,7 +278,7 @@ fn detail(v: &MemoryView, l: Look, width: f32) -> Element<'_, Msg> {
     let meta = l
         .text(fit_meta(l, &parts, room))
         .size(l.meta())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None);
     let mut col = column![
         container(title).padding(iced::Padding::from([0.0, PAD]).top(PAD)),
@@ -312,10 +312,10 @@ pub(crate) fn pass_spans<'a>(l: Look, line: &pass::Line) -> Vec<iced::widget::te
     let mut out = vec![
         span(format!("{} ", line.sign)).color(color(sign)),
         span(line.kind.as_str().to_owned())
-            .color(color(kind_tone(line.kind)))
+            .color(color(kind_tone(l, line.kind)))
             .font(theme::mono_font())
             .size(crate::views::session::transcript::prose::work_size(l))
-            .background(theme::mix(l.surface(), kind_tone(line.kind), KIND_TINT))
+            .background(theme::mix(l.surface(), kind_tone(l, line.kind), KIND_TINT))
             .border(iced::Border {
                 radius: l.radius_row().into(),
                 ..iced::Border::default()
@@ -325,7 +325,7 @@ pub(crate) fn pass_spans<'a>(l: Look, line: &pass::Line) -> Vec<iced::widget::te
     ];
     for w in &line.words {
         out.push(match w {
-            pass::Word::Same(t) => span(format!("{t} ")).color(color(theme::TEXT)),
+            pass::Word::Same(t) => span(format!("{t} ")).color(color(l.ink())),
             pass::Word::Del(t) => span(format!("{t} "))
                 .color(color(theme::REMOVED))
                 .strikethrough(true),
@@ -358,7 +358,7 @@ fn passes(v: &MemoryView, l: Look) -> Element<'_, Msg> {
                 .wrapping(Wrapping::None)
                 .into()
         };
-        let mut bits = pass::head_bits(&pass::summary(p)).into_iter();
+        let mut bits = pass::head_bits(l, &pass::summary(p)).into_iter();
         let mut pieces: Vec<Element<'_, Msg>> = Vec::new();
         pieces.extend(bits.next().map(|(t, ink)| piece(t, ink)));
         pieces.push(space().width(Length::Fill).into());
@@ -434,7 +434,7 @@ fn buttons<'a>(v: &MemoryView, l: Look, r: &MemoryRow) -> Element<'a, Msg> {
 fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .align_x(Horizontal::Center),
     )
     .padding(PAD)

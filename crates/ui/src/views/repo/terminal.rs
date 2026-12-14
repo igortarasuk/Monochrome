@@ -238,7 +238,7 @@ impl RepoView {
     }
 
     pub(crate) fn terminal_pane(&self, l: Look) -> Element<'_, Msg> {
-        let lead = self.problems_lead().filter(|_| self.term.problems_open);
+        let lead = self.problems_lead(l).filter(|_| self.term.problems_open);
         if lead.is_some_and(|x| x.on) {
             return iced::widget::column![
                 self.term_page.strip_bar(l, lead).map(Msg::Term),

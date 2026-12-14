@@ -39,7 +39,7 @@ pub(super) fn face<'a>(
         transcript::Side::Mine => match initials {
             Some(i) => initials_box(l, i),
             None => ui::bare(Ui::UserCircle, l.icon_sm())
-                .color(color(theme::IDLE))
+                .color(color(l.ink_muted()))
                 .into(),
         },
         transcript::Side::Note(_) => space().into(),
@@ -104,32 +104,28 @@ fn card_view<'a>(l: Look, id: TabId, c: &CardRow) -> Element<'a, Msg> {
             .wrapping(Wrapping::None)
     };
     let raised = l.raised();
-    let chip =
-        |s: &str| container(mono(s, theme::TEXT_MUTED)).style(move |_| kit::line::fill(raised));
+    let chip = |s: &str| container(mono(s, l.ink_muted())).style(move |_| kit::line::fill(raised));
     let glyph = |g: Ui, tone: u32| {
         container(ui::bare(g, l.icon_sm()).color(color(tone)))
             .width(slot)
             .align_x(iced::alignment::Horizontal::Center)
     };
-    let mut r = row![
-        glyph(c.icon, theme::TEXT_MUTED),
-        mono(&c.title, theme::TEXT_STRONG)
-    ]
-    .spacing(cw)
-    .height(Length::Fill)
-    .align_y(Vertical::Center);
+    let mut r = row![glyph(c.icon, l.ink_muted()), mono(&c.title, l.ink_strong())]
+        .spacing(cw)
+        .height(Length::Fill)
+        .align_y(Vertical::Center);
     if let Some(m) = &c.model {
         r = r.push(chip(m));
     }
     if let Some(s) = &c.steps {
-        r = r.push(mono(s, theme::TEXT_MUTED));
+        r = r.push(mono(s, l.ink_muted()));
     }
     if let Some(f) = &c.failed {
         r = r.push(mono(f, theme::REMOVED));
     }
     let state = match c.state {
         CardState::Running => theme::WORKING,
-        CardState::Done => theme::IDLE,
+        CardState::Done => l.ink_muted(),
         CardState::Failed => theme::FAILED,
     };
     r = r.push(mono(c.state.word(), state));
@@ -144,7 +140,7 @@ fn card_view<'a>(l: Look, id: TabId, c: &CardRow) -> Element<'a, Msg> {
     let r = r
         .push(space().width(Length::Fill))
         .push(c.acts.then(|| command_acts(l, id, c.entry)))
-        .push(glyph(chevron, theme::TEXT_FAINT));
+        .push(glyph(chevron, l.ink_faint()));
     button(container(r).width(Length::Fill).clip(true))
         .padding(0)
         .width(Length::Fill)
@@ -165,7 +161,7 @@ fn row_body<'a>(l: Look, id: TabId, laid: &'a Laid, ix: usize) -> Element<'a, Ms
         l.text(text)
             .font(slant(theme::mono_font(), slanted(t)))
             .size(size)
-            .color(color(tone(t)))
+            .color(color(tone(l, t)))
             .wrapping(Wrapping::None)
     };
     let line = move |text: String, t: Tone| -> Element<'a, Msg> {
@@ -235,7 +231,7 @@ fn row_body<'a>(l: Look, id: TabId, laid: &'a Laid, ix: usize) -> Element<'a, Ms
             let head = piece(fold.to_owned(), Tone::Muted);
             let name = piece(name.clone(), Tone::Plain);
             let said: Element<'a, Msg> = if running {
-                kit::activity::shimmer(l, format!("  {summary}"), theme::TEXT_MUTED)
+                kit::activity::shimmer(l, format!("  {summary}"), l.ink_muted())
             } else {
                 piece(format!("  {summary}"), Tone::Muted).into()
             };
@@ -243,7 +239,7 @@ fn row_body<'a>(l: Look, id: TabId, laid: &'a Laid, ix: usize) -> Element<'a, Ms
             let took: Element<'a, Msg> = match started {
                 Some(since) => transcript::draw::elapsed(l, *since),
                 None => piece(format!("{took} "), Tone::Muted)
-                    .color(color(theme::TEXT_FAINT))
+                    .color(color(l.ink_faint()))
                     .into(),
             };
             let mark = piece((*mark).to_owned(), Tone::Muted).color(color(ink));
@@ -318,14 +314,14 @@ fn row_body<'a>(l: Look, id: TabId, laid: &'a Laid, ix: usize) -> Element<'a, Ms
             }
             let mut bits = Vec::new();
             if api {
-                bits.push(("→ API ".to_owned(), theme::TEXT_FAINT, false));
+                bits.push(("→ API ".to_owned(), l.ink_faint(), false));
             }
             match split {
                 Some((head, masked)) => {
-                    bits.push((format!("{head} · "), tone(*t), false));
+                    bits.push((format!("{head} · "), tone(l, *t), false));
                     bits.push((masked.to_owned(), theme::WAITING, true));
                 }
-                None => bits.push((rest.to_owned(), tone(*t), false)),
+                None => bits.push((rest.to_owned(), tone(l, *t), false)),
             }
             rich(*open, bits, Msg::ToggleRun(id, *first))
         }
@@ -337,7 +333,7 @@ fn row_body<'a>(l: Look, id: TabId, laid: &'a Laid, ix: usize) -> Element<'a, Ms
             open,
             undone,
         } => {
-            let mut bits = crate::views::memory::pass::head_bits(label).into_iter();
+            let mut bits = crate::views::memory::pass::head_bits(l, label).into_iter();
             let mark = if *open { "▾ " } else { "▸ " };
             let mut r = row![piece(mark.to_owned(), Tone::Muted)]
                 .height(Length::Fill)
@@ -514,9 +510,9 @@ fn md_piece<'a, M: 'a>(
         ..slant(face, s.italic || italic)
     };
     let ink = if s.strike {
-        theme::TEXT_FAINT
+        l.ink_faint()
     } else {
-        s.color.unwrap_or(base)
+        s.color.map_or(base, |c| l.themed(c))
     };
     let size = match (sans, s.code || s.pill.is_some() || small) {
         (true, _) => l.ui,
@@ -527,7 +523,7 @@ fn md_piece<'a, M: 'a>(
         .text(s.text.as_str())
         .font(font)
         .size(size)
-        .color(color(if s.code { theme::TEXT_STRONG } else { ink }))
+        .color(color(if s.code { l.ink_strong() } else { ink }))
         .wrapping(Wrapping::None);
     if let Some(pill) = s.pill {
         return pill_chip(l, t, pill);
@@ -561,7 +557,7 @@ pub(super) fn md_row_in<'a, M: 'a>(
     code: bool,
 ) -> Element<'a, M> {
     let prose = !code && !segs.iter().any(|s| s.mono);
-    md_row_slanted(l, segs, tone(t), code, (slanted(t), prose))
+    md_row_slanted(l, segs, tone(l, t), code, (slanted(t), prose))
 }
 
 pub(super) fn slant(font: iced::Font, italic: bool) -> iced::Font {
@@ -607,7 +603,7 @@ fn diff_row<'a>(l: Look, laid: &'a Laid, d: &diff::Row) -> Element<'a, Msg> {
             let path = laid.diff_paths.get(*file).cloned().unwrap_or_default();
             row![
                 l.text(path)
-                    .color(color(theme::TEXT_STRONG))
+                    .color(color(l.ink_strong()))
                     .wrapping(Wrapping::None),
                 l.text(format!("+{added}")).color(color(theme::ADDED)),
                 l.text(format!("−{removed}")).color(color(theme::REMOVED)),
@@ -629,14 +625,14 @@ fn diff_row<'a>(l: Look, laid: &'a Laid, d: &diff::Row) -> Element<'a, Msg> {
                 .text(text)
                 .font(theme::mono_font())
                 .size(l.mono)
-                .color(color(theme::TEXT))
+                .color(color(l.ink()))
                 .wrapping(Wrapping::None);
             let bg = diff_view::line_bg(*kind);
             container(
                 row![
                     diff_view::bar(l, diff_view::bar_tone(*kind, false)),
-                    diff_view::number(l, *old, diff_view::number_tone(*kind)),
-                    diff_view::number(l, *new, diff_view::number_tone(*kind)),
+                    diff_view::number(l, *old, diff_view::number_tone(l, *kind)),
+                    diff_view::number(l, *new, diff_view::number_tone(l, *kind)),
                     container(code).clip(true).width(Length::Fill),
                 ]
                 .align_y(iced::alignment::Vertical::Center),
@@ -658,7 +654,7 @@ fn diff_row<'a>(l: Look, laid: &'a Laid, d: &diff::Row) -> Element<'a, Msg> {
 pub(super) fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::WordOrGlyph),
     )
     .padding(theme::MAX_PAD)
@@ -675,7 +671,7 @@ fn initials_box<'a, M: 'a>(l: Look, initials: &str) -> Element<'a, M> {
                 weight: Weight::Semibold,
                 ..theme::ui_font()
             })
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None),
     )
     .width(side)

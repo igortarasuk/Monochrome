@@ -250,6 +250,7 @@ fn the_three_sections_and_their_labels_are_shown() {
         "Git",
         "External editor command",
         "Theme",
+        "Editor colours",
         "UI font size",
         "Mono font size",
         "Git binary path",
@@ -258,7 +259,8 @@ fn the_three_sections_and_their_labels_are_shown() {
         "/src/acme",
         "trunk",
         "MR",
-        "one",
+        "graphite",
+        "muted",
     ] {
         assert!(ui.find(text).is_ok(), "{text} is not on screen");
     }

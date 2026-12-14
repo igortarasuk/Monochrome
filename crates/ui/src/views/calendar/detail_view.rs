@@ -80,7 +80,7 @@ fn comment_keys(kp: KeyPress) -> Option<Binding<Msg>> {
 }
 
 fn caption<'a>(l: Look, s: &str) -> Element<'a, Msg> {
-    container(meta(l, s.to_owned(), theme::TEXT_MUTED))
+    container(meta(l, s.to_owned(), l.ink_muted()))
         .width(l.ui * 3.5)
         .clip(true)
         .into()
@@ -137,9 +137,9 @@ impl CalendarView {
                     let e = entries[i];
                     let del = (!busy).then(|| sp(ModelMsg::EntryDelete(e.id)));
                     let cells = row![
-                        meta(l, format_date(e.day), theme::TEXT_MUTED),
+                        meta(l, format_date(e.day), l.ink_muted()),
                         meta(l, hours_label(e.hours), theme::ADDED),
-                        container(meta(l, e.note.clone(), theme::TEXT))
+                        container(meta(l, e.note.clone(), l.ink()))
                             .width(Length::Fill)
                             .clip(true),
                         small_tool(l, Ui::Trash, "Delete this entry".into(), del),
@@ -185,10 +185,10 @@ impl CalendarView {
         .height(l.chip())
         .align_y(Vertical::Center);
         if let Some(e) = issue.estimate {
-            top = top.push(tag_in(l, None, format!("{e}h"), theme::TEXT_MUTED));
+            top = top.push(tag_in(l, None, format!("{e}h"), l.ink_muted()));
         }
         if busy {
-            top = top.push(meta(l, "Saving…", theme::TEXT_MUTED));
+            top = top.push(meta(l, "Saving…", l.ink_muted()));
         }
         let due = due_text(d, issue);
         let due_box = input(
@@ -241,7 +241,7 @@ impl CalendarView {
             col = col.push(
                 row![
                     icons::bare(Ui::Warning, l.icon_sm()).color(color(problem_tone(p))),
-                    note(l, format!("{} — {}", p.label, p.hint), theme::TEXT),
+                    note(l, format!("{} — {}", p.label, p.hint), l.ink()),
                 ]
                 .spacing(ROW_GAP),
             );
@@ -266,7 +266,7 @@ impl CalendarView {
             let mark = label_color(label.color.as_deref());
             cells.push(
                 row![
-                    tag_dot(l, mark, label.name.clone(), theme::TEXT),
+                    tag_dot(l, mark, label.name.clone(), l.ink()),
                     small_tool(l, Ui::X, format!("Remove {}", label.name), remove),
                 ]
                 .align_y(Vertical::Center)
@@ -322,7 +322,7 @@ impl CalendarView {
             section_label(l, "Closure comment", None),
             card(l, editor),
             row![
-                container(note(l, closing_hint(issue).to_owned(), theme::TEXT_MUTED))
+                container(note(l, closing_hint(issue).to_owned(), l.ink_muted()))
                     .width(Length::Fill),
                 ghost(l, "Cancel", Some(sp(ModelMsg::CloseCancel))),
                 close,
@@ -350,7 +350,7 @@ impl CalendarView {
         let plan_text = p.hours.map_or_else(|| "—".to_owned(), hours_label);
         let spans: Vec<Span<'_, (), Font>> = vec![
             span(hours_label(spent)).color(color(theme::ADDED)),
-            span(" spent of ").color(color(theme::TEXT_MUTED)),
+            span(" spent of ").color(color(l.ink_muted())),
             span(plan_text).color(color(theme::ACCENT)),
         ];
         let mut sum = row![
@@ -377,7 +377,7 @@ impl CalendarView {
                 .on_submit(sp(ModelMsg::PlanSave))
                 .into(),
             refused(l, secondary(l, "Save", save), writing()),
-            meta(l, p.source.caption(), theme::TEXT_MUTED).into(),
+            meta(l, p.source.caption(), l.ink_muted()).into(),
         ];
         if is_local(p.source) {
             let reset = (!busy).then(|| sp(ModelMsg::PlanReset));
@@ -447,10 +447,10 @@ impl CalendarView {
         let no_link = link.is_none().then(|| "this issue has no link".to_owned());
         let open = refused(l, ghost(l, "Open in Linear", link), no_link);
         let identity = row![
-            meta(l, "Linear · Issue", theme::TEXT_MUTED),
-            meta(l, issue.identifier.clone(), theme::TEXT),
+            meta(l, "Linear · Issue", l.ink_muted()),
+            meta(l, issue.identifier.clone(), l.ink()),
             state_tag(l, issue.state_type, &issue.state_name),
-            meta(l, doc.team_name.clone(), theme::TEXT_MUTED),
+            meta(l, doc.team_name.clone(), l.ink_muted()),
             space::horizontal(),
             open,
         ]
@@ -493,23 +493,16 @@ impl CalendarView {
         let labels: Vec<Element<'a, Msg>> = doc
             .labels_of(issue)
             .into_iter()
-            .map(|x| {
-                tag_dot(
-                    l,
-                    label_color(x.color.as_deref()),
-                    x.name.clone(),
-                    theme::TEXT,
-                )
-            })
+            .map(|x| tag_dot(l, label_color(x.color.as_deref()), x.name.clone(), l.ink()))
             .collect();
         let mut col = column![
             container(identity).clip(true),
             l.text(issue.title.as_str())
                 .size(l.title())
                 .font(strong_font())
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::WordOrGlyph),
-            note(l, meta_line, theme::TEXT_MUTED),
+            note(l, meta_line, l.ink_muted()),
             controls(vec![send, picker.into(), place.into()]),
             controls(labels),
             section_label(l, "Description", None),
@@ -590,12 +583,8 @@ impl CalendarView {
         if let Some(r) = replying {
             col = col.push(
                 row![
-                    container(note(
-                        l,
-                        format!("Replying to {}", r.author),
-                        theme::TEXT_MUTED
-                    ))
-                    .width(Length::Fill),
+                    container(note(l, format!("Replying to {}", r.author), l.ink_muted()))
+                        .width(Length::Fill),
                     small_tool(
                         l,
                         Ui::X,
@@ -645,8 +634,8 @@ fn comment<'a>(l: Look, doc: &SprintDoc, depth: usize, c: &'a Comment) -> Elemen
         author: c.author.clone(),
     };
     let top = row![
-        meta(l, c.author.clone(), theme::TEXT).font(strong_font()),
-        meta(l, ago(doc.now, c.created_at), theme::TEXT_MUTED),
+        meta(l, c.author.clone(), l.ink()).font(strong_font()),
+        meta(l, ago(doc.now, c.created_at), l.ink_muted()),
         space::horizontal(),
         ghost(l, "reply", Some(sp(ModelMsg::Reply(Some(reply))))),
     ]

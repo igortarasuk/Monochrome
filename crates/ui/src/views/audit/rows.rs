@@ -221,7 +221,7 @@ fn visual<'a>(
                 .font(theme::mono_font())
                 .size(l.mono)
                 .line_height(LineHeight::Absolute(h.into()))
-                .color(color(*tone))
+                .color(color(l.themed(*tone)))
                 .wrapping(Wrapping::None)
                 .into()
         })
@@ -270,7 +270,7 @@ pub(crate) fn face<'a>(
         line = line
             .push(diff_view::tall_bar(diff_view::bar_tone(kind, false), h))
             .push(
-                container(diff_view::number(l, n, diff_view::number_tone(kind)))
+                container(diff_view::number(l, n, diff_view::number_tone(l, kind)))
                     .height(h)
                     .padding(Padding::ZERO.top(pad)),
             );
@@ -319,7 +319,7 @@ pub(crate) fn press_row(
         .width(Length::Fill)
         .height(h)
         .on_press(press)
-        .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), theme::TEXT))
+        .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), l.ink()))
         .into()
 }
 

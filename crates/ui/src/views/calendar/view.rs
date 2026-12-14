@@ -129,7 +129,7 @@ fn offer_question<'a>(l: Look, sent: usize, own: usize) -> Element<'a, Msg> {
             l.text(format!(
                 "The planner sent {sent} items. Replace your {own}?"
             ))
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None)
         )
         .width(Length::Fill)
@@ -166,7 +166,7 @@ pub(super) fn meta_cut<'a>(l: Look, s: &str, room: f32, tone: u32) -> iced::widg
 }
 
 pub(super) fn ident<'a>(l: Look, s: &str) -> iced::widget::Text<'a> {
-    meta(l, s.to_owned(), theme::TEXT_MUTED).font(theme::mono_font())
+    meta(l, s.to_owned(), l.ink_muted()).font(theme::mono_font())
 }
 
 pub(super) fn refused(l: Look, face: Element<'_, Msg>, why: Option<String>) -> Element<'_, Msg> {
@@ -176,20 +176,20 @@ pub(super) fn refused(l: Look, face: Element<'_, Msg>, why: Option<String>) -> E
     }
 }
 
-pub(super) fn state_tone(kind: StateKind, name: &str) -> u32 {
+pub(super) fn state_tone(l: Look, kind: StateKind, name: &str) -> u32 {
     match kind {
         StateKind::Completed => theme::ADDED,
         StateKind::Started if name.eq_ignore_ascii_case("blocked") => theme::MODIFIED,
         StateKind::Started => theme::ACCENT,
-        _ => theme::TEXT_MUTED,
+        _ => l.ink_muted(),
     }
 }
 
-pub(super) fn load_tone(hours: f64) -> u32 {
+pub(super) fn load_tone(l: Look, hours: f64) -> u32 {
     match day_load(hours) {
         Load::Over => theme::REMOVED,
         Load::Full => theme::ADDED,
-        Load::Empty => theme::TEXT_FAINT,
+        Load::Empty => l.ink_faint(),
         Load::Partial => theme::MODIFIED,
     }
 }
@@ -202,7 +202,7 @@ pub(super) fn target_tone(planned: u32, target: u32) -> u32 {
     }
 }
 
-pub(super) fn planned_tone(done: bool, overdue: bool, known: bool) -> u32 {
+pub(super) fn planned_tone(l: Look, done: bool, overdue: bool, known: bool) -> u32 {
     if done {
         theme::ADDED
     } else if overdue {
@@ -210,7 +210,7 @@ pub(super) fn planned_tone(done: bool, overdue: bool, known: bool) -> u32 {
     } else if known {
         theme::ACCENT
     } else {
-        theme::TEXT_FAINT
+        l.ink_faint()
     }
 }
 
@@ -242,7 +242,7 @@ pub(super) fn tag_row<'a>(l: Look, tags: &[Tag], room: f32) -> Element<'a, Msg> 
 }
 
 pub(super) fn state_tag<'a>(l: Look, kind: StateKind, name: &str) -> Element<'a, Msg> {
-    tag_in(l, None, name.to_owned(), state_tone(kind, name))
+    tag_in(l, None, name.to_owned(), state_tone(l, kind, name))
 }
 
 pub(super) fn copy_button<'a>(l: Look, identifier: &str) -> Element<'a, Msg> {
@@ -259,14 +259,14 @@ fn title<'a>(l: Look, text: &str, done: bool) -> Element<'a, Msg> {
     if !done {
         return l
             .text(text.to_owned())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .line_height(lh)
             .wrapping(Wrapping::WordOrGlyph)
             .into();
     }
     let s: Span<'a, (), Font> = span(text.to_owned())
         .strikethrough(true)
-        .color(color(theme::TEXT))
+        .color(color(l.ink()))
         .font(theme::ui_font());
     rich_text([s])
         .size(l.ui)
@@ -309,7 +309,7 @@ fn hours_cells<'a>(l: Look, f: &CardFacts) -> Element<'a, Msg> {
         cells = cells.push(meta(l, hours_label(f.spent), tone));
     }
     let text = f.planned.map_or_else(|| "—".to_owned(), hours_label);
-    let tone = planned_tone(f.done, f.overdue, f.planned.is_some());
+    let tone = planned_tone(l, f.done, f.overdue, f.planned.is_some());
     cells.push(tag_in(l, None, text, tone)).into()
 }
 
@@ -343,7 +343,7 @@ pub(super) fn card<'a>(
         .and_then(|p| doc.parent_tones.get(p).copied());
     let part = size::part_of(issue).map(|p| {
         ident(l, &p)
-            .color(color(tone.unwrap_or(theme::TEXT_MUTED)))
+            .color(color(tone.unwrap_or(l.ink_muted())))
             .height(size::line(l))
             .align_y(Vertical::Center)
     });
@@ -358,7 +358,7 @@ pub(super) fn card<'a>(
         _ => body = body.push(head),
     }
     let mut body = body
-        .push(tag_row(l, &size::tags(doc, issue), room))
+        .push(tag_row(l, &size::tags(l, doc, issue), room))
         .spacing(ROW_GAP);
     let problems = size::problem_tags(doc, &issue.id);
     if !problems.is_empty() {
@@ -392,20 +392,17 @@ fn epic<'a>(
 ) -> Element<'a, Msg> {
     let tone = doc.parent_tones.get(&e.identifier).copied();
     let top = row![
-        ident(l, &e.identifier).color(color(tone.unwrap_or(theme::TEXT_MUTED))),
+        ident(l, &e.identifier).color(color(tone.unwrap_or(l.ink_muted()))),
         copy_button(l, &e.identifier),
         space::horizontal(),
         state_tag(l, e.state_type, &e.state_name),
-        tag_in(l, None, format!("{} sub", e.child_count), theme::TEXT_MUTED),
+        tag_in(l, None, format!("{} sub", e.child_count), l.ink_muted()),
     ]
     .spacing(ROW_GAP)
     .height(l.chip())
     .align_y(Vertical::Center);
     let cut = elide_to(&e.title, room, &|t: &str| ui_width(t, l.ui));
-    let name = l
-        .text(cut)
-        .color(color(theme::TEXT))
-        .wrapping(Wrapping::None);
+    let name = l.text(cut).color(color(l.ink())).wrapping(Wrapping::None);
     let chips: Vec<Element<'a, Msg>> = size::problem_tags(doc, &e.id)
         .iter()
         .map(|t| tag_view(l, t, room))
@@ -531,7 +528,7 @@ fn label_tags<'a>(l: Look, doc: &'a SprintDoc, item: &'a Item) -> Element<'a, Ms
             l,
             mark,
             label.name.clone(),
-            theme::TEXT,
+            l.ink(),
             toggle(&label.id),
         ));
     }
@@ -720,7 +717,7 @@ impl CalendarView {
             let (icon, tone) = if n.error {
                 (Ui::Warning, theme::ERROR)
             } else {
-                (Ui::Info, theme::TEXT_MUTED)
+                (Ui::Info, l.ink_muted())
             };
             page = page.push(notice(
                 l,
@@ -763,7 +760,7 @@ impl CalendarView {
             el: l
                 .text(name.clone())
                 .font(strong_font())
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::None)
                 .into(),
             width: wide(&name),
@@ -775,7 +772,7 @@ impl CalendarView {
         let dates = d.dates();
         out.push(Part {
             width: ui_width(&dates, l.meta()),
-            el: meta(l, dates, theme::TEXT_MUTED).into(),
+            el: meta(l, dates, l.ink_muted()).into(),
             rank: 1,
         });
         out.extend(self.target_chip(l, d));
@@ -785,12 +782,9 @@ impl CalendarView {
             let spent = format!("spent {}", hours_label(s.spent));
             out.push(Part {
                 width: ui_width(&plan, l.meta()) + ROW_GAP + ui_width(&spent, l.meta()),
-                el: row![
-                    meta(l, plan, theme::TEXT_MUTED),
-                    meta(l, spent, theme::ADDED)
-                ]
-                .spacing(ROW_GAP)
-                .into(),
+                el: row![meta(l, plan, l.ink_muted()), meta(l, spent, theme::ADDED)]
+                    .spacing(ROW_GAP)
+                    .into(),
                 rank: 3,
             });
             if let Some(x) = delta(s.spent, s.planned) {
@@ -819,7 +813,7 @@ impl CalendarView {
             let word = updated(age);
             out.push(Part {
                 width: ui_width(&word, l.meta()),
-                el: meta(l, word, theme::TEXT_FAINT).into(),
+                el: meta(l, word, l.ink_faint()).into(),
                 rank: 6,
             });
         }
@@ -873,7 +867,7 @@ impl CalendarView {
                     rank: 0,
                 },
                 Part {
-                    el: meta(l, hint, theme::TEXT_FAINT).into(),
+                    el: meta(l, hint, l.ink_faint()).into(),
                     width: ui_width(hint, l.meta()),
                     rank: u8::MAX,
                 },
@@ -1014,9 +1008,9 @@ impl CalendarView {
             let badge = format!("{}/{}", bare(x), bare(DAY_CAPACITY));
             let head = row![
                 wd,
-                meta(l, short_date(day.date), theme::TEXT_MUTED),
+                meta(l, short_date(day.date), l.ink_muted()),
                 space::horizontal(),
-                tag_in(l, None, badge, load_tone(x)),
+                tag_in(l, None, badge, load_tone(l, x)),
             ]
             .spacing(ROW_GAP)
             .align_y(Vertical::Center);
@@ -1118,7 +1112,7 @@ impl CalendarView {
         }
         col = col.push(
             l.text(summary)
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::WordOrGlyph),
         );
         let draft = &s.draft.items;
@@ -1149,7 +1143,7 @@ impl CalendarView {
                         let tone = if r.error.is_some() {
                             theme::ERROR
                         } else {
-                            theme::TEXT
+                            l.ink()
                         };
                         let cut = elide_to(&r.line(), room, &|t: &str| ui_width(t, l.ui));
                         list_row(

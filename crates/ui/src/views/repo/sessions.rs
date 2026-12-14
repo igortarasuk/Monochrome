@@ -138,12 +138,12 @@ pub(crate) fn filter(rows: &[SessionRow], query: &str, by: &Filter) -> Vec<usize
     hits
 }
 
-pub(crate) fn state_tag(r: &SessionRow) -> Option<u32> {
+pub(crate) fn state_tag(l: Look, r: &SessionRow) -> Option<u32> {
     match r.state.as_str() {
         "working…" | "starting…" | "ended" | "done" => None,
         "failed" => Some(theme::FAILED),
         super::start::QUESTION_WORD => Some(theme::QUESTION),
-        _ => Some(theme::IDLE),
+        _ => Some(l.ink_muted()),
     }
 }
 
@@ -200,7 +200,7 @@ fn split_foot(l: Look, feet: &[String; 5], room: f32) -> (String, String) {
 }
 
 fn place_text<'a>(l: Look, place: String) -> iced::widget::Text<'a> {
-    meta_text(l, place, theme::TEXT_MUTED).font(theme::mono_font())
+    meta_text(l, place, l.ink_muted()).font(theme::mono_font())
 }
 
 fn meta_text<'a>(l: Look, s: String, tone: u32) -> iced::widget::Text<'a> {
@@ -235,8 +235,8 @@ pub(crate) fn row_view_named<'a, M: Clone + 'a>(
     let text_room = (model_room - kept_w(keep)).max(0.0);
     let model = fit_meta(l, &parts.each_ref().map(String::as_str), text_room);
     let model = row![
-        ui::bare(Ui::Cpu, glyph).color(color(theme::TEXT_MUTED)),
-        meta_text(l, model, theme::TEXT_MUTED),
+        ui::bare(Ui::Cpu, glyph).color(color(l.ink_muted())),
+        meta_text(l, model, l.ink_muted()),
     ]
     .spacing(MARK_GAP)
     .align_y(Vertical::Center);
@@ -246,19 +246,15 @@ pub(crate) fn row_view_named<'a, M: Clone + 'a>(
     }
     let top = top
         .push(space().width(Length::Fill))
-        .push(meta_text(l, r.age.clone(), theme::TEXT_MUTED))
+        .push(meta_text(l, r.age.clone(), l.ink_muted()))
         .spacing(GAP)
         .align_y(Vertical::Center);
     let drop = drop.filter(|_| r.drop);
-    let tag = state_tag(r);
+    let tag = state_tag(l, r);
     let tag_room = tag.map_or(0.0, |_| tag_width(l, &r.state, false) + GAP);
     let tool_room = if drop.is_some() { l.mini() + GAP } else { 0.0 };
     let title_room = (room - tag_room - tool_room).max(0.0);
-    let tone = if selected {
-        theme::TEXT_STRONG
-    } else {
-        theme::TEXT
-    };
+    let tone = if selected { l.ink_strong() } else { l.ink() };
     let measure = |t: &str| ui_width(t, l.ui);
     let title = l
         .text(elide_to(&r.title, title_room, &measure))
@@ -274,7 +270,7 @@ pub(crate) fn row_view_named<'a, M: Clone + 'a>(
     if let Some(m) = drop {
         name = name.push(mini_tool(l, Ui::Trash, "Drop worktree".into(), Some(m)));
     }
-    let branch = ui::bare(Ui::GitBranch, l.icon_sm()).color(color(theme::TEXT_FAINT));
+    let branch = ui::bare(Ui::GitBranch, l.icon_sm()).color(color(l.ink_faint()));
     let feet = foot_parts(r);
     let foot_room = (room - side - GAP).max(0.0);
     let (place, rest) = split_foot(l, &feet, foot_room);
@@ -282,7 +278,7 @@ pub(crate) fn row_view_named<'a, M: Clone + 'a>(
         .spacing(GAP)
         .align_y(Vertical::Center);
     if !rest.is_empty() {
-        foot = foot.push(meta_text(l, rest, theme::TEXT_MUTED));
+        foot = foot.push(meta_text(l, rest, l.ink_muted()));
     }
     let state = if selected {
         RowState::Selected
@@ -405,11 +401,11 @@ pub(crate) mod tests {
             ("ended", None),
             ("done", None),
             ("failed", Some(theme::ERROR)),
-            ("interrupted", Some(theme::IDLE)),
-            ("stopped", Some(theme::IDLE)),
+            ("interrupted", Some(Look::DEFAULT.ink_muted())),
+            ("stopped", Some(Look::DEFAULT.ink_muted())),
         ] {
             r.state = word.into();
-            assert_eq!(state_tag(&r), tag, "{word}");
+            assert_eq!(state_tag(Look::DEFAULT, &r), tag, "{word}");
         }
         r.state = "interrupted".into();
         let mut ui = simulator(row_view(Look::DEFAULT, &r, 400.0, false, 0, None));

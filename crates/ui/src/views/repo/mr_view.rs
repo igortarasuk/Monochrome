@@ -89,12 +89,12 @@ fn orphan_row<'a>(l: Look, o: &'a OrphanRow, ctx: RowCtx) -> Element<'a, Msg> {
     let state = if o.merged {
         tag::tag(l, "merged", theme::ADDED, false)
     } else {
-        tag::tag(l, "unmerged", theme::TEXT_MUTED, false)
+        tag::tag(l, "unmerged", l.ink_muted(), false)
     };
     let name_tone = if o.checked_out.is_some() {
-        theme::TEXT_MUTED
+        l.ink_muted()
     } else {
-        theme::TEXT_STRONG
+        l.ink_strong()
     };
     let top = row![
         container(
@@ -107,7 +107,7 @@ fn orphan_row<'a>(l: Look, o: &'a OrphanRow, ctx: RowCtx) -> Element<'a, Msg> {
         state,
         l.text(o.last.as_str())
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED)),
+            .color(color(l.ink_muted())),
     ]
     .spacing(6)
     .align_y(Vertical::Center);
@@ -115,7 +115,7 @@ fn orphan_row<'a>(l: Look, o: &'a OrphanRow, ctx: RowCtx) -> Element<'a, Msg> {
     let attach_tone = if ctx.attachable {
         theme::ACCENT
     } else {
-        theme::TEXT_FAINT
+        l.ink_faint()
     };
     let attach: Element<'a, Msg> = if ctx.live && ctx.attachable {
         let (generation, branch) = (ctx.generation, o.branch.clone());
@@ -143,7 +143,7 @@ fn orphan_row<'a>(l: Look, o: &'a OrphanRow, ctx: RowCtx) -> Element<'a, Msg> {
                 o.checked_out.as_deref().unwrap_or_default()
             ))
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None)
             .into(),
         (None, true) => button(word("delete", theme::ACCENT))
@@ -159,7 +159,7 @@ fn orphan_row<'a>(l: Look, o: &'a OrphanRow, ctx: RowCtx) -> Element<'a, Msg> {
             .into(),
         (Some(why), _) => tip(
             l,
-            container(word("delete", theme::TEXT_FAINT))
+            container(word("delete", l.ink_faint()))
                 .padding([0, 4])
                 .into(),
             why,
@@ -230,7 +230,7 @@ impl RepoView {
             let hint = format!("{label} of the merge request");
             row![
                 l.text(label)
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .width(Length::Fixed(40.0)),
                 text_input(&hint, value)
                     .size(l.mono)
@@ -250,7 +250,7 @@ impl RepoView {
         } else {
             l.text(prefix)
                 .size(l.mono)
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .into()
         };
         let n = ask.files.len();
@@ -291,7 +291,7 @@ impl RepoView {
             l,
             column![
                 l.text(format!("Create MR for {}", ask.branch))
-                    .color(color(theme::TEXT_STRONG)),
+                    .color(color(l.ink_strong())),
                 row![
                     field("title", &ask.title, model::Msg::MrTitle),
                     super::commit_panel::sparkle(l, spark, press),
@@ -301,14 +301,10 @@ impl RepoView {
                 spark_line,
                 prefix,
                 field("base", &ask.base, model::Msg::MrBase),
-                l.text(PUSHES_ONLY)
-                    .size(l.mono)
-                    .color(color(theme::TEXT_MUTED)),
-                l.text(left_out(n))
-                    .size(l.mono)
-                    .color(color(theme::TEXT_MUTED)),
+                l.text(PUSHES_ONLY).size(l.mono).color(color(l.ink_muted())),
+                l.text(left_out(n)).size(l.mono).color(color(l.ink_muted())),
                 files,
-                l.text(body).size(l.mono).color(color(theme::TEXT_MUTED)),
+                l.text(body).size(l.mono).color(color(l.ink_muted())),
                 row![
                     kit::button::secondary(l, "Create MR", answer(true)),
                     kit::button::ghost(l, "Cancel", answer(false)),

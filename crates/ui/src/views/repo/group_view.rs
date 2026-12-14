@@ -131,7 +131,7 @@ impl RepoView {
         );
         let zoom = |step: i8| Msg::from(model::Msg::PdfZoom(rel.to_owned(), step));
         let shown = seen.start.min(open.sizes.len().saturating_sub(1)) + 1;
-        let muted = |t: String| l.text(t).size(l.meta()).color(color(theme::TEXT_MUTED));
+        let muted = |t: String| l.text(t).size(l.meta()).color(color(l.ink_muted()));
         let out = (open.zoom > model::MIN_ZOOM).then(|| zoom(-1));
         let into = (open.zoom < model::MAX_ZOOM).then(|| zoom(1));
         let mut bar = row![

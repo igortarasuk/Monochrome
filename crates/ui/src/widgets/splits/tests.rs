@@ -208,7 +208,7 @@ fn the_dividers_take_the_looks_hairline() {
     let s: Splits<'_, Msg> = Splits::new(Shape::Leaf(0), vec![text("a").into()], Msg::Resize);
     assert_eq!(s.line, crate::theme::BORDER, "the default");
     let black = Look {
-        black: true,
+        theme: mono_core::settings::Theme::Black,
         ..Look::DEFAULT
     };
     assert_eq!(s.look(black).line, crate::theme::BORDER_BLACK);

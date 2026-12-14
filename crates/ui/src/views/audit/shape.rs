@@ -1,3 +1,4 @@
+use crate::theme::Look;
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::Arc;
@@ -101,7 +102,7 @@ pub(crate) fn source_label(source: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn decision(hit: &Hit) -> (String, u32) {
+pub(crate) fn decision(l: Look, hit: &Hit) -> (String, u32) {
     let o = hit.outcome.as_str();
     match o {
         "denied" => ("Deny".into(), theme::REMOVED),
@@ -110,9 +111,9 @@ pub(crate) fn decision(hit: &Hit) -> (String, u32) {
         "allowed" => ("Allow".into(), theme::ADDED),
         "error" => ("Error".into(), theme::ERROR),
         _ => match o.strip_prefix("status:") {
-            Some(code) if code.starts_with('2') => (code.to_owned(), theme::TEXT_MUTED),
+            Some(code) if code.starts_with('2') => (code.to_owned(), l.ink_muted()),
             Some(code) => (code.to_owned(), theme::REMOVED),
-            None => (o.replace(':', " "), outcome_tone(o)),
+            None => (o.replace(':', " "), outcome_tone(l, o)),
         },
     }
 }
@@ -143,24 +144,29 @@ pub(crate) fn method(hit: &Hit) -> Option<String> {
     }
 }
 
-pub(crate) fn row_chips(hit: &Hit, project: Option<&str>, domain: Option<&str>) -> Vec<RowChip> {
+pub(crate) fn row_chips(
+    l: Look,
+    hit: &Hit,
+    project: Option<&str>,
+    domain: Option<&str>,
+) -> Vec<RowChip> {
     let mut out = Vec::new();
     let mut push = |label: String, tone: u32, keep: bool| out.push(RowChip { label, tone, keep });
     if traffic(&hit.kind)
         && let Some(d) = domain
     {
-        push(d.to_owned(), theme::TEXT_MUTED, false);
+        push(d.to_owned(), l.ink_muted(), false);
     }
     if let Some(p) = project {
-        push(p.to_owned(), theme::TEXT_MUTED, false);
+        push(p.to_owned(), l.ink_muted(), false);
     }
     if let Some(s) = source_label(&hit.source) {
-        push(s.to_owned(), theme::TEXT_MUTED, false);
+        push(s.to_owned(), l.ink_muted(), false);
     }
-    let (label, tone) = decision(hit);
+    let (label, tone) = decision(l, hit);
     push(label, tone, true);
     if let Some(m) = method(hit) {
-        push(m, theme::TEXT, true);
+        push(m, l.ink(), true);
     }
     out
 }

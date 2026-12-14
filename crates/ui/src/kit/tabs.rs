@@ -4,7 +4,7 @@ use iced::widget::text::Wrapping;
 use iced::widget::{button, container, row};
 
 use crate::kit::button::{flat, hot};
-use crate::theme::{self, Look};
+use crate::theme::Look;
 
 pub(crate) const PAD: f32 = 5.0;
 pub(crate) const GAP: f32 = 2.0;
@@ -12,13 +12,13 @@ pub(crate) const EXTRA: f32 = PAD * 2.0 + GAP;
 
 pub(crate) fn pill_style(l: Look, on: bool, status: button::Status) -> button::Style {
     let (fill, text) = if on {
-        (Some(l.selected()), theme::TEXT_STRONG)
+        (Some(l.selected()), l.ink_strong())
     } else if status == button::Status::Disabled {
-        (None, theme::TEXT_FAINT)
+        (None, l.ink_faint())
     } else if hot(status) {
-        (Some(l.raised()), theme::TEXT)
+        (Some(l.raised()), l.ink())
     } else {
-        (None, theme::TEXT_MUTED)
+        (None, l.ink_muted())
     };
     flat(l, fill, text)
 }
@@ -121,7 +121,7 @@ mod tests {
         ui.click("On").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [1]);
         let faint = pill_style(l, false, button::Status::Disabled);
-        assert_eq!(faint.text_color, color(theme::TEXT_FAINT));
+        assert_eq!(faint.text_color, color(l.ink_faint()));
         assert!(faint.background.is_none());
     }
 
@@ -158,16 +158,16 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
             for (on, status, fill, text) in [
-                (true, Active, Some(l.selected()), theme::TEXT_STRONG),
-                (true, Hovered, Some(l.selected()), theme::TEXT_STRONG),
-                (false, Active, None, theme::TEXT_MUTED),
-                (false, Hovered, Some(l.raised()), theme::TEXT),
-                (false, Pressed, Some(l.raised()), theme::TEXT),
+                (true, Active, Some(l.selected()), l.ink_strong()),
+                (true, Hovered, Some(l.selected()), l.ink_strong()),
+                (false, Active, None, l.ink_muted()),
+                (false, Hovered, Some(l.raised()), l.ink()),
+                (false, Pressed, Some(l.raised()), l.ink()),
             ] {
                 let s = pill_style(l, on, status);
                 assert_eq!(

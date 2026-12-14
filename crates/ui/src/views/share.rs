@@ -74,10 +74,10 @@ impl Mark {
 
 pub(crate) fn chip<'a, M: 'a>(l: Look, b: Badge) -> Element<'a, M> {
     let face = row![
-        ui::bare(b.icon(), l.meta()).color(color(theme::TEXT_MUTED)),
+        ui::bare(b.icon(), l.meta()).color(color(l.ink_muted())),
         l.text(b.word())
             .size(l.meta())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .wrapping(Wrapping::None),
     ]
     .spacing(4)
@@ -373,7 +373,7 @@ fn vector_fold<'a, M: Clone + 'a>(l: Look, word: String, press: M) -> Element<'a
         l.text(word)
             .font(theme::mono_font())
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     )
     .padding(0)
@@ -397,8 +397,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
     on: impl Fn(CardMsg) -> M,
 ) -> Element<'a, M> {
     const GAP: f32 = theme::MAX_PAD;
-    let mut col =
-        column![l.text(TITLE).size(l.meta()).color(color(theme::TEXT_MUTED))].spacing(GAP);
+    let mut col = column![l.text(TITLE).size(l.meta()).color(color(l.ink_muted()))].spacing(GAP);
     let choice = c.choice();
     let group = segments(
         l,
@@ -422,12 +421,12 @@ pub(crate) fn card<'a, M: Clone + 'a>(
         None => {
             col = col
                 .push(seg)
-                .push(meta(l, "masking…".into(), theme::TEXT_FAINT));
+                .push(meta(l, "masking…".into(), l.ink_faint()));
         }
         Some(Err(e)) => col = col.push(seg).push(meta(l, e.clone(), theme::ERROR)),
         Some(Ok(loaded)) => {
             let why = shut_line(&loaded.preview).unwrap_or_else(|| reason_line(loaded));
-            seg = seg.push(meta(l, why, theme::TEXT_MUTED));
+            seg = seg.push(meta(l, why, l.ink_muted()));
             col = col.push(seg.wrap());
             col = col.push(
                 l.text(EXACT)
@@ -436,7 +435,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
                         weight: iced::font::Weight::Semibold,
                         ..theme::ui_font()
                     })
-                    .color(color(theme::TEXT_STRONG)),
+                    .color(color(l.ink_strong())),
             );
             let p = &loaded.preview;
             let mono = l.meta();
@@ -453,7 +452,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
                         if masked {
                             masked_span(l, t)
                         } else {
-                            span(t).color(color(theme::TEXT))
+                            span(t).color(color(l.ink()))
                         }
                     })
                     .collect();
@@ -479,7 +478,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
             );
             let masks = mask_lines(p);
             if masks.is_empty() {
-                col = col.push(meta(l, NO_MASK.into(), theme::TEXT_FAINT));
+                col = col.push(meta(l, NO_MASK.into(), l.ink_faint()));
             }
             for (text, rule) in masks {
                 let shown = if text.is_empty() {
@@ -490,7 +489,7 @@ pub(crate) fn card<'a, M: Clone + 'a>(
                 col = col.push(
                     rich_text([
                         masked_span(l, shown),
-                        span(format!("  masked by {rule}")).color(color(theme::TEXT_MUTED)),
+                        span(format!("  masked by {rule}")).color(color(l.ink_muted())),
                     ])
                     .font(theme::mono_font())
                     .size(mono),

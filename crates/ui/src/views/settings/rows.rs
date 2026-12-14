@@ -25,7 +25,7 @@ pub(super) fn line<'a>(
 ) -> Element<'a, Msg> {
     row![
         l.text(label)
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .width(label_w(l))
             .height(l.ctrl())
             .align_y(Vertical::Center),
@@ -50,7 +50,7 @@ pub(super) fn stacked<'a>(
     wide: f32,
 ) -> Element<'a, Msg> {
     column![
-        l.text(label).color(color(theme::TEXT)),
+        l.text(label).color(color(l.ink())),
         container(note.wrapping(Wrapping::WordOrGlyph)).width(Length::Fill),
         container(control)
             .width(Length::Fill)
@@ -61,9 +61,9 @@ pub(super) fn stacked<'a>(
 }
 
 pub(super) fn card_view(l: Look, card: &Card) -> Element<'_, Msg> {
-    let mut col = column![l.text(card.title.as_str()).color(color(theme::TEXT_STRONG))].spacing(2);
+    let mut col = column![l.text(card.title.as_str()).color(color(l.ink_strong()))].spacing(2);
     for line in &card.lines {
-        col = col.push(l.text(line.as_str()).color(color(theme::TEXT)));
+        col = col.push(l.text(line.as_str()).color(color(l.ink())));
     }
     let outline = if card.error {
         theme::ERROR
@@ -92,7 +92,7 @@ pub(super) fn card_view(l: Look, card: &Card) -> Element<'_, Msg> {
 }
 
 pub(super) fn muted<'a>(l: Look, t: impl Into<String>) -> iced::widget::Text<'a> {
-    l.text(t.into()).color(color(theme::TEXT_MUTED))
+    l.text(t.into()).color(color(l.ink_muted()))
 }
 
 pub(super) fn meta<'a>(l: Look, t: impl Into<String>, tone: u32) -> iced::widget::Text<'a> {

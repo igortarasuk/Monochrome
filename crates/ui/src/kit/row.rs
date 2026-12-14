@@ -149,7 +149,7 @@ fn two_line_style(l: Look, state: RowState, status: button::Status) -> button::S
     } else {
         state
     };
-    flat(l, list_fill(l, state).0, theme::TEXT)
+    flat(l, list_fill(l, state).0, l.ink())
 }
 
 fn two_line_face<'a, M: 'a>(
@@ -177,7 +177,7 @@ fn two_line_face<'a, M: 'a>(
             two.push(
                 l.text(meta)
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             ),
         );
@@ -312,11 +312,11 @@ pub(crate) struct Tones {
     pub(crate) icon: Color,
 }
 
-pub(crate) fn tones(selected: bool, enabled: bool) -> Tones {
+pub(crate) fn tones(l: Look, selected: bool, enabled: bool) -> Tones {
     let (label, icon) = if selected {
-        (theme::TEXT_STRONG, theme::TEXT)
+        (l.ink_strong(), l.ink())
     } else {
-        (theme::TEXT, theme::TEXT_MUTED)
+        (l.ink(), l.ink_muted())
     };
     let alpha = if enabled { 1.0 } else { DISABLED };
     Tones {
@@ -334,8 +334,8 @@ fn style(l: Look, selected: bool, status: button::Status) -> button::Style {
         None
     };
     button::Style {
-        text_color: tones(selected, status != button::Status::Disabled).label,
-        ..flat(l, fill, theme::TEXT)
+        text_color: tones(l, selected, status != button::Status::Disabled).label,
+        ..flat(l, fill, l.ink())
     }
 }
 
@@ -374,7 +374,7 @@ pub(crate) fn nav_item<'a, M: Clone + 'a>(
     selected: bool,
     press: Option<M>,
 ) -> Element<'a, M> {
-    let t = tones(selected, press.is_some());
+    let t = tones(l, selected, press.is_some());
     nav_row(
         l,
         ui::bare(icon, l.icon()).color(t.icon).into(),
@@ -389,7 +389,7 @@ pub(crate) fn guides<'a, M: 'a>(l: Look, depth: usize, strong: Option<usize>) ->
     let h = l.row_h();
     row((0..depth).map(|level| {
         let tone = if strong == Some(level) {
-            theme::TEXT_FAINT
+            l.ink_faint()
         } else {
             l.border_strong()
         };
@@ -408,13 +408,9 @@ pub(crate) fn guides<'a, M: 'a>(l: Look, depth: usize, strong: Option<usize>) ->
     .into()
 }
 
-fn caret_style(status: button::Status) -> button::Style {
+fn caret_style(l: Look, status: button::Status) -> button::Style {
     button::Style {
-        text_color: color(if hot(status) {
-            theme::TEXT
-        } else {
-            theme::TEXT_FAINT
-        }),
+        text_color: color(if hot(status) { l.ink() } else { l.ink_faint() }),
         ..button::Style::default()
     }
 }
@@ -437,7 +433,7 @@ pub(crate) fn caret<'a, M: Clone + 'a>(
     button(ui::bare(glyph, size))
         .padding(0)
         .on_press_maybe(press)
-        .style(|_, status| caret_style(status))
+        .style(move |_, status| caret_style(l, status))
         .into()
 }
 
@@ -447,7 +443,7 @@ mod tests {
     use crate::testing::{ph, simulator};
 
     fn two(l: Look, state: RowState, press: Option<u8>) -> Element<'static, u8> {
-        let t = tones(state.selected(), true);
+        let t = tones(l, state.selected(), true);
         container(two_line_row(
             l,
             ui::bare(Ui::Check, l.icon())
@@ -637,7 +633,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -655,7 +651,7 @@ mod tests {
                     fill.map(|f| color(f).into()),
                     "{state:?} {status:?}"
                 );
-                assert_eq!(s.text_color, color(theme::TEXT), "never dimmed");
+                assert_eq!(s.text_color, color(l.ink()), "never dimmed");
                 assert_eq!(s.border.radius, l.radius_row().into());
             }
         }
@@ -742,7 +738,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -808,7 +804,7 @@ mod tests {
         let l = Look::DEFAULT;
         let el: Element<'_, u8> = container(nav_row(
             l,
-            ui::view(Ui::Sparkle, l.icon()).into(),
+            ui::view(l, Ui::Sparkle, l.icon()).into(),
             l.text("acme").into(),
             Some(l.text("+3").into()),
             false,
@@ -837,9 +833,9 @@ mod tests {
         ));
         ui.click("Notes").unwrap();
         assert_eq!(ui.into_messages().count(), 0);
-        let off = tones(false, false);
+        let off = tones(Look::DEFAULT, false, false);
         assert!((off.label.a - 0.4).abs() < 1e-6 && (off.icon.a - 0.4).abs() < 1e-6);
-        assert_eq!(off.label, color(theme::TEXT).scale_alpha(0.4));
+        assert_eq!(off.label, color(Look::DEFAULT.ink()).scale_alpha(0.4));
     }
 
     #[test]
@@ -848,7 +844,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -871,17 +867,17 @@ mod tests {
             }
         }
         assert_eq!(
-            tones(true, true),
+            tones(Look::DEFAULT, true, true),
             Tones {
-                label: color(theme::TEXT_STRONG),
-                icon: color(theme::TEXT)
+                label: color(Look::DEFAULT.ink_strong()),
+                icon: color(Look::DEFAULT.ink())
             }
         );
         assert_eq!(
-            tones(false, true),
+            tones(Look::DEFAULT, false, true),
             Tones {
-                label: color(theme::TEXT),
-                icon: color(theme::TEXT_MUTED)
+                label: color(Look::DEFAULT.ink()),
+                icon: color(Look::DEFAULT.ink_muted())
             }
         );
     }
@@ -917,8 +913,8 @@ mod tests {
         let b = ui.find(iced::widget::Id::new("c")).unwrap().bounds();
         assert!((b.width - l.meta()).abs() < 0.5, "{b:?}");
         assert!(ui.find(ph(Ui::CaretRight).as_str()).is_err());
-        assert_eq!(caret_style(Active).text_color, color(theme::TEXT_FAINT));
-        assert_eq!(caret_style(Hovered).text_color, color(theme::TEXT));
+        assert_eq!(caret_style(l, Active).text_color, color(l.ink_faint()));
+        assert_eq!(caret_style(l, Hovered).text_color, color(l.ink()));
     }
 
     #[test]
@@ -936,7 +932,7 @@ mod tests {
     #[test]
     fn a_lit_row_takes_the_themes_selected_tone() {
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         for l in [Look::DEFAULT, black] {

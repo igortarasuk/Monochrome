@@ -211,11 +211,11 @@ fn the_list_groups_findings_by_tool_with_each_outcome() {
         ]
     );
     assert_eq!(problem_rows(&[], &[]), []);
-    let skipped = outcome_text(Some(&ToolStatus::Skipped), 0).0;
+    let skipped = outcome_text(Look::DEFAULT, Some(&ToolStatus::Skipped), 0).0;
     assert_eq!(skipped, "skipped: not found on the app's PATH");
-    assert_eq!(outcome_text(None, 0).0, "no problems");
+    assert_eq!(outcome_text(Look::DEFAULT, None, 0).0, "no problems");
     assert_eq!(
-        outcome_text(Some(&ToolStatus::Unsupported), 0).0,
+        outcome_text(Look::DEFAULT, Some(&ToolStatus::Unsupported), 0).0,
         "unsupported"
     );
     let ProblemRow::Tool { tone, .. } = &rows[2] else {

@@ -13,19 +13,19 @@ use crate::theme::{self, Look, color};
 use crate::widgets::menu::{self, Placement, Trigger};
 use crate::widgets::tree::{self, Row};
 
-pub(super) fn name_colour(id: &ExplorerId) -> u32 {
+pub(super) fn name_colour(l: Look, id: &ExplorerId) -> u32 {
     if id.ignored {
-        return theme::TEXT_FAINT;
+        return l.ink_faint();
     }
     if id.dir {
-        return theme::TEXT;
+        return l.ink();
     }
     match id.mark {
         Some(Mark::Added) => theme::ADDED,
         Some(Mark::Modified | Mark::Renamed | Mark::TypeChanged) => theme::MODIFIED,
         Some(Mark::Deleted | Mark::Conflicted) => theme::REMOVED,
         Some(Mark::Untracked) => theme::UNTRACKED,
-        None => theme::TEXT,
+        None => l.ink(),
     }
 }
 
@@ -230,9 +230,9 @@ fn line_view<'a>(c: &Ctx<'a>, line: Line) -> Element<'a, Msg> {
         prompt_field(l, p)
     } else {
         let tone = if state.selected() {
-            theme::TEXT_STRONG
+            l.ink_strong()
         } else {
-            name_colour(&r.id)
+            name_colour(l, &r.id)
         };
         let text = l
             .text(if r.id.lossy {
@@ -324,7 +324,7 @@ impl RepoView {
             col = col.push(
                 l.text(ahead_line(c))
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -343,7 +343,7 @@ impl RepoView {
                     l.text(format!("Delete {path} for good?"))
                         .color(color(theme::ERROR)),
                     answer("Delete", true, theme::ERROR),
-                    answer("Cancel", false, theme::TEXT_MUTED),
+                    answer("Cancel", false, l.ink_muted()),
                 ]
                 .spacing(6)
                 .align_y(iced::alignment::Vertical::Center),
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn a_name_takes_the_colour_of_its_git_state_and_nothing_else() {
         for (mark, want) in [
-            (None, theme::TEXT),
+            (None, Look::DEFAULT.ink()),
             (Some(Mark::Added), theme::ADDED),
             (Some(Mark::Modified), theme::MODIFIED),
             (Some(Mark::Renamed), theme::MODIFIED),
@@ -498,9 +498,19 @@ mod tests {
             (Some(Mark::Conflicted), theme::REMOVED),
             (Some(Mark::Untracked), theme::UNTRACKED),
         ] {
-            assert_eq!(name_colour(&id(false, mark, false)), want, "{mark:?}");
-            assert_eq!(name_colour(&id(false, mark, true)), theme::TEXT_FAINT);
-            assert_eq!(name_colour(&id(true, mark, false)), theme::TEXT);
+            assert_eq!(
+                name_colour(Look::DEFAULT, &id(false, mark, false)),
+                want,
+                "{mark:?}"
+            );
+            assert_eq!(
+                name_colour(Look::DEFAULT, &id(false, mark, true)),
+                Look::DEFAULT.ink_faint()
+            );
+            assert_eq!(
+                name_colour(Look::DEFAULT, &id(true, mark, false)),
+                Look::DEFAULT.ink()
+            );
             assert_eq!(has_dot(&id(true, mark, false)), mark.is_some());
             assert!(!has_dot(&id(false, mark, false)), "files have no dot");
         }
@@ -520,7 +530,7 @@ mod tests {
         ] {
             let file = id(false, Some(mark), false);
             assert_eq!(letter(&file), Some(want), "{mark:?}");
-            assert_eq!(want.1, name_colour(&file), "{mark:?}");
+            assert_eq!(want.1, name_colour(Look::DEFAULT, &file), "{mark:?}");
             assert_eq!(letter(&id(true, Some(mark), false)), None, "a folder");
             assert_eq!(letter(&id(false, Some(mark), true)), None, "ignored");
         }

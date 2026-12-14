@@ -154,21 +154,21 @@ pub(crate) fn breadcrumb<'a>(
             r = r.push(
                 l.text("…")
                     .size(size)
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             );
         }
         for (i, p) in shown.into_iter().enumerate() {
             if i > 0 || cut {
-                r = r.push(ui::view(Ui::CaretRight, size).color(color(theme::TEXT_FAINT)));
+                r = r.push(ui::view(l, Ui::CaretRight, size).color(color(l.ink_faint())));
             }
             if p.file {
                 r = r.push(icons::view(l, icon, size, false));
             }
             let tone = match (p.faint, i == last) {
-                (true, _) => theme::TEXT_FAINT,
-                (false, true) => theme::TEXT,
-                (false, false) => theme::TEXT_MUTED,
+                (true, _) => l.ink_faint(),
+                (false, true) => l.ink(),
+                (false, false) => l.ink_muted(),
             };
             let mut t = l.text(p.text).size(size).color(color(tone));
             if p.symbol.is_some() {
@@ -198,7 +198,7 @@ pub(crate) fn breadcrumb<'a>(
             line = line.push(
                 l.text(t)
                     .size(size)
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -223,7 +223,7 @@ pub(crate) fn field_id(group: u32, kind: BarKind) -> iced::widget::Id {
 }
 
 fn small<'a>(l: Look, label: &str, on: bool, press: Msg) -> Element<'a, Msg> {
-    let c = if on { theme::ACCENT } else { theme::TEXT_MUTED };
+    let c = if on { theme::ACCENT } else { l.ink_muted() };
     button(l.text(label.to_owned()).size(l.mono).color(color(c)))
         .padding([1, 6])
         .style(button::text)
@@ -260,7 +260,7 @@ pub(crate) fn bar<'a>(
     let close = small(l, "×", false, act(BarAct::Close));
     if bar.kind == BarKind::GoTo {
         let mut r = row![
-            l.text("Go to").size(l.mono).color(color(theme::TEXT_MUTED)),
+            l.text("Go to").size(l.mono).color(color(l.ink_muted())),
             field(
                 l,
                 field_id(group, BarKind::GoTo),
@@ -300,7 +300,7 @@ pub(crate) fn bar<'a>(
         small(l, "W", bar.query.word, act(BarAct::Word(!bar.query.word))),
         l.text(count)
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None)
             .width(Length::FillPortion(1)),
         small(l, "↑", false, act(BarAct::Step { back: true })),
@@ -390,30 +390,26 @@ pub(crate) fn ask<'a, M: Clone + 'a>(
         [one] => format!("Save changes to {}?", one.rsplit('/').next().unwrap_or(one)),
         _ => format!("Save changes to {} files?", files.len()),
     };
-    let mut col = column![l.text(title).color(color(theme::TEXT_STRONG))].spacing(6);
+    let mut col = column![l.text(title).color(color(l.ink_strong()))].spacing(6);
     if files.len() > 1 {
         for f in files.iter().take(12) {
-            col = col.push(
-                l.text(f.clone())
-                    .size(l.mono)
-                    .color(color(theme::TEXT_MUTED)),
-            );
+            col = col.push(l.text(f.clone()).size(l.mono).color(color(l.ink_muted())));
         }
         if files.len() > 12 {
             col = col.push(
                 l.text(format!("and {} more", files.len() - 12))
                     .size(l.mono)
-                    .color(color(theme::TEXT_MUTED)),
+                    .color(color(l.ink_muted())),
             );
         }
     }
     col = col.push(
         l.text("Your edits are lost unless you save them.")
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED)),
+            .color(color(l.ink_muted())),
     );
     let answers: Element<'a, M> = if saving {
-        l.text("saving…").color(color(theme::TEXT_MUTED)).into()
+        l.text("saving…").color(color(l.ink_muted())).into()
     } else {
         row![
             button(l.text("Save")).on_press(answer(model::Answer::Save)),
@@ -444,7 +440,7 @@ pub(crate) fn segments<'a>(l: Look, doc: &EditorModel) -> Vec<Element<'a, Msg>> 
         .map(|(seg, label)| {
             status::pressable(
                 l,
-                vec![status::Part::muted(None, label)],
+                vec![status::Part::muted(l, None, label)],
                 Some(model::Msg::Segment(seg).into()),
             )
         })
@@ -455,27 +451,27 @@ pub(crate) fn loading_item<'a>(l: Look, doc: &EditorModel) -> Option<Element<'a,
     let p = doc.loading()?;
     Some(status::pressable(
         l,
-        vec![status::Part::muted(None, model::loading_text(p))],
+        vec![status::Part::muted(l, None, model::loading_text(p))],
         None,
     ))
 }
 
 pub(crate) fn lint_item<'a>(l: Look, counts: LintCounts) -> Option<Element<'a, Msg>> {
-    let parts = lint_parts(counts);
+    let parts = lint_parts(l, counts);
     if parts.is_empty() {
         return None;
     }
     Some(status::pressable(l, parts, Some(Msg::ShowProblems)))
 }
 
-fn lint_parts(counts: LintCounts) -> Vec<status::Part> {
+fn lint_parts(l: Look, counts: LintCounts) -> Vec<status::Part> {
     [
         (counts.errors, Ui::XCircle, theme::ERROR),
         (counts.warnings, Ui::Warning, theme::MODIFIED),
     ]
     .into_iter()
     .filter(|(n, ..)| *n > 0)
-    .map(|(n, glyph, tone)| status::Part::muted(Some(glyph), n.to_string()).icon_in(tone))
+    .map(|(n, glyph, tone)| status::Part::muted(l, Some(glyph), n.to_string()).icon_in(tone))
     .collect()
 }
 

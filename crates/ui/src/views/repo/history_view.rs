@@ -99,10 +99,10 @@ pub(crate) fn chip_label(c: &Chip) -> String {
     }
 }
 
-pub(crate) fn chip_tone(c: &Chip, lane: u32) -> u32 {
+pub(crate) fn chip_tone(l: Look, c: &Chip, lane: u32) -> u32 {
     match c.kind {
         ChipKind::Branch { head: true } | ChipKind::Head => theme::COMMIT,
-        ChipKind::Remote => theme::TEXT_MUTED,
+        ChipKind::Remote => l.ink_muted(),
         ChipKind::Tag => theme::TAG,
         ChipKind::Branch { head: false } => lane,
     }
@@ -145,7 +145,7 @@ fn history(m: HistoryMsg) -> Msg {
 
 fn muted<'a>(l: Look, s: impl Into<String>) -> iced::widget::Text<'a> {
     l.text(s.into())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None)
 }
 
@@ -200,7 +200,7 @@ fn description(c: RowCtx<'_>, ix: usize, selected: bool) -> Element<'_, Msg> {
     let mut used = 0.0;
     if let (Some(text), Some(chip)) = (first, chips.first()) {
         used += chip_width(l, &text) + GAP;
-        let mut tags = row![tag(l, text, chip_tone(chip, hue), chip.default)].spacing(GAP);
+        let mut tags = row![tag(l, text, chip_tone(l, chip, hue), chip.default)].spacing(GAP);
         if let Some(mr) = mr {
             used += mr_w;
             let press = c.cards_live.map(|generation| {
@@ -214,7 +214,7 @@ fn description(c: RowCtx<'_>, ix: usize, selected: bool) -> Element<'_, Msg> {
         }
         if let Some(m) = more {
             used += chip_width(l, &m) + GAP;
-            tags = tags.push(tag(l, m, theme::TEXT_MUTED, false));
+            tags = tags.push(tag(l, m, l.ink_muted(), false));
         }
         let all = labels.join("\n");
         line = line.push(kit::tip::with_tip(l, tags, all, tooltip::Position::Bottom));
@@ -222,19 +222,19 @@ fn description(c: RowCtx<'_>, ix: usize, selected: bool) -> Element<'_, Msg> {
     let upstream = doc.upstream_tag_of(ix);
     if let Some(t) = upstream {
         used += chip_width(l, t) + GAP;
-        line = line.push(tag(l, t, theme::TEXT_MUTED, false));
+        line = line.push(tag(l, t, l.ink_muted(), false));
     }
     let subject = cut(l, &doc.commits[ix].subject, (room - used).max(0.0));
-    let tone = subject_tone(selected, upstream.is_some());
+    let tone = subject_tone(l, selected, upstream.is_some());
     line = line.push(l.text(subject).color(color(tone)).wrapping(Wrapping::None));
     cell(l, c.cols.desc, line)
 }
 
-fn subject_tone(selected: bool, upstream_only: bool) -> u32 {
+fn subject_tone(l: Look, selected: bool, upstream_only: bool) -> u32 {
     match (selected, upstream_only) {
-        (true, _) => theme::TEXT_STRONG,
-        (false, true) => theme::TEXT_MUTED,
-        (false, false) => theme::TEXT,
+        (true, _) => l.ink_strong(),
+        (false, true) => l.ink_muted(),
+        (false, false) => l.ink(),
     }
 }
 
@@ -260,7 +260,7 @@ fn table_row(c: RowCtx<'_>, ix: usize) -> Element<'_, Msg> {
     if let Some(w) = cols.author {
         let name = cut(l, &commit.author, w - 2.0 * CELL_PAD - GLYPH - GAP);
         let who = row![
-            crate::glyphs::person(theme::TEXT_MUTED).view(GLYPH, 1.0),
+            crate::glyphs::person(l.ink_muted()).view(GLYPH, 1.0),
             l.text(name).wrapping(Wrapping::None),
         ]
         .spacing(GAP)
@@ -271,7 +271,7 @@ fn table_row(c: RowCtx<'_>, ix: usize) -> Element<'_, Msg> {
         .text(doc.short[ix].as_str())
         .font(theme::mono_font())
         .size(l.mono)
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None);
     line = line.push(cell(l, cols.commit, short));
     let state = RowState::of(on, c.focused, over);
@@ -333,7 +333,7 @@ impl RepoView {
             top = top.push(
                 container(
                     l.text(n.to_owned())
-                        .color(color(theme::TEXT_MUTED))
+                        .color(color(l.ink_muted()))
                         .wrapping(Wrapping::WordOrGlyph),
                 )
                 .padding([HEAD_PAD, PAD]),
@@ -475,9 +475,9 @@ impl RepoView {
             .or_else(|| commit.map(|(d, r)| d.dates[r].clone()))
             .unwrap_or_default();
         let who = row![
-            crate::glyphs::person(theme::TEXT_MUTED).view(GLYPH, 1.0),
+            crate::glyphs::person(l.ink_muted()).view(GLYPH, 1.0),
             l.text(cut(l, &author, room - GLYPH - GAP))
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::None),
         ]
         .spacing(GAP)
@@ -504,7 +504,7 @@ impl RepoView {
                 l.text(full)
                     .font(theme::mono_font())
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
                 space::horizontal(),
                 copy
@@ -518,7 +518,7 @@ impl RepoView {
             .unwrap_or_default();
         let mut message = column![
             l.text(subject)
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::WordOrGlyph)
         ]
         .spacing(GAP);
@@ -622,7 +622,7 @@ fn message_body(l: Look, d: &DetailDoc) -> Element<'_, Msg> {
     let text = d.detail.body.join("\n");
     let mut t = l
         .text(text)
-        .color(color(theme::TEXT))
+        .color(color(l.ink()))
         .wrapping(Wrapping::WordOrGlyph);
     if d.listy {
         t = t.font(theme::mono_font()).size(l.mono);
@@ -647,8 +647,8 @@ fn file_row<'a>(
     match r {
         DetailRow::Dir { name: n, depth } => {
             let icon = icons::folder(l, true, l.ui, false);
-            let face = lead(l, *depth, None, caret(l, false, false, None), icon)
-                .push(name(n, theme::TEXT));
+            let face =
+                lead(l, *depth, None, caret(l, false, false, None), icon).push(name(n, l.ink()));
             list_row(l, face, RowState::Rest)
         }
         DetailRow::File {

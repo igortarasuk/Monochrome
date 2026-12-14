@@ -25,13 +25,13 @@ pub(crate) struct Load {
 pub(crate) type Live = (Option<String>, State, Face);
 
 impl Load {
-    pub(crate) fn word(&self) -> Option<(String, u32)> {
+    pub(crate) fn word(&self, l: Look) -> Option<(String, u32)> {
         if self.question > 0 {
             Some((format!("{} question", self.question), theme::QUESTION))
         } else if self.waiting > 0 {
             Some((format!("{} needs approval", self.waiting), theme::WAITING))
         } else if self.live > 0 {
-            Some((format!("{} live", self.live), theme::TEXT_MUTED))
+            Some((format!("{} live", self.live), l.ink_muted()))
         } else {
             None
         }
@@ -102,7 +102,7 @@ fn inner(l: Look, width: f32) -> f32 {
 
 pub(crate) fn menu_name(l: Look, load: &Load, width: f32) -> String {
     let word = load
-        .word()
+        .word(l)
         .map_or(0.0, |(w, _)| ui_width(&w, l.meta()) + GAP);
     let room = inner(l, width) + l.icon_sm() + GAP - 2.0 * CARD_PAD - word;
     let ui = |t: &str| ui_width(t, l.ui);
@@ -111,8 +111,8 @@ pub(crate) fn menu_name(l: Look, load: &Load, width: f32) -> String {
 
 pub(crate) fn view<'a>(l: Look, bar: &Bar) -> Element<'a, Msg> {
     let mut head = row![
-        ui::bare(Ui::UserCircle, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-        line(l, bar.window.clone(), theme::TEXT_STRONG),
+        ui::bare(Ui::UserCircle, l.icon_sm()).color(color(l.ink_muted())),
+        line(l, bar.window.clone(), l.ink_strong()),
     ]
     .spacing(GAP)
     .align_y(Vertical::Center);
@@ -127,7 +127,7 @@ pub(crate) fn view<'a>(l: Look, bar: &Bar) -> Element<'a, Msg> {
             .clip(true),
     );
     let caret = if bar.open { Ui::CaretUp } else { Ui::CaretDown };
-    head = head.push(ui::bare(caret, l.icon_sm()).color(color(theme::TEXT_MUTED)));
+    head = head.push(ui::bare(caret, l.icon_sm()).color(color(l.ink_muted())));
     let switch = button(
         container(head)
             .padding([0.0, theme::MAX_PAD])
@@ -137,7 +137,7 @@ pub(crate) fn view<'a>(l: Look, bar: &Bar) -> Element<'a, Msg> {
     .width(Length::Fill)
     .style(move |_, _| button::Style {
         background: None,
-        text_color: color(theme::TEXT),
+        text_color: color(l.ink()),
         border: kit::line::outline(l).border,
         ..button::Style::default()
     })
@@ -152,8 +152,8 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
     for p in &bar.loads {
         let on = p.name == bar.window;
         let mut r = row![
-            ui::bare(Ui::UserCircle, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-            container(line(l, menu_name(l, p, width), theme::TEXT))
+            ui::bare(Ui::UserCircle, l.icon_sm()).color(color(l.ink_muted())),
+            container(line(l, menu_name(l, p, width), l.ink()))
                 .width(Length::Fill)
                 .clip(true),
         ]
@@ -162,7 +162,7 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
         if let Some((face, state)) = p.face.filter(|_| !on) {
             r = r.push(kit::avatar::view(l, face, state));
         }
-        if let Some((word, tone)) = p.word() {
+        if let Some((word, tone)) = p.word(l) {
             r = r.push(line(l, word, tone).size(l.meta()));
         }
         let fill = on.then(|| l.selected());
@@ -175,7 +175,7 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
             )
             .padding(0)
             .width(Length::Fill)
-            .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), theme::TEXT))
+            .style(move |_, status| flat(l, fill.or(hot(status).then_some(raised)), l.ink()))
             .on_press(Msg::PickProfile(p.name.clone())),
         );
     }
@@ -183,7 +183,7 @@ pub(crate) fn menu<'a>(l: Look, bar: &Bar, width: f32) -> Element<'a, Msg> {
         container(
             l.text(SETTINGS_LINE)
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED)),
+                .color(color(l.ink_muted())),
         )
         .padding([4.0, theme::MAX_PAD]),
     )

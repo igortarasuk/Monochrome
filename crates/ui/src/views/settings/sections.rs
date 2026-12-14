@@ -44,11 +44,11 @@ impl SettingsView {
             l.text("Settings")
                 .size(l.ui + TITLE_UP)
                 .font(semibold())
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::None)
                 .width(Length::Fill),
-            meta(l, m.status().unwrap_or(""), theme::TEXT_MUTED),
-            meta(l, "Esc closes", theme::TEXT_FAINT),
+            meta(l, m.status().unwrap_or(""), l.ink_muted()),
+            meta(l, "Esc closes", l.ink_faint()),
         ]
         .spacing(theme::MAX_PAD)
         .align_y(Vertical::Center);
@@ -135,7 +135,7 @@ impl SettingsView {
         let rows = titles.map(|title| {
             let on = q.eq_ignore_ascii_case(title);
             let query = if on { String::new() } else { title.into() };
-            let t = kit::row::tones(on, true);
+            let t = kit::row::tones(l, on, true);
             kit::row::list_button(
                 l,
                 l.text(title).color(t.label).wrapping(Wrapping::None),
@@ -285,12 +285,12 @@ impl SettingsView {
         };
         let note = match &field.error {
             Some(e) => meta(l, e.clone(), theme::ERROR),
-            None if unstable => meta(l, crate::glass::UNSTABLE_HINT, theme::TEXT_MUTED),
+            None if unstable => meta(l, crate::glass::UNSTABLE_HINT, l.ink_muted()),
             None if self.bypass_refused(target) => {
                 let why = crate::views::session::choice::BYPASS_OFF;
-                meta(l, why, theme::TEXT_MUTED)
+                meta(l, why, l.ink_muted())
             }
-            None => meta(l, setting.hint(), theme::TEXT_MUTED),
+            None => meta(l, setting.hint(), l.ink_muted()),
         };
         let cap = match setting.kind() {
             Kind::Text | Kind::Secret => Some(TEXT_FIELD_EM),
@@ -317,12 +317,8 @@ impl SettingsView {
         let hint = setting.hint();
         let note = match &field.error {
             Some(e) => meta(l, e.clone(), theme::ERROR),
-            None if hint.is_empty() => meta(l, PROJECT_LINT_NOTE, theme::TEXT_MUTED),
-            None => meta(
-                l,
-                format!("{PROJECT_LINT_NOTE} · {hint}"),
-                theme::TEXT_MUTED,
-            ),
+            None if hint.is_empty() => meta(l, PROJECT_LINT_NOTE, l.ink_muted()),
+            None => meta(l, format!("{PROJECT_LINT_NOTE} · {hint}"), l.ink_muted()),
         };
         match setting.kind() {
             Kind::Text | Kind::Secret => {

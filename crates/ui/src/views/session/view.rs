@@ -72,13 +72,13 @@ pub(super) const PERMIT_DENY: &str = "Deny";
 pub(super) const ASK_TIP: &str = "Answer the permission request first";
 pub(super) const FULL_INPUT: &str = "Full input in the transcript";
 
-pub(crate) fn tone(t: Tone) -> u32 {
+pub(crate) fn tone(l: Look, t: Tone) -> u32 {
     match t {
-        Tone::Plain => theme::TEXT,
-        Tone::Muted | Tone::Thinking | Tone::Answered => theme::TEXT_MUTED,
+        Tone::Plain => l.ink(),
+        Tone::Muted | Tone::Thinking | Tone::Answered => l.ink_muted(),
         Tone::Error | Tone::Bad => theme::ERROR,
         Tone::Good => theme::ADDED,
-        Tone::User => theme::TEXT_STRONG,
+        Tone::User => l.ink_strong(),
         Tone::Ask => theme::WAITING,
         Tone::Warn => theme::WARNING,
     }
@@ -88,13 +88,13 @@ fn slanted(t: Tone) -> bool {
     t == Tone::Thinking
 }
 
-pub(crate) fn state_word(s: &RunState) -> (&'static str, u32) {
+pub(crate) fn state_word(l: Look, s: &RunState) -> (&'static str, u32) {
     match s {
-        RunState::Starting => ("starting…", theme::IDLE),
+        RunState::Starting => ("starting…", l.ink_muted()),
         RunState::Running => ("working…", theme::WORKING),
         RunState::Done(true) => ("done", theme::DONE),
-        RunState::Done(false) => ("ended", theme::IDLE),
-        RunState::Stopped => ("stopped", theme::IDLE),
+        RunState::Done(false) => ("ended", l.ink_muted()),
+        RunState::Stopped => ("stopped", l.ink_muted()),
         RunState::Failed(_) => ("failed", theme::FAILED),
         RunState::Refused(_) => ("refused", theme::WARNING),
     }
@@ -124,11 +124,11 @@ pub(crate) const MARK_GAP: f32 = 2.0;
 
 pub(crate) fn knob_mark<'a, M: 'a>(l: Look, glyph: Ui, value: String) -> Element<'a, M> {
     row![
-        ui::bare(glyph, ui::small(l)).color(color(theme::TEXT_MUTED)),
+        ui::bare(glyph, ui::small(l)).color(color(l.ink_muted())),
         l.text(value)
             .size(l.meta())
             .font(theme::mono_font())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(MARK_GAP)
@@ -144,7 +144,7 @@ fn meta_label<'a, M: 'a>(l: Look, label: String) -> Element<'a, M> {
     l.text(label)
         .size(l.meta())
         .font(theme::mono_font())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None)
         .into()
 }
@@ -168,9 +168,9 @@ fn lead_tab<'a>(l: Look, lead: Lead) -> Element<'a, Msg> {
     let title = l
         .text(PROBLEMS_TAB)
         .color(color(if lead.on {
-            theme::TEXT_STRONG
+            l.ink_strong()
         } else {
-            theme::TEXT_MUTED
+            l.ink_muted()
         }))
         .wrapping(Wrapping::None);
     let count = l
@@ -488,9 +488,9 @@ impl SessionView {
                 (KNOB_MAX, None)
             };
             let tone = if shown.muted() {
-                theme::TEXT_MUTED
+                l.ink_muted()
             } else {
-                theme::TEXT
+                l.ink()
             };
             let chip = kit::chip::knob_at_in(
                 l,
@@ -602,7 +602,7 @@ fn shot_row(l: Look, id: TabId, ix: usize, shot: &crate::clipboard::Pasted) -> E
     row![
         shot.thumb.view(THUMB_SIDE, 1.0),
         column![
-            l.text(shot.label()).color(color(theme::TEXT_STRONG)),
+            l.text(shot.label()).color(color(l.ink_strong())),
             l.text("not masked")
                 .size(l.meta())
                 .color(color(theme::MODIFIED)),
@@ -704,11 +704,7 @@ fn tab_button<'a>(
     };
     let title = l
         .text(elide_end(&t.title, room, l.ui))
-        .color(color(if on {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT_MUTED
-        }))
+        .color(color(if on { l.ink_strong() } else { l.ink_muted() }))
         .wrapping(Wrapping::None);
     let close = kit::button::icon_button_small(l, Ui::X, Some(Msg::Close(t.id)));
     let bg = if on {
@@ -756,7 +752,7 @@ const META_SEP: &str = " · ";
 const TITLE_CHARS: usize = 48;
 
 fn word_of(s: &RunState) -> &'static str {
-    state_word(s).0
+    state_word(Look::DEFAULT, s).0
 }
 
 pub(super) fn fit_meta(meta: &[String], room: f32, width: Measure<'_>) -> String {
@@ -821,7 +817,7 @@ fn header<'a>(l: Look, (t, a): (&Tab, &AgentTab), face: Face) -> Element<'a, Msg
                 weight: Weight::Semibold,
                 ..theme::ui_font()
             })
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None);
         let mut r = row![
             kit::avatar::view(l, face, state),

@@ -45,9 +45,7 @@ const MAX_ROWS: f32 = 6.0;
 const GAP: f32 = theme::MAX_PAD;
 
 fn faint<'a>(l: Look, text: &str) -> Element<'a, Msg> {
-    l.text(text.to_owned())
-        .color(color(theme::TEXT_MUTED))
-        .into()
+    l.text(text.to_owned()).color(color(l.ink_muted())).into()
 }
 
 fn commit_press(generation: u64) -> Msg {

@@ -25,8 +25,8 @@ const INDENT: f32 = 14.0;
 impl RepoView {
     pub(crate) fn ci_item(&self, l: Look) -> Option<Element<'_, Msg>> {
         let (_, p) = self.model.pipeline()?;
-        let tone = model::ci_tone(&p.stages);
-        let part = Part::muted(Some(glyph(tone)), model::chip_text(p)).icon_in(tone);
+        let tone = model::ci_tone(l, &p.stages);
+        let part = Part::muted(l, Some(glyph(tone)), model::chip_text(p)).icon_in(tone);
         Some(status::pressable(
             l,
             vec![part],
@@ -168,10 +168,10 @@ fn jobs_column<'a>(
         link(number.to_owned(), theme::ACCENT, url),
         l.text(branch.to_owned())
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
         space::horizontal(),
-        button(l.text("×").color(color(theme::TEXT_MUTED)))
+        button(l.text("×").color(color(l.ink_muted())))
             .padding([0, 4])
             .style(button::text)
             .on_press(close.clone()),
@@ -192,7 +192,7 @@ fn jobs_column<'a>(
                 } => {
                     let label = l
                         .text(stage_label(name, *status, *jobs, *folded))
-                        .color(color(model::status_tone(*status)))
+                        .color(color(model::status_tone(l, *status)))
                         .wrapping(Wrapping::None);
                     let fold: Msg = model::Msg::FoldCiStage(name.clone()).into();
                     button(container(label).width(Length::Fill))
@@ -203,11 +203,11 @@ fn jobs_column<'a>(
                         .into()
                 }
                 CiRow::Job { name, status, url } => {
-                    let tone = model::status_tone(*status);
+                    let tone = model::status_tone(l, *status);
                     let mark = l.text(status.mark().to_string()).color(color(tone));
                     let text = l
                         .text(name.clone())
-                        .color(color(theme::TEXT))
+                        .color(color(l.ink()))
                         .wrapping(Wrapping::None);
                     let word = l
                         .text(status.word())
@@ -253,7 +253,7 @@ pub(crate) fn stage_label(
 }
 
 fn row_style(l: Look, status: button::Status) -> button::Style {
-    flat(l, hot(status).then(|| l.raised()), theme::TEXT)
+    flat(l, hot(status).then(|| l.raised()), l.ink())
 }
 
 fn glyph(tone: u32) -> Ui {

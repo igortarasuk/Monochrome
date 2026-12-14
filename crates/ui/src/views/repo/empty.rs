@@ -173,7 +173,7 @@ fn mark<'a, M: 'a>(l: Look, (size, height): (f32, f32)) -> Element<'a, M> {
     l.text(WORDMARK)
         .size(size)
         .font(mark_font())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .wrapping(Wrapping::None)
         .height(height)
         .into()
@@ -182,13 +182,13 @@ fn mark<'a, M: 'a>(l: Look, (size, height): (f32, f32)) -> Element<'a, M> {
 fn shortcut<'a, M: 'a>(l: Look, p: &Plan, action: &str, keys: &str) -> Element<'a, M> {
     let label = container(
         l.text(action.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     )
     .align_y(Vertical::Center)
     .width(p.action_w)
     .clip(true);
-    let chip = container(tag_in(l, None, keys.to_owned(), theme::TEXT))
+    let chip = container(tag_in(l, None, keys.to_owned(), l.ink()))
         .width(p.keys_w)
         .clip(true);
     if p.two {
@@ -209,7 +209,7 @@ fn block<'a, M: 'a>(l: Look, p: &Plan) -> Element<'a, M> {
         let line = l
             .text(more.clone())
             .size(l.meta())
-            .color(color(theme::TEXT_FAINT))
+            .color(color(l.ink_faint()))
             .wrapping(Wrapping::None);
         list = list.push(container(line).height(l.row_h()).align_y(Vertical::Center));
     }

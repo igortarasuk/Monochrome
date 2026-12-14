@@ -149,7 +149,7 @@ fn spans(l: Look, runs: &Inline, tone: u32, bold: bool) -> Vec<Span<'_, String>>
             };
             let tint = match (&r.link, r.strong) {
                 (Some(_), _) => theme::ACCENT,
-                (None, true) => theme::TEXT_STRONG,
+                (None, true) => l.ink_strong(),
                 (None, false) => tone,
             };
             s = s.color(color(tint));
@@ -199,7 +199,7 @@ fn code<'a>(l: Look, lines: &'a [model::CodeLine]) -> Element<'a, Msg> {
         .flat_map(|(ix, segs)| {
             let end = (ix < last).then(|| span("\n"));
             segs.iter()
-                .map(|(t, c)| span(t.as_str()).color(color(*c)))
+                .map(|(t, c)| span(t.as_str()).color(color(l.themed(*c))))
                 .chain(end)
         })
         .collect();
@@ -241,7 +241,7 @@ fn list<'a>(l: Look, rel: &str, start: Option<u64>, items: &'a [Item]) -> Elemen
         let marker = marker(item.task, start, ix);
         #[allow(clippy::cast_precision_loss, reason = "a short marker")]
         let w = (marker.chars().count() as f32 * l.ui * 0.6 + 6.0).max(INDENT);
-        let mark = container(l.text(marker).color(color(theme::TEXT_MUTED))).width(w);
+        let mark = container(l.text(marker).color(color(l.ink_muted()))).width(w);
         row![
             mark,
             container(blocks(l, rel, &item.blocks, Nest::Item)).width(Length::Fill)
@@ -294,11 +294,7 @@ fn table_at<'a>(
                 r = r.push(crate::kit::line::vline(l));
             }
             let cell = cells.get(c).unwrap_or(&EMPTY);
-            let tone = if header {
-                theme::TEXT_STRONG
-            } else {
-                theme::TEXT
-            };
+            let tone = if header { l.ink_strong() } else { l.ink() };
             let side = align.get(c).copied().unwrap_or(model::Align::Left);
             let body = container(inline(l, rel, cell, l.ui, tone, header))
                 .padding(Padding::from(CELL_PAD))
@@ -339,7 +335,7 @@ fn block<'a>(l: Look, rel: &str, b: &'a Block) -> Element<'a, Msg> {
     match b {
         Block::Heading(level, runs) => {
             let size = heading_size(l, *level);
-            let text = inline(l, rel, runs, size, theme::TEXT_STRONG, true);
+            let text = inline(l, rel, runs, size, l.ink_strong(), true);
             if *level == 1 {
                 row![bar(theme::ACCENT, RULE_W), text]
                     .spacing(theme::DOC_CODE_PAD)
@@ -349,7 +345,7 @@ fn block<'a>(l: Look, rel: &str, b: &'a Block) -> Element<'a, Msg> {
                 text
             }
         }
-        Block::Para(runs) => inline(l, rel, runs, l.ui, theme::TEXT, false),
+        Block::Para(runs) => inline(l, rel, runs, l.ui, l.ink(), false),
         Block::Code { lines, .. } => code(l, lines),
         Block::List { start, items } => list(l, rel, *start, items),
         Block::Quote(inner) => row![
@@ -394,7 +390,7 @@ fn blocks<'a>(l: Look, rel: &str, bs: &'a [Block], nest: Nest) -> Element<'a, Ms
 pub(crate) fn document<'a>(l: Look, rel: &str, doc: &'a MdDoc) -> Element<'a, Msg> {
     let mut col = column![blocks(l, rel, &doc.blocks, Nest::Top)];
     if doc.truncated {
-        col = col.push(l.text(truncated_line()).color(color(theme::TEXT_MUTED)));
+        col = col.push(l.text(truncated_line()).color(color(l.ink_muted())));
     }
     col.into()
 }

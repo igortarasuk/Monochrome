@@ -205,17 +205,17 @@ fn service_line(s: &Status) -> String {
     parts.join(" · ")
 }
 
-fn lease_line(l: &Live, title: &dyn Fn(&str) -> String) -> (String, u32) {
-    let name = title(&l.session);
-    match (&l.problem, l.ended) {
+fn lease_line(l: Look, lease: &Live, title: &dyn Fn(&str) -> String) -> (String, u32) {
+    let name = title(&lease.session);
+    match (&lease.problem, lease.ended) {
         (Some(why), _) => (format!("{name} · lost: {why}"), theme::WARNING),
-        (None, true) => (format!("{name} · ended"), theme::TEXT_MUTED),
+        (None, true) => (format!("{name} · ended"), l.ink_muted()),
         (None, false) => {
-            let renewed = l
+            let renewed = lease
                 .expires_at
                 .as_deref()
                 .map_or_else(String::new, |at| format!(" · until {}", hhmm(at)));
-            (format!("{name} · live here{renewed}"), theme::TEXT)
+            (format!("{name} · live here{renewed}"), l.ink())
         }
     }
 }
@@ -723,21 +723,17 @@ impl SyncView {
                     kit::chip::Size::Chip,
                     Ui::UserCircle,
                     name.clone(),
-                    theme::TEXT,
+                    l.ink(),
                 ),
-                Some(note(l, PROFILE_NOTE, theme::TEXT_MUTED)),
+                Some(note(l, PROFILE_NOTE, l.ink_muted())),
             ));
         }
         if let Some((text, error)) = &self.notice {
-            let tone = if *error {
-                theme::ERROR
-            } else {
-                theme::TEXT_MUTED
-            };
+            let tone = if *error { theme::ERROR } else { l.ink_muted() };
             col = col.push(note(l, text, tone));
         }
         let snap = match &self.snap {
-            None => return col.push(note(l, "reading…", theme::TEXT_FAINT)).into(),
+            None => return col.push(note(l, "reading…", l.ink_faint())).into(),
             Some(Err(e)) => return col.push(note(l, e, theme::ERROR)).into(),
             Some(Ok(s)) => s.as_ref(),
         };
@@ -761,7 +757,7 @@ impl SyncView {
         let control: Element<'_, Msg> = if st.running {
             row![
                 kit::chip::tag_mini(l, RUNNING, theme::ADDED),
-                mono(l, service_line(st), theme::TEXT_MUTED)
+                mono(l, service_line(st), l.ink_muted())
             ]
             .spacing(6)
             .align_y(Vertical::Center)
@@ -775,7 +771,7 @@ impl SyncView {
             .align_y(Vertical::Center)
             .into()
         };
-        let why = (!st.running).then(|| note(l, WAIT_NOTE, theme::TEXT_MUTED));
+        let why = (!st.running).then(|| note(l, WAIT_NOTE, l.ink_muted()));
         col = col.push(row_of(l, "Sync service", control, why));
         let title = |s: &str| {
             self.titles
@@ -784,7 +780,7 @@ impl SyncView {
                 .unwrap_or_else(|| s.chars().take(8).collect())
         };
         let leases = column(st.leases.iter().map(|lease| {
-            let (t, tone) = lease_line(lease, &title);
+            let (t, tone) = lease_line(l, lease, &title);
             mono(l, t, tone)
         }));
         if !st.leases.is_empty() {
@@ -807,11 +803,11 @@ impl SyncView {
             col = col.push(row_of(
                 l,
                 "Server URL",
-                mono(l, addr.clone(), theme::TEXT),
+                mono(l, addr.clone(), l.ink()),
                 Some(note(
                     l,
                     "mTLS with this device's certificate",
-                    theme::TEXT_MUTED,
+                    l.ink_muted(),
                 )),
             ));
             if let Some(st) = &s.status {
@@ -819,9 +815,9 @@ impl SyncView {
                     (Some(e), _) => (format!("error · {e}"), theme::ERROR),
                     (None, Some(at)) => (
                         format!("connected · last sync {} · queue {}", hhmm(at), st.queued),
-                        theme::TEXT,
+                        l.ink(),
                     ),
-                    (None, None) => (format!("queue {}", st.queued), theme::TEXT_MUTED),
+                    (None, None) => (format!("queue {}", st.queued), l.ink_muted()),
                 };
                 col = col.push(row_of(l, "Connection", mono(l, conn.0, conn.1), None));
             }
@@ -842,7 +838,7 @@ impl SyncView {
             Some(note(
                 l,
                 "mTLS with this device's certificate",
-                theme::TEXT_MUTED,
+                l.ink_muted(),
             )),
         ));
         col.push(self.ca_row(l)).into()
@@ -858,21 +854,21 @@ impl SyncView {
                 l,
                 "Server CA",
                 kit::button::secondary(l, IMPORT, Some(Msg::Import)),
-                Some(note(l, CA_NOTE, theme::TEXT_MUTED)),
+                Some(note(l, CA_NOTE, l.ink_muted())),
             );
         };
         let ok = info.usable();
         let tone = if ok { theme::ADDED } else { theme::FAILED };
         let chip = kit::chip::tag_mini(l, if ok { CA_OK } else { CA_BAD }, tone);
         let mut body = column![
-            row![chip, note(l, &subject_of(info), theme::TEXT_MUTED)]
+            row![chip, note(l, &subject_of(info), l.ink_muted())]
                 .spacing(6)
                 .align_y(Vertical::Center)
         ]
         .spacing(2);
         let (names, open) = names_of(info, &self.server);
         for (k, v) in names {
-            body = body.push(kv(l, k, v, theme::TEXT_STRONG));
+            body = body.push(kv(l, k, v, l.ink_strong()));
         }
         let late = info
             .problems
@@ -882,19 +878,15 @@ impl SyncView {
             l,
             "Valid",
             valid_line(info),
-            if late {
-                theme::FAILED
-            } else {
-                theme::TEXT_STRONG
-            },
+            if late { theme::FAILED } else { l.ink_strong() },
         ));
         let fp = info
             .fingerprint_sha256
             .strip_prefix("SHA256:")
             .unwrap_or(&info.fingerprint_sha256);
-        body = body.push(kv(l, "SHA256", fp.to_owned(), theme::TEXT_STRONG));
+        body = body.push(kv(l, "SHA256", fp.to_owned(), l.ink_strong()));
         if open {
-            body = body.push(note(l, UNCONSTRAINED, theme::TEXT_MUTED));
+            body = body.push(note(l, UNCONSTRAINED, l.ink_muted()));
         }
         for p in &info.problems {
             body = body.push(note(l, p, theme::FAILED));
@@ -921,14 +913,14 @@ impl SyncView {
                         s.device.clone().unwrap_or_default(),
                         s.user.clone().unwrap_or_default()
                     ),
-                    theme::TEXT
+                    l.ink()
                 ),
             ]
             .spacing(6)
             .align_y(Vertical::Center)
             .into()
         } else {
-            kit::chip::tag_mini(l, NOT_ENROLLED, theme::TEXT_MUTED)
+            kit::chip::tag_mini(l, NOT_ENROLLED, l.ink_muted())
         };
         col = col.push(row_of(l, "Certificate", cert, None));
         let ready = !self.busy
@@ -945,7 +937,7 @@ impl SyncView {
             l,
             "Join code",
             control,
-            Some(note(l, CODE_NOTE, theme::TEXT_MUTED)),
+            Some(note(l, CODE_NOTE, l.ink_muted())),
         ))
         .into()
     }
@@ -970,7 +962,7 @@ impl SyncView {
             .spacing(6)
             .align_y(Vertical::Center);
         if badge == Badge::Team {
-            head_row = head_row.push(l.text(t.to_owned()).color(color(theme::TEXT_STRONG)));
+            head_row = head_row.push(l.text(t.to_owned()).color(color(l.ink_strong())));
         }
         let count = got.and_then(|r| r.as_ref().ok()).map(|m| {
             let you = if badge == Badge::MyDevices {
@@ -984,7 +976,7 @@ impl SyncView {
             let word = if n == 1 { "member" } else { "members" };
             format!("{you} · {n} {word}")
         });
-        head_row = head_row.push(note(l, &count.unwrap_or_default(), theme::TEXT_MUTED));
+        head_row = head_row.push(note(l, &count.unwrap_or_default(), l.ink_muted()));
         head_row = head_row.push(space().width(Length::Fill));
         if admin && badge == Badge::Team {
             head_row = head_row.push(kit::button::ghost(
@@ -995,12 +987,12 @@ impl SyncView {
         }
         let mut col = column![head_row].spacing(4);
         match got {
-            None => col = col.push(note(l, "reading members…", theme::TEXT_FAINT)),
+            None => col = col.push(note(l, "reading members…", l.ink_faint())),
             Some(Err(e)) => col = col.push(note(l, e, theme::ERROR)),
             Some(Ok(m)) => {
                 for member in &m.members {
                     if badge == Badge::Team {
-                        col = col.push(note(l, &member.user, theme::TEXT_MUTED));
+                        col = col.push(note(l, &member.user, l.ink_muted()));
                     }
                     for d in &member.devices {
                         col = col.push(self.device_row(
@@ -1026,8 +1018,8 @@ impl SyncView {
     ) -> Element<'_, Msg> {
         let me = s.device.as_deref() == Some(d.id.as_str());
         let mut r = row![
-            ui::bare(Ui::Laptop, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-            mono(l, d.id.clone(), theme::TEXT),
+            ui::bare(Ui::Laptop, l.icon_sm()).color(color(l.ink_muted())),
+            mono(l, d.id.clone(), l.ink()),
         ]
         .spacing(6)
         .align_y(Vertical::Center);
@@ -1041,7 +1033,7 @@ impl SyncView {
             None
         };
         if let Some(w) = state {
-            r = r.push(note(l, w, theme::TEXT_MUTED));
+            r = r.push(note(l, w, l.ink_muted()));
         }
         r = r.push(space().width(Length::Fill));
         if may && !me && !d.revoked && !d.banned {
@@ -1085,7 +1077,7 @@ impl SyncView {
                     l,
                     "Join code",
                     row![
-                        mono(l, code.clone(), theme::TEXT_STRONG),
+                        mono(l, code.clone(), l.ink_strong()),
                         kit::button::ghost(l, COPY, Some(Msg::Copy(code.clone()))),
                     ]
                     .spacing(6)
@@ -1093,7 +1085,7 @@ impl SyncView {
                     Some(note(
                         l,
                         &format!("{SHOWN_ONCE}; valid until {}", hhmm(until)),
-                        theme::TEXT_MUTED,
+                        l.ink_muted(),
                     )),
                 ));
             }
@@ -1105,7 +1097,7 @@ impl SyncView {
         let mut col = column![head(l, PERSONAL_LOG)].spacing(4);
         let state = log_of(s.status.as_ref());
         let chip = match &state {
-            Log::NotSetUp => kit::chip::tag_mini(l, NOT_SET_UP, theme::TEXT_MUTED),
+            Log::NotSetUp => kit::chip::tag_mini(l, NOT_SET_UP, l.ink_muted()),
             Log::Ready => kit::chip::tag_mini(l, UNLOCKED, theme::ADDED),
             Log::Locked(_) => kit::chip::tag_mini(l, LOCKED, theme::WARNING),
         };
@@ -1113,17 +1105,12 @@ impl SyncView {
             l,
             "State",
             chip,
-            Some(note(l, LOG_NOTE, theme::TEXT_MUTED)),
+            Some(note(l, LOG_NOTE, l.ink_muted())),
         ));
         let keys = match &s.keys {
             Some(Ok(k)) => k,
             Some(Err(e)) => {
-                col = col.push(row_of(
-                    l,
-                    KEY,
-                    note(l, &e.to_string(), theme::TEXT_MUTED),
-                    None,
-                ));
+                col = col.push(row_of(l, KEY, note(l, &e.to_string(), l.ink_muted()), None));
                 if let Log::Locked(why) = state {
                     col = col.push(not_usable(l, why));
                 }
@@ -1139,8 +1126,8 @@ impl SyncView {
         let open = matches!(state, Log::Ready);
         let key: Element<'_, Msg> = match (open, in_use(keys), asks_phrase(keys)) {
             (true, Some(k), _) => row![
-                ui::bare(Ui::Key, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-                mono(l, key_line(k), theme::TEXT),
+                ui::bare(Ui::Key, l.icon_sm()).color(color(l.ink_muted())),
+                mono(l, key_line(k), l.ink()),
             ]
             .spacing(6)
             .align_y(Vertical::Center)
@@ -1151,8 +1138,8 @@ impl SyncView {
                     .push(refusals(l, keys))
                     .into();
             }
-            (false, Some(k), None) => mono(l, key_line(k), theme::TEXT),
-            _ => note(l, NO_KEY, theme::TEXT_MUTED),
+            (false, Some(k), None) => mono(l, key_line(k), l.ink()),
+            _ => note(l, NO_KEY, l.ink_muted()),
         };
         col.push(row_of(l, KEY, key, None))
             .push(refusals(l, keys))
@@ -1184,13 +1171,13 @@ impl SyncView {
             l,
             KEY,
             container(control).width(FIELD_EM * l.ui),
-            Some(note(l, PHRASE_NOTE, theme::TEXT_MUTED)),
+            Some(note(l, PHRASE_NOTE, l.ink_muted())),
         )
     }
 }
 
 fn not_usable<'a>(l: Look, why: Vec<String>) -> Element<'a, Msg> {
-    let lines = column(why.into_iter().map(|w| mono(l, w, theme::TEXT)));
+    let lines = column(why.into_iter().map(|w| mono(l, w, l.ink())));
     row_of(l, NOT_USABLE, lines, None)
 }
 
@@ -1283,7 +1270,7 @@ fn kv<'a, M: 'a>(l: Look, k: &str, v: String, tone: u32) -> Element<'a, M> {
     row![
         l.text(k.to_owned())
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .width(8.0 * l.meta()),
         mono(l, v, tone),
     ]
@@ -1343,7 +1330,7 @@ pub(super) fn row_of<'a, M: 'a>(
         .width(Length::Fill);
     row![
         l.text(label.to_owned())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .width(LABEL_EM * l.ui)
             .wrapping(Wrapping::None),
         right,

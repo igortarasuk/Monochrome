@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(s.background, Some(color(crate::theme::BORDER).into()));
         assert_eq!(s.border, iced::Border::default(), "no outline");
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         let s = style(black);

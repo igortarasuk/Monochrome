@@ -1051,7 +1051,7 @@ mod tests {
         let (a, b) = (repo("/src/acme"), repo("/src/beta"));
         let m = loaded(&[b, a.clone()]);
         let f = m.field(&theme());
-        assert_eq!(f.text, "one");
+        assert_eq!(f.text, "graphite");
         assert!(!f.pending && f.error.is_none() && f.inherited.is_none());
         assert_eq!(m.field(&Target::global(Setting::UiFontSize)).text, "13");
         assert_eq!(m.repo_count(), 2);
@@ -1311,7 +1311,7 @@ mod tests {
         assert!(edit(&mut m, &Target::global(Setting::DefaultBranch), "x").is_empty());
         let id = m.selected_repo().unwrap();
         assert!(edit(&mut m, &Target::repo(id, Setting::Theme), "black").is_empty());
-        assert_eq!(m.field(&theme()).text, "one");
+        assert_eq!(m.field(&theme()).text, "graphite");
     }
 
     #[test]
@@ -1521,7 +1521,7 @@ mod tests {
         assert!(!Target::global(Setting::BranchPattern).inherits());
         assert!(!Target::repo(id, Setting::DefaultBranch).inherits());
         let mut m = loaded(&[]);
-        assert_eq!(m.field(&Target::global(Setting::Theme)).text, "one");
+        assert_eq!(m.field(&Target::global(Setting::Theme)).text, "graphite");
         assert!(m.status().is_none());
         m.update(Msg::Query("x".into()));
         assert_eq!(m.query(), "x");

@@ -74,7 +74,7 @@ fn wrapped<'a>(l: Look, s: impl Into<String>, tone: u32) -> iced::widget::Text<'
 }
 
 fn centred<'a>(l: Look, title: &str) -> Element<'a, Msg> {
-    container(wrapped(l, title, theme::TEXT_MUTED))
+    container(wrapped(l, title, l.ink_muted()))
         .center(Length::Fill)
         .into()
 }
@@ -93,12 +93,12 @@ fn empty_state<'a>(l: Look) -> Element<'a, Msg> {
     for (mode, key) in Mode::ALL.into_iter().zip(keys) {
         let line = row![
             l.text(mode.title())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None)
                 .width(label_w),
             l.text(key)
                 .size(l.meta())
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .font(theme::mono_font())
                 .wrapping(Wrapping::None),
         ]
@@ -112,10 +112,10 @@ fn empty_state<'a>(l: Look) -> Element<'a, Msg> {
     let hint = wrapped(
         l,
         format!("{project} searches text inside one project"),
-        theme::TEXT_FAINT,
+        l.ink_faint(),
     )
     .size(l.meta());
-    let say = wrapped(l, PLACEHOLDER, theme::TEXT_MUTED);
+    let say = wrapped(l, PLACEHOLDER, l.ink_muted());
     container(
         column![say, rows, hint]
             .spacing(kit::row::GAP)
@@ -132,7 +132,7 @@ fn project_row<'a>(
     width: f32,
     press: Msg,
 ) -> Element<'a, Msg> {
-    let t = kit::row::tones(state.selected(), true);
+    let t = kit::row::tones(l, state.selected(), true);
     let room = kit::row::two_line_room(l, width);
     let meta = |s: &str| ui_width(s, l.meta());
     let group = p.group.as_deref().unwrap_or("");
@@ -149,7 +149,7 @@ fn project_row<'a>(
         space::horizontal(),
         l.text(elide_to(group, group_room, &meta))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(kit::row::GAP)
@@ -165,7 +165,7 @@ fn file_row<'a>(
     width: f32,
     press: Msg,
 ) -> Element<'a, Msg> {
-    let t = kit::row::tones(state.selected(), true);
+    let t = kit::row::tones(l, state.selected(), true);
     let room = kit::row::two_line_room(l, width);
     let shown = elide_to(&f.path, room, &|s| ui_width(s, l.ui));
     let keep = shown.chars().count() - usize::from(shown != f.path);
@@ -188,7 +188,7 @@ fn session_row<'a>(
     width: f32,
     press: Msg,
 ) -> Element<'a, Msg> {
-    let t = kit::row::tones(state.selected(), true);
+    let t = kit::row::tones(l, state.selected(), true);
     let room = kit::row::two_line_room(l, width);
     let project = s.repo_name.as_deref().unwrap_or("no project");
     let excerpt = s.excerpt.as_ref().map_or("", |e| e.text.as_str());
@@ -208,7 +208,7 @@ fn capped<'a>(l: Look) -> Element<'a, Msg> {
     container(
         l.text(CAPPED)
             .size(l.meta())
-            .color(color(theme::TEXT_FAINT))
+            .color(color(l.ink_faint()))
             .wrapping(Wrapping::None),
     )
     .width(Length::Fill)
@@ -264,7 +264,7 @@ impl SearchView {
             col = col.push(line(l, n, theme::ERROR));
         }
         if let Some(n) = m.transcripts_note() {
-            col = col.push(line(l, &n, theme::TEXT_MUTED));
+            col = col.push(line(l, &n, l.ink_muted()));
         }
         column![
             kit::block::bar(l, container(col).padding(kit::row::PAD)),

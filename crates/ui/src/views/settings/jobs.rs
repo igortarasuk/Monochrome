@@ -353,7 +353,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data/mono.db");
         let (s, g) = boot(Some(path.clone())).unwrap();
-        assert_eq!(g.theme, Theme::One);
+        assert_eq!(g.theme, Theme::Graphite);
         assert!(save(&s.0, &[planned(Target::global(Setting::Theme), "black")])[0].is_ok());
         assert_eq!(boot(Some(path)).unwrap().1.theme, Theme::Black);
         assert!(boot(None).unwrap_err().contains("no data directory"));

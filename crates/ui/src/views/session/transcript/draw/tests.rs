@@ -136,7 +136,7 @@ fn the_bar_scales_to_prompt_and_out_in_four_parts() {
     let total: f32 = w.iter().map(|(_, x)| x).sum();
     assert!((total - 80.0).abs() < 1e-3, "the parts fill the bar: {w:?}");
     assert!(w[2].1 >= 2.0, "the new tokens still show: {w:?}");
-    let fills: Vec<Color> = n.iter().map(|(p, _)| p.fill()).collect();
+    let fills: Vec<Color> = n.iter().map(|(p, _)| p.fill(Look::DEFAULT)).collect();
     assert!(
         fills.windows(2).all(|c| c[0] != c[1]),
         "each part its own colour"

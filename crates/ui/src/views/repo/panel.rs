@@ -29,13 +29,9 @@ fn press(state: &PanelState, act: PanelAct) -> Msg {
 }
 
 pub(super) fn header<'a>(l: Look, ctx: &Ctx<'_>) -> Element<'a, Msg> {
-    let mut col = column![
-        l.text(ctx.state.title.clone())
-            .color(color(theme::TEXT_STRONG))
-    ]
-    .spacing(2);
+    let mut col = column![l.text(ctx.state.title.clone()).color(color(l.ink_strong()))].spacing(2);
     if let Some(d) = &ctx.state.detail {
-        col = col.push(l.text(d.clone()).color(color(theme::TEXT_MUTED)));
+        col = col.push(l.text(d.clone()).color(color(l.ink_muted())));
     }
     if let Some(n) = ctx.notice {
         col = col.push(l.text(n.to_owned()).color(color(theme::ERROR)));
@@ -44,7 +40,7 @@ pub(super) fn header<'a>(l: Look, ctx: &Ctx<'_>) -> Element<'a, Msg> {
 }
 
 pub(super) fn explain<'a>(l: Look, e: &Explain) -> Element<'a, Msg> {
-    let mut lines = column![l.text(e.text.clone()).color(color(theme::TEXT_FAINT))];
+    let mut lines = column![l.text(e.text.clone()).color(color(l.ink_faint()))];
     if let Some(link) = e.link {
         lines = lines.push(
             button(l.text(link.label()).color(color(theme::ACCENT)))
@@ -71,7 +67,7 @@ pub(super) fn conflicts<'a>(l: Look, ctx: &Ctx<'_>) -> Option<Element<'a, Msg>> 
     Some(
         column![
             l.text(format!("Conflicted ({})", rows.len()))
-                .color(color(theme::TEXT_MUTED)),
+                .color(color(l.ink_muted())),
             container(list).height(height)
         ]
         .spacing(2)
@@ -90,16 +86,16 @@ fn conflict_row<'a>(l: Look, state: &PanelState, c: &ConflictRow) -> Element<'a,
                 l.text(c.path.clone()).wrapping(Wrapping::None),
                 l.text(c.label)
                     .size(l.mono)
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             ]
             .spacing(6)
         )
         .padding(0)
         .width(Length::Fill)
-        .style(|t, s| {
+        .style(move |t, s| {
             let mut st = button::text(t, s);
-            st.text_color = color(theme::TEXT);
+            st.text_color = color(l.ink());
             st
         })
         .on_press(select.into()),
@@ -112,7 +108,7 @@ fn conflict_row<'a>(l: Look, state: &PanelState, c: &ConflictRow) -> Element<'a,
             l.text("resolved")
                 .size(l.mono)
                 .color(color(if state.running {
-                    theme::TEXT_FAINT
+                    l.ink_faint()
                 } else {
                     theme::ACCENT
                 })),
@@ -168,7 +164,7 @@ pub(super) fn buttons<'a>(l: Look, ctx: &Ctx<'_>) -> Option<Element<'a, Msg>> {
     }
     let mut col = column![line].spacing(2);
     for r in why {
-        col = col.push(l.text(r).color(color(theme::TEXT_FAINT)));
+        col = col.push(l.text(r).color(color(l.ink_faint())));
     }
     Some(col.into())
 }
@@ -207,7 +203,7 @@ pub(super) fn stack<'a>(
         col = col.push(r);
     }
     if ctx.state.running {
-        col = col.push(l.text("running…").color(color(theme::TEXT_MUTED)));
+        col = col.push(l.text("running…").color(color(l.ink_muted())));
     }
     col.into()
 }

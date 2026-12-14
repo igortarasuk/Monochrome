@@ -38,7 +38,7 @@ pub(super) fn control<'a>(l: Look, target: &Target, field: &Field) -> Element<'a
             .text(format!("{value}%"))
             .font(theme::mono_font())
             .size(l.meta())
-            .color(theme::color(theme::TEXT_STRONG));
+            .color(theme::color(l.ink_strong()));
         return row![slider, label]
             .spacing(ROW_GAP)
             .align_y(iced::alignment::Vertical::Center)
@@ -244,7 +244,7 @@ impl SettingsView {
                 .into(),
             ),
             Some(Permission::Unsupported) if on => {
-                Some(meta(l, ALERT_UNSUPPORTED, theme::TEXT_MUTED).into())
+                Some(meta(l, ALERT_UNSUPPORTED, l.ink_muted()).into())
             }
             _ => None,
         };

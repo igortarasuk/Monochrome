@@ -42,7 +42,7 @@ fn limits() -> Limits {
 
 const TITLE: &str = "Fix limits window";
 
-const IDLE: &Status = &Status {
+const TEXT_MUTED: &Status = &Status {
     state: Refresh::Idle,
     unavailable: false,
 };
@@ -120,9 +120,9 @@ fn look(ui: f32) -> Look {
 
 #[test]
 fn the_tone_is_muted_amber_then_red() {
-    assert_eq!(level_tone(Level::Calm), theme::TEXT_MUTED);
-    assert_eq!(level_tone(Level::Warn), theme::MODIFIED);
-    assert_eq!(level_tone(Level::Alert), theme::ERROR);
+    assert_eq!(level_tone(Look::DEFAULT, Level::Calm), theme::TEXT_MUTED);
+    assert_eq!(level_tone(Look::DEFAULT, Level::Warn), theme::MODIFIED);
+    assert_eq!(level_tone(Look::DEFAULT, Level::Alert), theme::ERROR);
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn the_popover_shows_every_line_the_owner_asked_for() {
     let close = Msg::ToggleUsage;
     let mut s = seen(limits());
     s.at = Some(NOW - 180);
-    let mut ui = simulator(body(L, &s, (NOW, &LocalZone::utc()), IDLE, &close));
+    let mut ui = simulator(body(L, &s, (NOW, &LocalZone::utc()), TEXT_MUTED, &close));
     for text in [
         "Claude Code usage",
         "Updated 07:57 · 3m ago",
@@ -312,7 +312,13 @@ fn a_window_without_a_share_shows_the_title_and_a_dash_only() {
         refused: None,
     };
     let close = Msg::ToggleUsage;
-    let mut ui = simulator(body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close));
+    let mut ui = simulator(body(
+        L,
+        &seen(l),
+        (NOW, &LocalZone::utc()),
+        TEXT_MUTED,
+        &close,
+    ));
     assert!(ui.find("Weekly opus limit").is_ok());
     assert!(ui.find("—").is_ok());
     assert!(ui.find(Id::new(BAR_IDS[0])).is_err(), "no bar");
@@ -324,7 +330,7 @@ fn a_refused_request_is_a_red_line_under_the_worst_window_only() {
     let mut l = limits();
     l.limited = true;
     let close = Msg::ToggleUsage;
-    let col = body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close);
+    let col = body(L, &seen(l), (NOW, &LocalZone::utc()), TEXT_MUTED, &close);
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, col);
     let line = ui
         .find("a request was refused for this limit")
@@ -345,7 +351,13 @@ fn a_reset_in_the_past_says_when_and_that_the_share_is_outdated() {
         refused: None,
     };
     let close = Msg::ToggleUsage;
-    let mut ui = simulator(body(L, &seen(l), (NOW, &LocalZone::utc()), IDLE, &close));
+    let mut ui = simulator(body(
+        L,
+        &seen(l),
+        (NOW, &LocalZone::utc()),
+        TEXT_MUTED,
+        &close,
+    ));
     assert!(ui.find("Reset at 07:59").is_ok());
     assert!(ui.find(OUTDATED).is_ok());
     assert!(ui.find("97 % used").is_ok(), "the old share stays, muted");
@@ -357,7 +369,13 @@ fn a_reset_in_the_past_says_when_and_that_the_share_is_outdated() {
 fn the_x_sends_the_toggle() {
     let close = Msg::ToggleUsage;
     let sent = click(
-        body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+        body(
+            L,
+            &seen(limits()),
+            (NOW, &LocalZone::utc()),
+            TEXT_MUTED,
+            &close,
+        ),
         "×",
     );
     assert!(sent[0].contains("ToggleUsage"), "{sent:?}");
@@ -371,7 +389,13 @@ fn each_bar_fills_its_share_of_the_card_at_13_and_16_px() {
         let el = popover::card(
             l,
             CARD_ID,
-            body(l, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+            body(
+                l,
+                &seen(limits()),
+                (NOW, &LocalZone::utc()),
+                TEXT_MUTED,
+                &close,
+            ),
             width(l),
             900.0,
         );
@@ -399,7 +423,13 @@ fn the_larger_font_makes_the_card_taller_and_wider() {
         let el = popover::card(
             l,
             CARD_ID,
-            body(l, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+            body(
+                l,
+                &seen(limits()),
+                (NOW, &LocalZone::utc()),
+                TEXT_MUTED,
+                &close,
+            ),
             width(l),
             900.0,
         );
@@ -491,7 +521,7 @@ fn the_refusal_stands_under_the_window_the_event_names() {
         L,
         &seen(l),
         (NOW, &LocalZone::utc()),
-        IDLE,
+        TEXT_MUTED,
         &Msg::ToggleUsage,
     );
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, col);
@@ -513,7 +543,7 @@ fn a_stored_report_says_so_with_the_date_it_was_recorded() {
         L,
         &s,
         (NOW, &LocalZone::utc()),
-        IDLE,
+        TEXT_MUTED,
         &Msg::ToggleUsage,
     ));
     assert!(ui.find("Stored session · Fix limits window").is_ok());
@@ -523,7 +553,7 @@ fn a_stored_report_says_so_with_the_date_it_was_recorded() {
         L,
         &s,
         (NOW, &LocalZone::utc()),
-        IDLE,
+        TEXT_MUTED,
         &Msg::ToggleUsage,
     ));
     assert!(ui.find("Updated: time unknown").is_ok());
@@ -697,7 +727,13 @@ fn an_older_report_never_replaces_a_newer_one() {
 fn the_refresh_button_stands_left_of_the_x_and_sends_a_refresh() {
     let close = Msg::ToggleUsage;
     let glyph = Ui::ArrowsClockwise.glyph().to_string();
-    let el = body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close);
+    let el = body(
+        L,
+        &seen(limits()),
+        (NOW, &LocalZone::utc()),
+        TEXT_MUTED,
+        &close,
+    );
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), WIN, el);
     let refresh = ui.find(glyph.as_str()).unwrap().bounds();
     let x = ui.find("×").unwrap().bounds();
@@ -707,7 +743,13 @@ fn the_refresh_button_stands_left_of_the_x_and_sends_a_refresh() {
         "{refresh:?} {x:?}"
     );
     let sent = click(
-        body(L, &seen(limits()), (NOW, &LocalZone::utc()), IDLE, &close),
+        body(
+            L,
+            &seen(limits()),
+            (NOW, &LocalZone::utc()),
+            TEXT_MUTED,
+            &close,
+        ),
         &glyph,
     );
     assert_eq!(sent.len(), 1, "{sent:?}");
@@ -898,7 +940,7 @@ fn the_account_data_names_its_source_and_fetch_time() {
         L,
         &s,
         (NOW, &LocalZone::utc()),
-        IDLE,
+        TEXT_MUTED,
         &Msg::ToggleUsage,
     ));
     assert!(ui.find("Account data from Claude Code").is_ok());

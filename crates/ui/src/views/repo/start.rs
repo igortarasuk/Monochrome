@@ -888,7 +888,7 @@ fn live_word(t: &Live) -> &'static str {
     if t.question {
         QUESTION_WORD
     } else {
-        state_word(&t.state).0
+        state_word(Look::DEFAULT, &t.state).0
     }
 }
 
@@ -1076,7 +1076,7 @@ pub(crate) fn notice_view(l: Look, s: &Start) -> Option<Element<'_, Msg>> {
     }
     let mut col = column![].spacing(CHIP_GAP);
     if let Some(n) = notice {
-        let icon = icons::view(Ui::Warning, icons::small(l));
+        let icon = icons::view(l, Ui::Warning, icons::small(l));
         col = col.push(
             row![
                 icon.color(color(theme::ERROR)),
@@ -1126,17 +1126,17 @@ fn delete_question(l: Look, d: &Deleting) -> Element<'_, Msg> {
     let line = |t: String, tone| l.text(t).size(l.meta()).color(color(tone));
     let mut col = column![
         l.text(format!("Delete “{}”?", d.title))
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
     ]
     .spacing(6);
     if let Some(p) = &d.worktree {
         let path = text(p.display().to_string())
             .size(l.meta())
             .font(theme::mono_font())
-            .color(color(theme::TEXT_MUTED));
+            .color(color(l.ink_muted()));
         col = col.push(path);
     }
-    col = col.push(line(DELETE_GONE.into(), theme::TEXT_MUTED));
+    col = col.push(line(DELETE_GONE.into(), l.ink_muted()));
     if let Some(k) = d.kept.as_ref().filter(|k| k.loses_work()) {
         col = col.push(line(
             format!("The worktree has {k}; it is lost too."),

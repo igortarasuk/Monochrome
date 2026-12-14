@@ -6,7 +6,7 @@ use mono_core::domain::RepoId;
 use super::Msg;
 use crate::kit::avatar::{self, Face};
 use crate::kit::{row, section};
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 use crate::views::session::model::TabId;
 use crate::widgets::virtual_list::{VirtualList, px};
 
@@ -28,7 +28,7 @@ pub(crate) fn label(n: usize) -> String {
 }
 
 fn row_view<'a>(l: Look, w: &Working) -> Element<'a, Msg> {
-    let t = row::tones(false, true);
+    let t = row::tones(l, false, true);
     row::nav_row(
         l,
         avatar::view(l, w.face, w.avatar),
@@ -39,7 +39,7 @@ fn row_view<'a>(l: Look, w: &Working) -> Element<'a, Msg> {
         Some(
             l.text(w.project.clone())
                 .size(l.meta())
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .wrapping(Wrapping::None)
                 .into(),
         ),

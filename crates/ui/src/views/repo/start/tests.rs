@@ -1611,12 +1611,15 @@ fn a_row_the_startup_sweep_closed_reads_interrupted_not_ended() {
     let row = |id| rows.iter().find(|r| r.key == RowKey::Stored(id)).unwrap();
     assert_eq!(row(swept).state, "interrupted");
     assert_eq!(
-        super::super::sessions::state_tag(row(swept)),
-        Some(crate::theme::IDLE),
+        super::super::sessions::state_tag(Look::DEFAULT, row(swept)),
+        Some(crate::theme::TEXT_MUTED),
         "drawn as the interrupted tag"
     );
     assert_eq!(row(ended).state, "ended");
-    assert_eq!(super::super::sessions::state_tag(row(ended)), None);
+    assert_eq!(
+        super::super::sessions::state_tag(Look::DEFAULT, row(ended)),
+        None
+    );
 }
 
 #[test]
@@ -2211,7 +2214,12 @@ fn a_live_session_asking_a_question_is_a_question_row_in_its_pink() {
     let word = |tab: TabId| {
         rows.iter()
             .find(|r| r.key == RowKey::Tab(tab))
-            .map(|r| (r.state.as_str(), super::super::sessions::state_tag(r)))
+            .map(|r| {
+                (
+                    r.state.as_str(),
+                    super::super::sessions::state_tag(Look::DEFAULT, r),
+                )
+            })
             .unwrap()
     };
     assert_eq!(word(7), ("Question", Some(crate::theme::QUESTION)));

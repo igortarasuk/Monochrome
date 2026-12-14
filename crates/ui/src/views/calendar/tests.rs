@@ -152,21 +152,42 @@ fn open_panel(v: &mut CalendarView, id: &str) {
 
 #[test]
 fn the_badge_colours_follow_their_rules() {
-    assert_eq!(load_tone(9.0), theme::REMOVED);
-    assert_eq!(load_tone(8.0), theme::ADDED);
-    assert_eq!(load_tone(0.0), theme::TEXT_FAINT);
-    assert_eq!(load_tone(3.5), theme::MODIFIED);
+    assert_eq!(load_tone(Look::DEFAULT, 9.0), theme::REMOVED);
+    assert_eq!(load_tone(Look::DEFAULT, 8.0), theme::ADDED);
+    assert_eq!(load_tone(Look::DEFAULT, 0.0), theme::TEXT_FAINT);
+    assert_eq!(load_tone(Look::DEFAULT, 3.5), theme::MODIFIED);
     assert_eq!(target_tone(40, 40), theme::ADDED);
     assert_eq!(target_tone(12, 40), theme::ADDED);
     assert_eq!(target_tone(45, 40), theme::REMOVED);
-    assert_eq!(state_tone(StateKind::Completed, "Done"), theme::ADDED);
-    assert_eq!(state_tone(StateKind::Started, "In Progress"), theme::ACCENT);
-    assert_eq!(state_tone(StateKind::Started, "BLOCKED"), theme::MODIFIED);
-    assert_eq!(state_tone(StateKind::Unstarted, "Todo"), theme::TEXT_MUTED);
-    assert_eq!(planned_tone(true, true, true), theme::ADDED);
-    assert_eq!(planned_tone(false, true, true), theme::REMOVED);
-    assert_eq!(planned_tone(false, false, false), theme::TEXT_FAINT);
-    assert_eq!(planned_tone(false, false, true), theme::ACCENT);
+    assert_eq!(
+        state_tone(Look::DEFAULT, StateKind::Completed, "Done"),
+        theme::ADDED
+    );
+    assert_eq!(
+        state_tone(Look::DEFAULT, StateKind::Started, "In Progress"),
+        theme::ACCENT
+    );
+    assert_eq!(
+        state_tone(Look::DEFAULT, StateKind::Started, "BLOCKED"),
+        theme::MODIFIED
+    );
+    assert_eq!(
+        state_tone(Look::DEFAULT, StateKind::Unstarted, "Todo"),
+        theme::TEXT_MUTED
+    );
+    assert_eq!(planned_tone(Look::DEFAULT, true, true, true), theme::ADDED);
+    assert_eq!(
+        planned_tone(Look::DEFAULT, false, true, true),
+        theme::REMOVED
+    );
+    assert_eq!(
+        planned_tone(Look::DEFAULT, false, false, false),
+        theme::TEXT_FAINT
+    );
+    assert_eq!(
+        planned_tone(Look::DEFAULT, false, false, true),
+        theme::ACCENT
+    );
     let p = |code| Problem {
         code,
         label: String::new(),

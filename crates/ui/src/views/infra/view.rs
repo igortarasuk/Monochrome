@@ -72,7 +72,7 @@ fn body(v: &InfraView, l: Look, width: f32) -> Element<'_, Msg> {
         let (icon, tone) = if n.error {
             (Ui::Warning, theme::ERROR)
         } else {
-            (Ui::Info, theme::TEXT_MUTED)
+            (Ui::Info, l.ink_muted())
         };
         let dismiss = Some(Msg::Model(model::Msg::Dismiss));
         page = page.push(block::bar(
@@ -230,7 +230,7 @@ fn list(v: &InfraView, l: Look, width: f32) -> Element<'_, Msg> {
                         .into_iter()
                         .filter(|p| !p.is_empty())
                         .collect();
-                    let word = (kind_word(n.kind), theme::TEXT_MUTED);
+                    let word = (kind_word(n.kind), l.ink_muted());
                     let press = Some(Msg::Model(model::Msg::SelectNode(n.id)));
                     let on = open_node == Some(n.id);
                     line_row(l, width, &n.name, word, &parts, state(on), press)
@@ -258,9 +258,9 @@ fn list(v: &InfraView, l: Look, width: f32) -> Element<'_, Msg> {
                             .collect()
                     };
                     let word = if t.enabled {
-                        (tool_word(t.kind), theme::TEXT_MUTED)
+                        (tool_word(t.kind), l.ink_muted())
                     } else {
-                        ("off", theme::TEXT_FAINT)
+                        ("off", l.ink_faint())
                     };
                     let press = Some(Msg::Model(model::Msg::SelectTool(t.id)));
                     let on = open_tool == Some(t.id);
@@ -403,14 +403,14 @@ fn tool_form<'a>(l: Look, f: &ToolForm) -> Element<'a, Msg> {
 fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     l.text(s.to_owned())
         .size(l.meta())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .into()
 }
 
 fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .align_x(Horizontal::Center),
     )
     .padding(PAD)

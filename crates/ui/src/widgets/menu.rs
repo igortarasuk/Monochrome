@@ -404,9 +404,9 @@ fn row_view<'a, A: Clone + 'a, C>(
             st.text_color = color(if danger {
                 theme::ERROR
             } else if faint {
-                theme::TEXT_FAINT
+                l.ink_faint()
             } else {
-                theme::TEXT
+                l.ink()
             });
             st.background = lit.then(|| crate::kit::row::lit(l));
             st
@@ -459,7 +459,7 @@ fn row_view<'a, A: Clone + 'a, C>(
                 line = line.push(
                     l.text(s.clone())
                         .size(l.mono)
-                        .color(color(theme::TEXT_MUTED))
+                        .color(color(l.ink_muted()))
                         .wrapping(Wrapping::None),
                 );
             }
@@ -486,7 +486,7 @@ fn row_view<'a, A: Clone + 'a, C>(
                 l.text(label.clone())
                     .wrapping(Wrapping::None)
                     .width(Length::Fill),
-                l.text("▸").color(color(theme::TEXT_MUTED)),
+                l.text("▸").color(color(l.ink_muted())),
             ]
             .align_y(iced::alignment::Vertical::Center);
             let b = button(line)

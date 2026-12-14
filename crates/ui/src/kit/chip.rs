@@ -17,12 +17,12 @@ fn style(l: Look, status: button::Status) -> button::Style {
     } else {
         l.raised()
     };
-    flat(l, Some(fill), theme::TEXT)
+    flat(l, Some(fill), l.ink())
 }
 
 fn choice_style(l: Look, on: bool, status: button::Status) -> button::Style {
     let mut s = if on {
-        flat(l, Some(l.selected()), theme::TEXT_STRONG)
+        flat(l, Some(l.selected()), l.ink_strong())
     } else {
         style(l, status)
     };
@@ -100,11 +100,11 @@ fn face<'a, M: 'a>(
         .height(Length::Fill)
         .align_y(Vertical::Center);
     if let Some(icon) = icon {
-        line = line.push(ui::view(icon, small));
+        line = line.push(ui::view(l, icon, small));
     }
     line = line.push(l.text(label).size(size.text(l)).wrapping(Wrapping::None));
     if caret {
-        line = line.push(ui::view(Ui::CaretDown, small));
+        line = line.push(ui::view(l, Ui::CaretDown, small));
     }
     line
 }
@@ -158,7 +158,7 @@ pub(crate) fn knob_still<'a, M: 'a>(
     tone: u32,
 ) -> Element<'a, M> {
     let line = row![
-        ui::view(icon, l.icon_sm()),
+        ui::view(l, icon, l.icon_sm()),
         l.text(label)
             .size(size.text(l))
             .color(color(tone))
@@ -192,7 +192,7 @@ pub(crate) fn knob_at_in<'a, M: Clone + 'a>(
     open: impl Fn(iced::Point) -> M + 'a,
 ) -> Element<'a, M> {
     let small = l.icon_sm();
-    let mut line = row![ui::view(icon, small)]
+    let mut line = row![ui::view(l, icon, small)]
         .spacing(GAP)
         .height(Length::Fill)
         .align_y(Vertical::Center);
@@ -206,7 +206,7 @@ pub(crate) fn knob_at_in<'a, M: Clone + 'a>(
         let word = l.text(mark).size(l.meta()).color(color(theme::MODIFIED));
         line = line.push(word.wrapping(Wrapping::None));
     }
-    line = line.push(ui::view(Ui::CaretDown, small));
+    line = line.push(ui::view(l, Ui::CaretDown, small));
     let face = button(line)
         .height(size.height(l))
         .padding([0.0, theme::MAX_PAD])
@@ -237,7 +237,7 @@ pub(crate) fn tag<'a, M: 'a>(
     icon: Option<Ui>,
     label: impl Into<String>,
 ) -> Element<'a, M> {
-    tag_in(l, icon, label, theme::TEXT)
+    tag_in(l, icon, label, l.ink())
 }
 
 pub(crate) fn tag_in<'a, M: 'a>(
@@ -302,7 +302,7 @@ fn tag_sized<'a, M: 'a>(
         .height(Length::Fill)
         .align_y(Vertical::Center);
     if let Some(icon) = icon {
-        line = line.push(ui::view(icon, small));
+        line = line.push(ui::view(l, icon, small));
     }
     line = line.push(
         l.text(label)
@@ -531,8 +531,14 @@ mod tests {
         let mut ui = simulator(tag::<u8>(l, None, "work"));
         let _ = ui.click("work");
         assert_eq!(ui.into_messages().count(), 0);
-        for l in [l, Look { black: true, ..l }] {
-            let s = tag_style(l, theme::TEXT);
+        for l in [
+            l,
+            Look {
+                theme: mono_core::settings::Theme::Black,
+                ..l
+            },
+        ] {
+            let s = tag_style(l, l.ink());
             assert_eq!(s.background, Some(color(l.raised()).into()));
             assert_eq!(s.border.radius, l.radius_row().into());
         }
@@ -550,15 +556,21 @@ mod tests {
         let mut ui = simulator(choice(l, "Files", false, 7_u8));
         ui.click("Files").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [7]);
-        for l in [l, Look { black: true, ..l }] {
+        for l in [
+            l,
+            Look {
+                theme: mono_core::settings::Theme::Black,
+                ..l
+            },
+        ] {
             for status in [Active, Hovered] {
                 let on = choice_style(l, true, status);
                 assert_eq!(on.background, Some(color(l.selected()).into()));
-                assert_eq!(on.text_color, color(theme::TEXT_STRONG));
+                assert_eq!(on.text_color, color(l.ink_strong()));
                 assert_eq!(on.border.radius, l.radius_row().into());
                 let off = choice_style(l, false, status);
                 assert_eq!(off.background, style(l, status).background);
-                assert_eq!(off.text_color, color(theme::TEXT));
+                assert_eq!(off.text_color, color(l.ink()));
             }
         }
     }
@@ -569,7 +581,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -580,7 +592,7 @@ mod tests {
             ] {
                 let s = style(l, status);
                 assert_eq!(s.background, Some(color(fill).into()), "{status:?}");
-                assert_eq!(s.text_color, color(theme::TEXT));
+                assert_eq!(s.text_color, color(l.ink()));
                 assert_eq!(s.border.radius, l.radius_row().into());
             }
         }
@@ -649,7 +661,7 @@ mod tests {
     fn a_marked_tag_leads_with_its_dot_and_its_width_holds_it() {
         let l = Look::DEFAULT;
         let red = color(theme::REMOVED);
-        let el: Element<'_, u8> = container(tag_dot(l, Some(red), "api", theme::TEXT))
+        let el: Element<'_, u8> = container(tag_dot(l, Some(red), "api", l.ink()))
             .id("chip")
             .into();
         let mut ui = simulator(el);
@@ -667,7 +679,7 @@ mod tests {
         );
         let _ = ui.click("api");
         assert_eq!(ui.into_messages().count(), 0, "a tag never presses");
-        let plain = bounds(tag_dot(l, None, "api", theme::TEXT));
+        let plain = bounds(tag_dot(l, None, "api", l.ink()));
         assert!((plain.width - tag_dot_width(l, "api", false)).abs() < 1.0);
         assert!((plain.width - tag_width(l, "api", false)).abs() < 1.0);
         assert!((dot_size(l) - 8.0).abs() < f32::EPSILON);
@@ -683,7 +695,13 @@ mod tests {
         let mut ui = simulator(tag_button(l, None, "15h / 40h", theme::ADDED, 6_u8));
         ui.click("15h / 40h").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [6]);
-        for l in [l, Look { black: true, ..l }] {
+        for l in [
+            l,
+            Look {
+                theme: mono_core::settings::Theme::Black,
+                ..l
+            },
+        ] {
             let rest = tag_button_style(l, theme::REMOVED, Active);
             assert_eq!(rest.text_color, color(theme::REMOVED));
             assert_eq!(rest.background, Some(color(l.raised()).into()));
@@ -696,13 +714,13 @@ mod tests {
     #[test]
     fn a_ringed_tag_is_the_tag_with_a_one_pixel_line_in_its_tone() {
         let l = Look::DEFAULT;
-        let plain = tag_style(l, theme::TEXT_MUTED);
-        let ring = ring_style(l, theme::TEXT_MUTED);
+        let plain = tag_style(l, l.ink_muted());
+        let ring = ring_style(l, l.ink_muted());
         assert_eq!(ring.background, plain.background);
         assert_eq!(ring.border.radius, plain.border.radius, "the chip radius");
-        assert_eq!(ring.border.color, color(theme::TEXT_MUTED));
+        assert_eq!(ring.border.color, color(l.ink_muted()));
         assert!((ring.border.width - 1.0).abs() < f32::EPSILON);
-        let mut ui = simulator(tag_ring::<u8>(l, "default", theme::TEXT_MUTED));
+        let mut ui = simulator(tag_ring::<u8>(l, "default", l.ink_muted()));
         assert!(ui.find("default").is_ok());
     }
 }

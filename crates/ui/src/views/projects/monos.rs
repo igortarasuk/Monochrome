@@ -14,9 +14,9 @@ pub(crate) enum MonoState {
 }
 
 impl MonoState {
-    pub(crate) fn word(self) -> (&'static str, u32) {
+    pub(crate) fn word(self, l: Look) -> (&'static str, u32) {
         match self {
-            MonoState::Idle => ("Idle", theme::TEXT_FAINT),
+            MonoState::Idle => ("Idle", l.ink_faint()),
             MonoState::Working => ("Working", theme::ACCENT),
         }
     }
@@ -31,8 +31,8 @@ pub(crate) struct MonoRow {
 }
 
 pub(crate) fn row_view(l: Look, m: &MonoRow) -> Element<'_, Msg> {
-    let (word, tone) = m.state.word();
-    let t = row::tones(false, true);
+    let (word, tone) = m.state.word(l);
+    let t = row::tones(l, false, true);
     row::nav_row(
         l,
         l.text(m.glyph.as_str()).color(t.icon).into(),
@@ -56,7 +56,7 @@ pub(crate) fn section<'a>(l: Look, rows: &'a [MonoRow], list: &VirtualList) -> E
             container(
                 l.text("No monos yet")
                     .size(l.meta())
-                    .color(color(theme::TEXT_FAINT)),
+                    .color(color(l.ink_faint())),
             )
             .padding([0.0, row::PAD])
             .height(l.row_h())
@@ -151,7 +151,10 @@ mod tests {
             matches!(msgs.as_slice(), [Msg::OpenMono(id)] if *id == laya),
             "{msgs:?}"
         );
-        assert_eq!(MonoState::Idle.word(), ("Idle", theme::TEXT_FAINT));
-        assert_eq!(MonoState::Working.word().0, "Working");
+        assert_eq!(
+            MonoState::Idle.word(Look::DEFAULT),
+            ("Idle", Look::DEFAULT.ink_faint())
+        );
+        assert_eq!(MonoState::Working.word(Look::DEFAULT).0, "Working");
     }
 }

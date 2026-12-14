@@ -159,7 +159,7 @@ fn a_row_summary_and_chips_say_what_happened_and_who_decided() {
     req.wire_bytes = Some(12 * 1024);
     req.hits = Some(3);
     assert_eq!(summary(&req), "/v1/messages · 12 KB · 3 hits");
-    let chips = row_chips(&req, Some("acme"), Some("api.example.com"));
+    let chips = row_chips(Look::DEFAULT, &req, Some("acme"), Some("api.example.com"));
     let labels: Vec<&str> = chips.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, ["api.example.com", "acme", "Mask", "POST"]);
     assert_eq!(chips[2].tone, theme::MODIFIED);
@@ -167,7 +167,7 @@ fn a_row_summary_and_chips_say_what_happened_and_who_decided() {
     let mut resp = hit("response", "200 msg_1", "status:200", "proxy");
     resp.wire_bytes = Some(300);
     assert_eq!(summary(&resp), "status 200 · 300 B");
-    assert_eq!(decision(&resp).0, "200");
+    assert_eq!(decision(Look::DEFAULT, &resp).0, "200");
     let shim = hit(
         "command",
         r#"["/usr/bin/ssh","deploy@db.example.com","echo hi"]"#,
@@ -178,7 +178,7 @@ fn a_row_summary_and_chips_say_what_happened_and_who_decided() {
         summary(&shim),
         "/usr/bin/ssh deploy@db.example.com 'echo hi'"
     );
-    let labels: Vec<String> = row_chips(&shim, None, Some("api.example.com"))
+    let labels: Vec<String> = row_chips(Look::DEFAULT, &shim, None, Some("api.example.com"))
         .into_iter()
         .map(|c| c.label)
         .collect();
@@ -189,12 +189,15 @@ fn a_row_summary_and_chips_say_what_happened_and_who_decided() {
     );
     let hooked = hit("command", r#"["ls"]"#, "allowed", "pre_hook");
     assert_eq!(method(&hooked).as_deref(), Some("Bash"));
-    assert_eq!(decision(&hooked), ("Allow".into(), theme::ADDED));
+    assert_eq!(
+        decision(Look::DEFAULT, &hooked),
+        ("Allow".into(), theme::ADDED)
+    );
     let mut red = hit("redaction", "a=****", "masked", "proxy");
     red.policy_rule = Some("assign".into());
     assert_eq!(method(&red).as_deref(), Some("assign"));
     let ran = hit("command", r#"["git"]"#, "exit:1", "gate");
-    assert_eq!(decision(&ran).0, "exit 1");
+    assert_eq!(decision(Look::DEFAULT, &ran).0, "exit 1");
     let multi = hit("text", "two\nlines  here", "allowed", "transcript");
     assert_eq!(summary(&multi), "two lines here");
 }
@@ -241,9 +244,15 @@ fn the_rules_section_offers_no_kind_chips_and_reads_no_kind() {
 #[test]
 fn a_refused_status_is_red_and_a_success_status_is_muted() {
     let refused = hit("response", "404 msg_1", "status:404", "proxy");
-    assert_eq!(decision(&refused), ("404".into(), theme::REMOVED));
+    assert_eq!(
+        decision(Look::DEFAULT, &refused),
+        ("404".into(), theme::REMOVED)
+    );
     let fine = hit("response", "204 msg_1", "status:204", "proxy");
-    assert_eq!(decision(&fine), ("204".into(), theme::TEXT_MUTED));
+    assert_eq!(
+        decision(Look::DEFAULT, &fine),
+        ("204".into(), theme::TEXT_MUTED)
+    );
 }
 
 #[test]

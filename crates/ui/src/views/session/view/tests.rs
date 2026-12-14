@@ -8,18 +8,18 @@ use iced::font::Style as FontStyle;
 #[test]
 fn each_run_state_reads_its_status_token() {
     let words = [
-        (RunState::Starting, ("starting…", theme::IDLE)),
+        (RunState::Starting, ("starting…", theme::TEXT_MUTED)),
         (RunState::Running, ("working…", theme::WORKING)),
         (RunState::Done(true), ("done", theme::DONE)),
-        (RunState::Done(false), ("ended", theme::IDLE)),
-        (RunState::Stopped, ("stopped", theme::IDLE)),
+        (RunState::Done(false), ("ended", theme::TEXT_MUTED)),
+        (RunState::Stopped, ("stopped", theme::TEXT_MUTED)),
         (RunState::Failed("x".into()), ("failed", theme::FAILED)),
     ];
     for (s, want) in words {
-        assert_eq!(state_word(&s), want, "{s:?}");
+        assert_eq!(state_word(Look::DEFAULT, &s), want, "{s:?}");
     }
     assert_ne!(
-        state_word(&RunState::Stopped).1,
+        state_word(Look::DEFAULT, &RunState::Stopped).1,
         theme::WAITING,
         "stopped never reads as waiting"
     );
@@ -27,8 +27,8 @@ fn each_run_state_reads_its_status_token() {
 
 #[test]
 fn thinking_is_grey_italic_and_a_question_waits() {
-    assert_eq!(tone(Tone::Thinking), theme::TEXT_MUTED);
-    assert_eq!(tone(Tone::Ask), theme::WAITING);
+    assert_eq!(tone(Look::DEFAULT, Tone::Thinking), theme::TEXT_MUTED);
+    assert_eq!(tone(Look::DEFAULT, Tone::Ask), theme::WAITING);
     let all = [
         Tone::Plain,
         Tone::Muted,
@@ -41,7 +41,7 @@ fn thinking_is_grey_italic_and_a_question_waits() {
         Tone::Answered,
     ];
     assert_eq!(
-        tone(Tone::Answered),
+        tone(Look::DEFAULT, Tone::Answered),
         theme::TEXT_MUTED,
         "an answered question is grey"
     );

@@ -26,7 +26,7 @@ pub(crate) fn severity_word(s: Severity) -> &'static str {
 }
 
 impl RepoView {
-    pub(crate) fn problems_lead(&self) -> Option<Lead> {
+    pub(crate) fn problems_lead(&self, l: Look) -> Option<Lead> {
         let m = &self.model;
         let rows = m.problem_rows();
         if rows.is_empty() && m.lint_note().is_none() {
@@ -42,7 +42,7 @@ impl RepoView {
         } else if t.warnings > 0 {
             theme::MODIFIED
         } else {
-            theme::TEXT_MUTED
+            l.ink_muted()
         };
         Some(Lead {
             count,
@@ -52,7 +52,7 @@ impl RepoView {
     }
 
     pub(crate) fn problems_shown(&self) -> bool {
-        self.term.open && self.problems_lead().is_some_and(|x| x.on)
+        self.term.open && self.problems_lead(Look::DEFAULT).is_some_and(|x| x.on)
     }
 
     pub(super) fn problems_section(&self, l: Look) -> Element<'_, Msg> {
@@ -62,7 +62,7 @@ impl RepoView {
             container(
                 l.text(m.lint_note().unwrap_or_default())
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None)
             )
             .width(Length::Fill)
@@ -106,7 +106,7 @@ fn mono<'a>(l: Look, text: String, tone: u32) -> iced::widget::Text<'a> {
 fn problem_row(l: Look, found: &ProblemRow, generation: u64) -> Element<'_, Msg> {
     match found {
         ProblemRow::Tool { tone, .. } => {
-            container(mono(l, found.label(), *tone).wrapping(Wrapping::WordOrGlyph))
+            container(mono(l, found.label(), l.themed(*tone)).wrapping(Wrapping::WordOrGlyph))
                 .padding([ROW_PAD[0] + GAP, 0.0])
                 .into()
         }
@@ -122,17 +122,16 @@ fn problem_row(l: Look, found: &ProblemRow, generation: u64) -> Element<'_, Msg>
             let word = severity_word(*severity);
             let mut cells = row![
                 mono(l, format!("{word:<5}"), severity_tone(*severity)).wrapping(Wrapping::None),
-                mono(l, format!("{rel}:{}", found.place()), theme::TEXT_STRONG)
+                mono(l, format!("{rel}:{}", found.place()), l.ink_strong())
                     .wrapping(Wrapping::Glyph),
-                mono(l, message.clone(), theme::TEXT)
+                mono(l, message.clone(), l.ink())
                     .wrapping(Wrapping::WordOrGlyph)
                     .width(Length::Fill),
             ]
             .spacing(ROW_PAD[1])
             .align_y(iced::alignment::Vertical::Top);
             if !code.is_empty() {
-                cells =
-                    cells.push(mono(l, code.clone(), theme::TEXT_FAINT).wrapping(Wrapping::None));
+                cells = cells.push(mono(l, code.clone(), l.ink_faint()).wrapping(Wrapping::None));
             }
             let open = model::Msg::OpenProblem {
                 generation,

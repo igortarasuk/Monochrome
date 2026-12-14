@@ -299,7 +299,7 @@ impl BoardView {
             let (icon, tone) = if n.error {
                 (Ui::Warning, theme::ERROR)
             } else {
-                (Ui::Info, theme::TEXT_MUTED)
+                (Ui::Info, l.ink_muted())
             };
             let dismiss = Some(Msg::Model(model::Msg::Dismiss));
             page = page.push(block::bar(
@@ -330,7 +330,7 @@ impl BoardView {
         let count = l
             .text(format!("{count} tasks"))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None);
         let reload = Some(Msg::Model(model::Msg::Reload));
         let bar = row![
@@ -370,7 +370,7 @@ impl BoardView {
             line = line.push(
                 l.text(hint)
                     .size(l.meta())
-                    .color(color(theme::TEXT_FAINT))
+                    .color(color(l.ink_faint()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -456,7 +456,7 @@ impl BoardView {
                 weight: iced::font::Weight::Semibold,
                 ..theme::ui_font()
             })
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph);
         let mut meta = row![source_badge(l, &t.task.source)]
             .spacing(GAP)
@@ -467,7 +467,7 @@ impl BoardView {
             meta = meta.push(
                 l.text(cut)
                     .size(l.meta())
-                    .color(color(theme::TEXT_FAINT))
+                    .color(color(l.ink_faint()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -499,7 +499,7 @@ impl BoardView {
         let unsaved = dirty.then(|| {
             l.text(crate::keymap::keys("unsaved · Ctrl+S"))
                 .size(l.meta())
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .wrapping(Wrapping::None)
                 .into()
         });
@@ -627,13 +627,13 @@ impl BoardView {
 }
 
 fn workstream<'a>(l: Look, c: &model::Chip, room: f32) -> Element<'a, Msg> {
-    let (state, tone) = c.mr().map_or(("no MR", theme::TEXT_MUTED), mr_look);
+    let (state, tone) = c.mr().map_or(("no MR", l.ink_muted()), mr_look);
     let state_w = ui_width(state, l.meta());
     let left = room - l.icon() - GAP - state_w - GAP;
     let label = format!("{} · {}", c.repo_name, c.workstream.branch);
     let name = elide_to(&label, left, &|s: &str| ui_width(s, l.ui));
     let line = row![
-        glyphs::view(Ui::GitBranch, l.icon()),
+        glyphs::view(l, Ui::GitBranch, l.icon()),
         l.text(name).wrapping(Wrapping::None),
         space().width(Length::Fill),
         l.text(state)
@@ -658,12 +658,12 @@ fn purpose_keys(kp: KeyPress) -> Option<Binding<Msg>> {
 
 fn faint<'a>(l: Look, s: &str) -> iced::widget::Text<'a> {
     l.text(s.to_owned())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .wrapping(Wrapping::None)
 }
 
 fn muted<'a>(l: Look, s: String) -> Element<'a, Msg> {
-    container(l.text(s).size(l.meta()).color(color(theme::TEXT_MUTED)))
+    container(l.text(s).size(l.meta()).color(color(l.ink_muted())))
         .width(Length::Fill)
         .padding([NEAR, PAD])
         .into()
@@ -672,7 +672,7 @@ fn muted<'a>(l: Look, s: String) -> Element<'a, Msg> {
 fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .align_x(Horizontal::Center),
     )
     .padding(PAD)
