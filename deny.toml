@@ -17,6 +17,7 @@ ignore = [
   { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, reached only via iced_wgpu's resvg/usvg (svg feature, Material file icons); re-check at every iced bump" },
   { id = "RUSTSEC-2026-0370", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
   { id = "RUSTSEC-2026-0371", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 via ssh-key/ed25519-dalek (mono-sync); only the AVX-512 backend is wrong, which 4.x enables on nightly only and the workspace builds on stable; re-check at every ssh-key bump" },
   { id = "RUSTSEC-2026-0372", reason = "zbus family unmaintained notice, reached via rfd/ashpd and the Linux notification backend (zbus 5) and keyring 3/secret-service (zbus 4, vault key); re-check at every rfd or keyring bump" },
 ]
 
