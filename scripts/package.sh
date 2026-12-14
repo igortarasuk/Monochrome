@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Packs release binaries for one target into dist/.
-# usage: scripts/package.sh <target-triple>
 set -euo pipefail
 
 target="${1:?usage: scripts/package.sh <target-triple>}"
