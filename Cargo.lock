@@ -3318,7 +3318,7 @@ dependencies = [
 
 [[package]]
 name = "mono-agents"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bech32",
@@ -3354,11 +3354,11 @@ dependencies = [
 
 [[package]]
 name = "mono-architecture"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "mono-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3402,7 +3402,7 @@ dependencies = [
 
 [[package]]
 name = "mono-git"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "mono-core",
@@ -3420,7 +3420,7 @@ dependencies = [
 
 [[package]]
 name = "mono-sync"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "mono-sync-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3481,7 +3481,7 @@ dependencies = [
 
 [[package]]
 name = "mono-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -3515,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "monochrome"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "mono-agents",

@@ -8,6 +8,8 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - Sessions can be renamed, archived and deleted from a right press on their row. Delete asks first,
@@ -133,5 +135,6 @@ First public preview.
 - `mono-sync`, an optional self-hosted sync server with mutual TLS.
 - Release builds for Linux (x86_64, ARM64) and macOS (Apple silicon, Intel).
 
-[Unreleased]: https://github.com/igortarasuk/Monochrome/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/igortarasuk/Monochrome/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/igortarasuk/Monochrome/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/igortarasuk/Monochrome/releases/tag/v0.1.0
