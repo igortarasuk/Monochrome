@@ -16,7 +16,7 @@ use crate::views::repo::{self, RepoView};
 use crate::widgets::splits;
 
 fn faint<'a>(l: Look, s: &str) -> Element<'a, Message> {
-    l.text(s.to_owned()).color(color(theme::TEXT_FAINT)).into()
+    l.text(s.to_owned()).color(color(l.ink_faint())).into()
 }
 
 pub(super) const NO_PROJECT: &str = "No projects yet. Add a working directory with «+» next to Projects \
@@ -144,7 +144,7 @@ impl App {
             .height(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(crate::glass::fill(l, l.bg(), crate::glass::WINDOW).into()),
-                text_color: Some(color(theme::TEXT)),
+                text_color: Some(color(l.ink())),
                 ..Default::default()
             });
         let mut layers = vec![root.into()];
@@ -344,7 +344,7 @@ impl App {
         let say: Element<'_, Message> = match self.rail.model.selected() {
             Some(_) => faint(l, "opening…"),
             None if !self.rail.model.is_loaded() => faint(l, "reading projects…"),
-            None => l.text(NO_PROJECT).color(color(theme::TEXT_MUTED)).into(),
+            None => l.text(NO_PROJECT).color(color(l.ink_muted())).into(),
         };
         kit::block::body(l, say)
     }
@@ -364,17 +364,17 @@ impl App {
         let dot = l
             .text("●")
             .size(l.meta())
-            .color(color(views::settings::tools::tone(&state)));
+            .color(color(views::settings::tools::tone(l, &state)));
         let word = l
             .text(views::settings::tools::LIGHT)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED));
+            .color(color(l.ink_muted()));
         let face = kit::status::pressable_with(
             l,
             vec![
                 row![
                     crate::icons::ui::bare(crate::icons::ui::Ui::Diamond, l.icon_sm())
-                        .color(color(theme::TEXT_MUTED)),
+                        .color(color(l.ink_muted())),
                     word,
                     dot
                 ]
@@ -404,7 +404,7 @@ impl App {
             .status()
             .and_then(|s| views::settings::sync::trouble(s, &title));
         if let Some(t) = trouble {
-            let part = kit::status::Part::muted(Some(crate::icons::ui::Ui::ArrowsClockwise), t)
+            let part = kit::status::Part::muted(l, Some(crate::icons::ui::Ui::ArrowsClockwise), t)
                 .all_in(theme::WARNING);
             let open = Message::Run(Action::OpenSettings);
             right.insert(0, kit::status::pressable(l, vec![part], Some(open)));

@@ -769,6 +769,7 @@ impl<'a, M> Editor<'a, M> {
     }
 
     fn prepare(&self, state: &mut State, size: Size) {
+        let l = self.look;
         if state.source != self.source {
             state.source = self.source;
             state.dragging = false;
@@ -813,7 +814,7 @@ impl<'a, M> Editor<'a, M> {
                 (start_col, piece, spans)
             };
             let (shown, spans) = display_line_at(&piece, &spans, start_col);
-            let segs = highlight::segments(shown.len(), &spans);
+            let segs = highlight::segments(l, shown.len(), &spans);
             let shown = shown.as_str();
             let key = keyed(&|h| (shown, &segs, start_col, self.look.mono.to_bits()).hash(h));
             let paragraph = reuse(key).unwrap_or_else(|| {
@@ -1413,6 +1414,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
     ) {
         use iced::advanced::Renderer as _;
         use iced::advanced::text::Renderer as _;
+        let l = self.look;
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         let Some((_, char_w)) = state.char_w else {
@@ -1467,11 +1469,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                     r.fill_paragraph(
                         &num.paragraph,
                         Point::new(right - w, y),
-                        color(if current {
-                            theme::TEXT
-                        } else {
-                            theme::TEXT_FAINT
-                        }),
+                        color(if current { l.ink() } else { l.ink_faint() }),
                         band,
                     );
                 }
@@ -1497,7 +1495,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                 };
                 if let Some(p) = chevron {
                     let x = bounds.x + m.chevron_x() + (CHEVRON_W - p.min_width()) / 2.0;
-                    r.fill_paragraph(p, Point::new(x, y), color(theme::TEXT_MUTED), band);
+                    r.fill_paragraph(p, Point::new(x, y), color(l.ink_muted()), band);
                 }
                 let bar_x = bounds.x + m.gutter - GAP - BAR_W;
                 if let Some(kind) = marks.get(row).copied().flatten().filter(|_| first) {
@@ -1524,7 +1522,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                             .is_some_and(|(l, lines)| *l == level + 1 && lines.contains(&line));
                         let gx = (bounds.x + m.x_of(level * unit, guide_left)).floor() + 1.0;
                         let c = if active {
-                            theme::TEXT_FAINT
+                            l.ink_faint()
                         } else {
                             self.look.border_strong()
                         };
@@ -1607,7 +1605,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                     r.fill_paragraph(
                         &shaped.paragraph,
                         Point::new(x_of(shaped.col0), y),
-                        color(theme::TEXT),
+                        color(l.ink()),
                         band,
                     );
                     for (x0, x1, severity) in self.squiggles(state, m, row) {
@@ -1633,7 +1631,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                             color(self.look.raised()),
                         );
                         let p = Point::new(rect.x + CHIP_PAD, y);
-                        r.fill_paragraph(&chip.paragraph, p, color(theme::TEXT_FAINT), rect);
+                        r.fill_paragraph(&chip.paragraph, p, color(l.ink_faint()), rect);
                     }
                     if let (Some(b), Some((_, text))) = (&self.blame, &state.blame)
                         && b.line == line
@@ -1641,14 +1639,14 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
                         && let Some(rect) = self.blame_rect(state, m)
                     {
                         let rect = at(rect);
-                        r.fill_paragraph(text, rect.position(), color(theme::TEXT_FAINT), band);
+                        r.fill_paragraph(text, rect.position(), color(l.ink_faint()), band);
                     }
                     if line == cursor_line && vis.holds(cursor_col) && state.focused {
                         let c = display_col(slice, cursor_col);
                         quad(
                             r,
                             Rectangle::new(Point::new(x_of(c), y), Size::new(CURSOR_W, m.line_h)),
-                            color(theme::TEXT_STRONG),
+                            color(l.ink_strong()),
                         );
                     }
                 });
@@ -1658,7 +1656,7 @@ impl<M> Widget<M, iced::Theme, Renderer> for Editor<'_, M> {
             let hot = state.bar_drag.is_some() || state.hover.is_some_and(|p| thumb.contains(p));
             let rail = at(scrollbar::track(bounds.size()));
             renderer.with_layer(bounds, |r| {
-                scrollbar::draw(r, theme, (rail, at(thumb)), hot);
+                scrollbar::draw(l, r, theme, (rail, at(thumb)), hot);
             });
         }
         if let (true, Some(card), Some((_, parts))) = (
@@ -1734,6 +1732,7 @@ impl<'a, M> Editor<'a, M> {
     ) {
         use iced::advanced::Renderer as _;
         use iced::advanced::text::Renderer as _;
+        let l = self.look;
         let size = Size::new(
             text.min_width() + 2.0 * CARD_GAP,
             text.min_height() + 2.0 * CARD_GAP,
@@ -1752,7 +1751,7 @@ impl<'a, M> Editor<'a, M> {
             color(self.look.raised()),
         );
         let p = Point::new(rect.x + CARD_GAP, rect.y + CARD_GAP);
-        r.fill_paragraph(text, p, color(theme::TEXT), rect);
+        r.fill_paragraph(text, p, color(l.ink()), rect);
     }
 }
 
@@ -1768,6 +1767,7 @@ impl<M> Editor<'_, M> {
     ) {
         use iced::advanced::Renderer as _;
         use iced::advanced::text::Renderer as _;
+        let l = self.look;
         let rect = at(c.rect);
         let boxed = |r: &mut Renderer, b: Rectangle, fill: Color, line: u32, radius: f32| {
             r.fill_quad(
@@ -1797,28 +1797,28 @@ impl<M> Editor<'_, M> {
         r.fill_paragraph(
             &parts.initial,
             Point::new(ix, avatar.y),
-            color(theme::TEXT),
+            color(l.ink()),
             rect,
         );
         let mut x = avatar.x + avatar.width + CARD_GAP;
         r.fill_paragraph(
             &parts.author,
             Point::new(x, avatar.y),
-            color(theme::TEXT_STRONG),
+            color(l.ink_strong()),
             rect,
         );
         x += parts.author.min_width() + CARD_GAP;
         r.fill_paragraph(
             &parts.email,
             Point::new(x, avatar.y),
-            color(theme::TEXT_MUTED),
+            color(l.ink_muted()),
             rect,
         );
         let msg = at(c.message);
-        r.fill_paragraph(&parts.message, msg.position(), color(theme::TEXT), msg);
+        r.fill_paragraph(&parts.message, msg.position(), color(l.ink()), msg);
         let fy = at(c.short).y;
         let date = Point::new(rect.x + CARD_PAD, fy);
-        r.fill_paragraph(&parts.date, date, color(theme::TEXT_MUTED), rect);
+        r.fill_paragraph(&parts.date, date, color(l.ink_muted()), rect);
         let short = at(c.short);
         let sx = short.x + CARD_GAP;
         r.fill_paragraph(&parts.short, Point::new(sx, fy), color(theme::COMMIT), rect);
@@ -1837,7 +1837,7 @@ impl<M> Editor<'_, M> {
             self.look.radius_row(),
         );
         let cx = copy.x + CARD_GAP;
-        r.fill_paragraph(&parts.copy, Point::new(cx, fy), color(theme::TEXT), copy);
+        r.fill_paragraph(&parts.copy, Point::new(cx, fy), color(l.ink()), copy);
         if over {
             let w = parts.hint.min_width() + 2.0 * CARD_GAP;
             let tip = at(button_tip(c.copy, c.rect, w, area));
@@ -1849,7 +1849,7 @@ impl<M> Editor<'_, M> {
                 self.look.radius_row(),
             );
             let p = Point::new(tip.x + CARD_GAP, tip.y);
-            r.fill_paragraph(&parts.hint, p, color(theme::TEXT_MUTED), tip);
+            r.fill_paragraph(&parts.hint, p, color(l.ink_muted()), tip);
         }
     }
 }

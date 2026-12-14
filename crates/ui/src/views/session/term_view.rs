@@ -512,6 +512,7 @@ impl Widget<Msg, iced::Theme, Renderer> for TermGrid<'_> {
     ) {
         use iced::advanced::Renderer as _;
         use iced::advanced::text::Renderer as _;
+        let l = self.look;
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         let (cw, ch) = cell(self.look);
@@ -583,13 +584,13 @@ impl Widget<Msg, iced::Theme, Renderer> for TermGrid<'_> {
             if let Some((row, col)) = self.snap.cursor {
                 let at = rect(row, col, 1);
                 if self.focused {
-                    quad(r, at, theme::alpha(theme::TEXT, theme::CURSOR_ALPHA));
+                    quad(r, at, theme::alpha(l.ink(), theme::CURSOR_ALPHA));
                 } else {
                     r.fill_quad(
                         renderer::Quad {
                             bounds: at,
                             border: iced::Border {
-                                color: color(theme::TEXT_MUTED),
+                                color: color(l.ink_muted()),
                                 width: 1.0,
                                 radius: 0.0.into(),
                             },
@@ -605,7 +606,7 @@ impl Widget<Msg, iced::Theme, Renderer> for TermGrid<'_> {
             let at =
                 |r: Rectangle| Rectangle::new(Point::new(r.x + bounds.x, r.y + bounds.y), r.size());
             renderer.with_layer(bounds, |r| {
-                scrollbar::draw(r, theme, (at(rail), at(thumb)), state.grab.is_some());
+                scrollbar::draw(l, r, theme, (at(rail), at(thumb)), state.grab.is_some());
             });
         }
     }

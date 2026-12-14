@@ -549,11 +549,11 @@ fn lines_times_tones_and_the_meta_parts() {
     let kyiv = LocalZone::fixed(time::UtcOffset::from_hms(3, 0, 0).unwrap());
     assert_eq!(when("2026-10-20T22:07:08.500Z", &kyiv), "10-21 01:07:08");
     assert_eq!(when("not a time", &kyiv), "not a time");
-    assert_eq!(outcome_tone("denied"), theme::REMOVED);
-    assert_eq!(outcome_tone("error"), theme::REMOVED);
-    assert_eq!(outcome_tone("exit:2"), theme::MODIFIED);
-    assert_eq!(outcome_tone("exit:0"), theme::TEXT_MUTED);
-    assert_eq!(outcome_tone("allowed"), theme::TEXT_MUTED);
+    assert_eq!(outcome_tone(Look::DEFAULT, "denied"), theme::REMOVED);
+    assert_eq!(outcome_tone(Look::DEFAULT, "error"), theme::REMOVED);
+    assert_eq!(outcome_tone(Look::DEFAULT, "exit:2"), theme::MODIFIED);
+    assert_eq!(outcome_tone(Look::DEFAULT, "exit:0"), theme::TEXT_MUTED);
+    assert_eq!(outcome_tone(Look::DEFAULT, "allowed"), theme::TEXT_MUTED);
     let h = hit(1, "ls");
     assert_eq!(
         meta_parts(&h, Some("acme"), &LocalZone::utc()),

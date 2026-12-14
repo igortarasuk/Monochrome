@@ -595,7 +595,7 @@ fn a_long_reason_stays_on_its_row_cut_to_fit_beside_the_label() {
 #[test]
 fn a_menu_card_is_the_kits_popover_card() {
     let black = Look {
-        black: true,
+        theme: mono_core::settings::Theme::Black,
         ..Look::DEFAULT
     };
     for l in [L, black] {

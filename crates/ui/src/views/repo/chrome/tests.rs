@@ -377,7 +377,7 @@ fn the_lint_item_shows_both_counts_and_one_press_opens_the_problems() {
 #[test]
 fn a_count_above_zero_colours_its_glyph_and_zero_is_left_out() {
     let tones = |errors, warnings| -> Vec<(u32, u32)> {
-        lint_parts(LintCounts { errors, warnings })
+        lint_parts(Look::DEFAULT, LintCounts { errors, warnings })
             .iter()
             .map(|p| (p.icon_tone, p.label_tone))
             .collect()

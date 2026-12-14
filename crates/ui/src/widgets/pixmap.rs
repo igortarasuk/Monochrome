@@ -175,6 +175,7 @@ impl Drawn {
 mod tests {
     use super::*;
     use crate::glyphs;
+    use crate::theme::Look;
 
     fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
         u32::from_be_bytes([r, g, b, a])
@@ -182,11 +183,16 @@ mod tests {
 
     #[test]
     fn a_glyph_becomes_cells_of_one_colour() {
-        let p = Pixmap::glyph(&glyphs::folder(), theme::TEXT_MUTED);
+        let p = Pixmap::glyph(&glyphs::folder(), Look::DEFAULT.ink_muted());
         assert_eq!(p.size(), (8, 8));
         let on: Vec<u32> = p.cells.iter().copied().filter(|c| *c != 0).collect();
-        assert!(!on.is_empty() && on.iter().all(|c| *c == theme::TEXT_MUTED << 8 | 0xff));
-        assert_eq!(p.runs(1), [(0, 3, theme::TEXT_MUTED << 8 | 0xff)]);
+        assert!(
+            !on.is_empty()
+                && on
+                    .iter()
+                    .all(|c| *c == Look::DEFAULT.ink_muted() << 8 | 0xff)
+        );
+        assert_eq!(p.runs(1), [(0, 3, Look::DEFAULT.ink_muted() << 8 | 0xff)]);
         assert!(p.runs(0).is_empty());
     }
 
@@ -233,7 +239,7 @@ mod tests {
 
     #[test]
     fn the_view_draws_without_a_window() {
-        let p = Arc::new(Pixmap::glyph(&glyphs::folder(), theme::TEXT));
+        let p = Arc::new(Pixmap::glyph(&glyphs::folder(), Look::DEFAULT.ink()));
         let el: Element<'_, ()> = p.view(16.0, 1.0);
         let mut ui = iced_test::simulator(el);
         assert!(ui.snapshot(&iced::Theme::Dark).is_ok());

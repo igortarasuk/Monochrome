@@ -83,35 +83,31 @@ impl Tag {
     }
 }
 
-pub(crate) fn tags(doc: &SprintDoc, issue: &SprintIssue) -> Vec<Tag> {
+pub(crate) fn tags(l: Look, doc: &SprintDoc, issue: &SprintIssue) -> Vec<Tag> {
     let mut out = vec![Tag::plain(
         issue.state_name.clone(),
-        state_tone(issue.state_type, &issue.state_name),
+        state_tone(l, issue.state_type, &issue.state_name),
     )];
     if let Some((due, late)) = done_off_due(doc, issue) {
-        let tone = if late {
-            theme::REMOVED
-        } else {
-            theme::TEXT_MUTED
-        };
+        let tone = if late { theme::REMOVED } else { l.ink_muted() };
         out.push(Tag::plain(format!("due {}", short_date(due)), tone));
     }
     if let Some(p) = &issue.project {
         out.push(Tag {
             capped: true,
-            ..Tag::plain(p.clone(), theme::TEXT_MUTED)
+            ..Tag::plain(p.clone(), l.ink_muted())
         });
     }
     let labels = doc.labels_of(issue);
     for label in labels.iter().take(MAX_LABELS) {
         out.push(Tag {
             mark: label_color(label.color.as_deref()),
-            ..Tag::plain(label.name.clone(), theme::TEXT)
+            ..Tag::plain(label.name.clone(), l.ink())
         });
     }
     if labels.len() > MAX_LABELS {
         let more = labels.len() - MAX_LABELS;
-        out.push(Tag::plain(format!("+{more}"), theme::TEXT_MUTED));
+        out.push(Tag::plain(format!("+{more}"), l.ink_muted()));
     }
     out
 }
@@ -172,7 +168,7 @@ fn tag_rows(
     room: f32,
     width: &dyn Fn(&str) -> f32,
 ) -> (usize, usize) {
-    let row = widths(l, &tags(doc, issue), room, width);
+    let row = widths(l, &tags(l, doc, issue), room, width);
     let problems = widths(l, &problem_tags(doc, &issue.id), room, width);
     (chip_lines(&row, room), chip_lines(&problems, room))
 }
@@ -458,9 +454,9 @@ mod tests {
         let doc = sample_doc();
         let mut issue = doc.issue("id-1").unwrap().clone();
         let w = |t: &str| f32::from(u16::try_from(t.chars().count()).unwrap()) * 10.0;
-        let words: Vec<String> = tags(&doc, &issue).into_iter().map(|t| t.text).collect();
+        let words: Vec<String> = tags(l, &doc, &issue).into_iter().map(|t| t.text).collect();
         assert_eq!(words, ["In Progress", "api"]);
-        let api = &tags(&doc, &issue)[1];
+        let api = &tags(l, &doc, &issue)[1];
         assert!(api.mark.is_some(), "the label keeps its colour");
         let extra = kit::chip::chip_extra(l, false, false);
         assert_eq!(
@@ -470,7 +466,7 @@ mod tests {
         issue.project = Some("a very long project name".into());
         issue.parent_identifier = Some("ENG-5".into());
         issue.label_ids = vec!["l1".into(), "l2".into(), "l1".into(), "l2".into()];
-        let all = tags(&doc, &issue);
+        let all = tags(l, &doc, &issue);
         let words: Vec<&str> = all.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(words[..2], ["In Progress", "a very long project name"]);
         assert!(

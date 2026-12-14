@@ -25,7 +25,7 @@ pub(super) fn height(l: Look) -> f32 {
 fn window_button<'a>(l: Look, icon: Ui, msg: Message, danger: bool) -> Element<'a, Message> {
     let h = height(l);
     button(
-        container(ui::view(icon, ui::size(l) - 2.0))
+        container(ui::view(l, icon, ui::size(l) - 2.0))
             .center_x(BUTTON_W)
             .center_y(h),
     )
@@ -87,7 +87,7 @@ pub(super) fn view<'a>(l: Look, bar: Bar) -> Element<'a, Message> {
         .text(bar.title)
         .size(l.meta())
         .wrapping(Wrapping::None)
-        .color(color(theme::TEXT_FAINT));
+        .color(color(l.ink_faint()));
     let drag = mouse_area(container(label).center_x(Length::Fill).center_y(h))
         .on_press(Message::WindowDrag)
         .on_double_click(Message::WindowMaximize);
@@ -114,7 +114,7 @@ pub(super) fn view<'a>(l: Look, bar: Bar) -> Element<'a, Message> {
             l.text(name)
                 .font(strong())
                 .wrapping(Wrapping::None)
-                .color(color(theme::TEXT_STRONG)),
+                .color(color(l.ink_strong())),
         );
     }
     if let Some(branch) = bar.branch {

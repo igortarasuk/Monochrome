@@ -212,7 +212,11 @@ fn every_tone_has_a_colour_the_mark_follows_the_state_and_clear_has_none() {
         mark(State::Waiting),
         "a question is not a permission"
     );
-    assert_eq!(mark(State::Stopped), Some(theme::IDLE), "stopped is grey");
+    assert_eq!(
+        mark(State::Stopped),
+        Some(theme::TEXT_MUTED),
+        "stopped is grey"
+    );
     assert_eq!(mark(State::Done), Some(theme::DONE));
     let (a, b) = (theme::TEXT_STRONG, theme::BG_BLACK);
     assert_eq!(mix(a, b, 0), a);
@@ -382,7 +386,7 @@ mod widget {
 #[test]
 fn every_tone_is_drawn_as_the_looks_theme_draws_it() {
     let black = Look {
-        black: true,
+        theme: mono_core::settings::Theme::Black,
         ..Look::DEFAULT
     };
     for t in tone::INK..=tone::MAX {

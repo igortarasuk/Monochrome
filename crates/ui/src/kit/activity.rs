@@ -20,15 +20,15 @@ pub(crate) enum Mark {
 }
 
 impl Mark {
-    pub(crate) fn tone(self) -> u32 {
+    pub(crate) fn tone(self, l: Look) -> u32 {
         match self {
-            Mark::Thinking => theme::TEXT_MUTED,
+            Mark::Thinking => l.ink_muted(),
             Mark::Tool => theme::WORKING,
             Mark::Waiting => theme::WAITING,
             Mark::Question => theme::QUESTION,
             Mark::Done => theme::DONE,
             Mark::Failed => theme::FAILED,
-            Mark::Idle => theme::TEXT_FAINT,
+            Mark::Idle => l.ink_faint(),
         }
     }
 
@@ -138,11 +138,12 @@ impl<M> canvas::Program<M> for Light {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let l = self.look;
         let size = bounds.size();
         let mut frame = canvas::Frame::new(renderer, size);
         if self.moves() {
             let at = light(clock.t(), size.width);
-            for (half, tone) in [(LIGHT, theme::TEXT), (LIGHT / 2.0, theme::TEXT_STRONG)] {
+            for (half, tone) in [(LIGHT, l.ink()), (LIGHT / 2.0, l.ink_strong())] {
                 let band = Rectangle::new(
                     Point::new(at - half, 0.0),
                     Size::new(2.0 * half, size.height),
@@ -155,7 +156,7 @@ impl<M> canvas::Program<M> for Light {
 }
 
 pub(crate) fn words<'a, M: 'a>(look: Look, mark: Mark, text: String) -> Element<'a, M> {
-    words_in(look, (mark, mark.tone()), text, theme::mono_font())
+    words_in(look, (mark, mark.tone(look)), text, theme::mono_font())
 }
 
 pub(crate) fn shimmer<'a, M: 'a>(look: Look, text: String, tone: u32) -> Element<'a, M> {

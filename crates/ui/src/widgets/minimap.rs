@@ -135,7 +135,8 @@ impl<'a, M> Minimap<'a, M> {
         let mut h = DefaultHasher::new();
         let f = &self.feed;
         let rows = (f.rows.as_ptr() as usize, f.rows.len());
-        (f.version, rows, f.marks, f.committed_key, self.look.black).hash(&mut h);
+        let tones = (self.look.theme, self.look.code);
+        (f.version, rows, f.marks, f.committed_key, tones).hash(&mut h);
         (self.total, self.top, self.visible).hash(&mut h);
         (size.width.to_bits(), size.height.to_bits()).hash(&mut h);
         h.finish()
@@ -143,6 +144,7 @@ impl<'a, M> Minimap<'a, M> {
 
     #[allow(clippy::cast_precision_loss, reason = "rows and columns stay small")]
     fn paint(&self, f: &mut Frame, size: Size) {
+        let l = self.look;
         let first = first_line(self.total, self.top, size.height);
         let lift = offset(self.total, self.top, size.height);
         let shown = first..first + fit(size.height) + 2;
@@ -182,13 +184,13 @@ impl<'a, M> Minimap<'a, M> {
                 }
                 let tone = b
                     .class
-                    .map_or(highlight::TEXT, |c| highlight::class_color(usize::from(c)));
+                    .map_or(l.ink(), |c| highlight::class_color(l, usize::from(c)));
                 let at = Point::new(x, y + (PITCH - BAR_H) / 2.0);
                 f.fill_rectangle(at, Size::new(len, BAR_H), alpha(tone, CODE_ALPHA));
             }
         }
         let view = viewport(self.total, self.top, self.visible, size);
-        f.fill_rectangle(view.position(), view.size(), alpha(theme::TEXT, VIEW_ALPHA));
+        f.fill_rectangle(view.position(), view.size(), alpha(l.ink(), VIEW_ALPHA));
     }
 }
 

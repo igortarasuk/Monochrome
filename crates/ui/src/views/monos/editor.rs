@@ -359,7 +359,7 @@ impl Editor {
 
     fn row<'a>(&self, l: Look, m: &'a Mono) -> Element<'a, Msg> {
         let on = self.selected == Some(m.id);
-        let t = kit::row::tones(on, true);
+        let t = kit::row::tones(l, on, true);
         let mut line = row![
             l.text(super::glyph(&m.name)).color(t.icon),
             l.text(m.name.as_str())
@@ -369,7 +369,7 @@ impl Editor {
         .spacing(kit::row::GAP)
         .align_y(Vertical::Center);
         if m.archived {
-            line = line.push(meta(l, "archived", theme::TEXT_FAINT));
+            line = line.push(meta(l, "archived", l.ink_faint()));
         }
         kit::row::list_button(
             l,
@@ -430,12 +430,8 @@ impl Editor {
             ),
             line(l, "Model", field(NOT_SET, &d.model, Msg::Model)),
             line(l, "Effort", field(NOT_SET, &d.effort, Msg::Effort)),
-            meta(
-                l,
-                "Not set: the project's value applies.",
-                theme::TEXT_FAINT
-            ),
-            l.text("Projects").color(color(theme::TEXT)),
+            meta(l, "Not set: the project's value applies.", l.ink_faint()),
+            l.text("Projects").color(color(l.ink())),
             self.project_list(l, c, d),
         ]
         .spacing(ROW_GAP)
@@ -544,11 +540,7 @@ fn soul(l: Look, d: &Draft) -> Element<'_, Msg> {
         .style(move |_, status| kit::input::boxed_style(l, status))
         .on_action(Msg::Soul);
     column![
-        meta(
-            l,
-            "Opens every session this mono starts.",
-            theme::TEXT_MUTED
-        ),
+        meta(l, "Opens every session this mono starts.", l.ink_muted()),
         area,
     ]
     .spacing(ROW_GAP)
@@ -560,7 +552,7 @@ const ROW_GAP: f32 = 4.0;
 fn line<'a>(l: Look, label: &'a str, control: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
     row![
         l.text(label)
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .width((l.ui * LABEL_EM).round())
             .wrapping(Wrapping::None),
         container(control).width(Length::Fill),
@@ -571,7 +563,7 @@ fn line<'a>(l: Look, label: &'a str, control: impl Into<Element<'a, Msg>>) -> El
 }
 
 fn muted(l: Look, t: &str) -> iced::widget::Text<'_> {
-    l.text(t).color(color(theme::TEXT_MUTED))
+    l.text(t).color(color(l.ink_muted()))
 }
 
 fn meta<'a>(l: Look, t: impl Into<String>, tone: u32) -> iced::widget::Text<'a> {

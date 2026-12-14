@@ -56,24 +56,24 @@ fn ttl_name(t: Ttl) -> &'static str {
     }
 }
 
-fn bar_word(c: &CacheState, now: OffsetDateTime) -> Option<(String, u32)> {
+fn bar_word(l: Look, c: &CacheState, now: OffsetDateTime) -> Option<(String, u32)> {
     Some(match left(c, now)? {
-        Left::Counting(s) => (format!("cache {}", clock(s)), theme::TEXT_MUTED),
+        Left::Counting(s) => (format!("cache {}", clock(s)), l.ink_muted()),
         Left::Expired(_) => (EXPIRED.to_owned(), theme::WARNING),
     })
 }
 
-fn card_value(c: &CacheState, now: OffsetDateTime) -> Vec<(String, u32)> {
-    let (Some(ttl), Some(l)) = (c.ttl, left(c, now)) else {
-        return vec![(NOT_IN_REQUEST.to_owned(), theme::TEXT_FAINT)];
+fn card_value(l: Look, c: &CacheState, now: OffsetDateTime) -> Vec<(String, u32)> {
+    let (Some(ttl), Some(remaining)) = (c.ttl, left(c, now)) else {
+        return vec![(NOT_IN_REQUEST.to_owned(), l.ink_faint())];
     };
-    match l {
+    match remaining {
         Left::Counting(s) => vec![(
             format!("{} (cache_control) · {} left", ttl_name(ttl), clock(s)),
-            theme::TEXT,
+            l.ink(),
         )],
         Left::Expired(s) => vec![
-            (format!("{} · ", ttl_name(ttl)), theme::TEXT),
+            (format!("{} · ", ttl_name(ttl)), l.ink()),
             (format!("expired {}", ago(s)), theme::WARNING),
         ],
     }
@@ -115,9 +115,10 @@ fn now() -> OffsetDateTime {
 
 impl Countdown {
     fn parts(&self) -> Vec<(String, u32, iced::Font)> {
+        let l = self.look;
         let t = now();
         match self.shape {
-            Shape::Bar => bar_word(&self.state, t)
+            Shape::Bar => bar_word(l, &self.state, t)
                 .map(|(w, tone)| {
                     vec![
                         (Ui::Clock.glyph().to_string(), tone, ui::font()),
@@ -125,7 +126,7 @@ impl Countdown {
                     ]
                 })
                 .unwrap_or_default(),
-            Shape::Card => card_value(&self.state, t)
+            Shape::Card => card_value(l, &self.state, t)
                 .into_iter()
                 .map(|(w, tone)| (w, tone, theme::mono_font()))
                 .collect(),
@@ -201,7 +202,7 @@ pub(crate) fn card_row<'a, M: 'a>(l: Look, c: &CacheState, key_w: f32) -> Elemen
         .text(KEY)
         .size(l.meta())
         .font(theme::mono_font())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .wrapping(Wrapping::None);
     let value: Element<'a, M> = if c.ttl.is_some() && c.expires_at.is_some() {
         let widest = format!("{} (cache_control) · 00:00 left", ttl_name(Ttl::OneHour));
@@ -216,7 +217,7 @@ pub(crate) fn card_row<'a, M: 'a>(l: Look, c: &CacheState, key_w: f32) -> Elemen
                 style: iced::font::Style::Italic,
                 ..theme::mono_font()
             })
-            .color(color(theme::TEXT_FAINT))
+            .color(color(l.ink_faint()))
             .wrapping(Wrapping::None)
             .into()
     };
@@ -233,7 +234,7 @@ pub(super) fn expired_card<'a, M: Clone + 'a>(
     let title = row![
         ui::bare(Ui::Clock, l.icon_sm()).color(color(theme::WARNING)),
         l.text(expired_title(c, now))
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph),
     ]
     .spacing(6)
@@ -242,7 +243,7 @@ pub(super) fn expired_card<'a, M: Clone + 'a>(
         title,
         l.text(expired_body(c))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::WordOrGlyph),
         row![
             kit::button::primary(l, RESUME, Some(resume)),

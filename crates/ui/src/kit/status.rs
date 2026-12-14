@@ -22,12 +22,12 @@ pub(crate) struct Part {
 }
 
 impl Part {
-    pub(crate) fn muted(icon: Option<Ui>, label: impl Into<String>) -> Self {
+    pub(crate) fn muted(l: Look, icon: Option<Ui>, label: impl Into<String>) -> Self {
         Self {
             icon,
             label: label.into(),
-            icon_tone: theme::TEXT_MUTED,
-            label_tone: theme::TEXT_MUTED,
+            icon_tone: l.ink_muted(),
+            label_tone: l.ink_muted(),
         }
     }
 
@@ -84,7 +84,7 @@ fn plain<'a, M: 'a>(l: Look, parts: Vec<Part>) -> Element<'a, M> {
 }
 
 fn style(l: Look, status: button::Status) -> button::Style {
-    flat(l, hot(status).then(|| l.raised()), theme::TEXT_MUTED)
+    flat(l, hot(status).then(|| l.raised()), l.ink_muted())
 }
 
 pub(crate) fn pressable<'a, M: Clone + 'a>(
@@ -133,12 +133,12 @@ mod tests {
     #[test]
     fn an_item_draws_a_small_glyph_then_a_meta_label_centred_in_the_bar_height() {
         let l = Look::DEFAULT;
-        let el = item(l, Part::muted(Some(Ui::GitBranch), "main"));
+        let el = item(l, Part::muted(l, Some(Ui::GitBranch), "main"));
         let b = bounds(el);
         assert!((b.height - l.status()).abs() < 0.5, "{b:?}");
         let mut ui = simulator(container(item::<u8>(
             l,
-            Part::muted(Some(Ui::GitBranch), "main"),
+            Part::muted(l, Some(Ui::GitBranch), "main"),
         )));
         let icon = ui.find(ph(Ui::GitBranch).as_str()).unwrap().bounds();
         let label = ui.find("main").unwrap().bounds();
@@ -159,8 +159,8 @@ mod tests {
     fn a_pressable_item_sends_its_message_once_for_all_its_parts() {
         let l = Look::DEFAULT;
         let parts = vec![
-            Part::muted(Some(Ui::XCircle), "1").icon_in(theme::ERROR),
-            Part::muted(Some(Ui::Warning), "2").icon_in(theme::MODIFIED),
+            Part::muted(l, Some(Ui::XCircle), "1").icon_in(theme::ERROR),
+            Part::muted(l, Some(Ui::Warning), "2").icon_in(theme::MODIFIED),
         ];
         let mut ui = simulator(pressable(l, parts.clone(), Some(7_u8)));
         let one = ui.find("1").unwrap().bounds();
@@ -172,21 +172,21 @@ mod tests {
         let mut ui = simulator(pressable::<u8>(l, parts, None));
         ui.click("1").unwrap();
         assert_eq!(ui.into_messages().count(), 0, "plain without a press");
-        let b = bounds(pressable(l, vec![Part::muted(None, "LF")], Some(0)));
+        let b = bounds(pressable(l, vec![Part::muted(l, None, "LF")], Some(0)));
         assert!((b.height - l.status()).abs() < 0.5, "{b:?}");
     }
 
     #[test]
     fn the_tones_reach_the_glyph_and_the_label() {
-        let p = Part::muted(Some(Ui::Warning), "n");
+        let p = Part::muted(Look::DEFAULT, Some(Ui::Warning), "n");
         assert_eq!(
             (p.icon_tone, p.label_tone),
-            (theme::TEXT_MUTED, theme::TEXT_MUTED)
+            (Look::DEFAULT.ink_muted(), Look::DEFAULT.ink_muted())
         );
         let p = p.icon_in(theme::MODIFIED);
         assert_eq!(
             (p.icon_tone, p.label_tone),
-            (theme::MODIFIED, theme::TEXT_MUTED)
+            (theme::MODIFIED, Look::DEFAULT.ink_muted())
         );
         let p = p.all_in(theme::ERROR);
         assert_eq!((p.icon_tone, p.label_tone), (theme::ERROR, theme::ERROR));
@@ -198,7 +198,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {

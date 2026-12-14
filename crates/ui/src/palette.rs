@@ -6,7 +6,7 @@ use mono_core::domain::RepoId;
 
 use crate::keymap::{self, Action};
 use crate::kit::{self, popover, row::RowState};
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 use crate::widgets::virtual_list::{Port, VirtualList};
 
 pub(crate) const INPUT_ID: &str = "palette-input";
@@ -250,7 +250,7 @@ fn entry_row<'a, M: Clone + 'a>(
     state: RowState,
     press: M,
 ) -> Element<'a, M> {
-    let tones = kit::row::tones(state.selected(), true);
+    let tones = kit::row::tones(l, state.selected(), true);
     let line = row![
         l.text(entry.title.as_str())
             .color(tones.label)
@@ -258,7 +258,7 @@ fn entry_row<'a, M: Clone + 'a>(
             .width(Length::Fill),
         l.text(entry.chord.as_str())
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(kit::row::GAP)

@@ -90,7 +90,7 @@ fn fact<'a>(l: Look, label: &str, text: String) -> Element<'a, Msg> {
         row![
             container(label_text(l, label.to_owned())).width(w),
             l.text(text)
-                .color(color(theme::TEXT))
+                .color(color(l.ink()))
                 .wrapping(Wrapping::WordOrGlyph)
         ]
         .spacing(GAP),
@@ -181,7 +181,7 @@ fn profile_toggle<'a>(l: Look, on: bool, press: fn(bool) -> Msg) -> Element<'a, 
         .on_toggle(press);
     column![
         container(toggle).padding([0.0, PAD]),
-        said(l, model::PROFILE_HINT.to_owned(), theme::TEXT_MUTED),
+        said(l, model::PROFILE_HINT.to_owned(), l.ink_muted()),
     ]
     .spacing(NEAR)
     .into()
@@ -193,7 +193,7 @@ fn shell_toggle<'a>(l: Look, on: bool) -> Element<'a, Msg> {
         .on_toggle(|v| msg(model::Msg::Edit(Op::AllowShell(v))));
     column![
         container(toggle).padding([0.0, PAD]),
-        said(l, model::SHELL_WARN.to_owned(), theme::TEXT_MUTED),
+        said(l, model::SHELL_WARN.to_owned(), l.ink_muted()),
     ]
     .spacing(NEAR)
     .into()
@@ -289,7 +289,7 @@ impl SecretsView {
             container(
                 l.text(format!("{count}{reading}"))
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None)
             )
             .width(Length::Fill),
@@ -305,12 +305,12 @@ impl SecretsView {
         ]
         .spacing(NEAR);
         if let Some(file) = file {
-            col = col.push(said(l, format!("Values: {file}"), theme::TEXT_MUTED));
+            col = col.push(said(l, format!("Values: {file}"), l.ink_muted()));
         }
         col = col.push(said(
             l,
             format!("Key: {}", mono_agents::secrets::KEY_PLACE),
-            theme::TEXT_MUTED,
+            l.ink_muted(),
         ));
         if let Some(why) = shut {
             col = col.push(notice(
@@ -390,11 +390,7 @@ impl SecretsView {
         if r.missing {
             used += tag_width(l, "no value", true) + GAP;
         }
-        let tone = if r.selected {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT
-        };
+        let tone = if r.selected { l.ink_strong() } else { l.ink() };
         let mut one = row![
             container(
                 l.text(cut(&r.name, (room - used).max(0.0), l.ui))
@@ -438,7 +434,7 @@ impl SecretsView {
                 weight: iced::font::Weight::Semibold,
                 ..theme::ui_font()
             })
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph);
         let close = icon_button(l, Ui::X, false, msg(model::Msg::CloseDetail));
         container(
@@ -467,7 +463,7 @@ impl SecretsView {
         ));
         col = col.push(fact(l, "Delivery", r.delivery.word().to_owned()));
         if let Some(n) = model::env_note(r.delivery) {
-            col = col.push(said(l, n.to_owned(), theme::TEXT_MUTED));
+            col = col.push(said(l, n.to_owned(), l.ink_muted()));
         }
         col = col.push(fact(l, "For agents", mono_agents::secrets::usage(r)));
         if !r.note.is_empty() {
@@ -484,7 +480,7 @@ impl SecretsView {
             col = col.push(said(
                 l,
                 "A setting the app reads: change it in Settings".into(),
-                theme::TEXT_MUTED,
+                l.ink_muted(),
             ));
         } else {
             col = col.push(self.edits(l, r, caps, width));
@@ -516,7 +512,7 @@ impl SecretsView {
                     l.text(text)
                         .font(theme::mono_font())
                         .size(l.mono)
-                        .color(color(theme::TEXT))
+                        .color(color(l.ink()))
                         .wrapping(Wrapping::WordOrGlyph),
                 )
                 .width(Length::Fill)
@@ -543,7 +539,7 @@ impl SecretsView {
                             l.text(v.expose().to_owned())
                                 .font(theme::mono_font())
                                 .size(l.mono)
-                                .color(color(theme::SYN_STRING))
+                                .color(color(l.code().string))
                                 .wrapping(Wrapping::WordOrGlyph),
                         )
                         .width(Length::Fill)
@@ -564,11 +560,11 @@ impl SecretsView {
     }
 
     fn env_block<'a>(&'a self, l: Look, u: &'a EnvUse, caps: Caps) -> Vec<Element<'a, Msg>> {
-        let mut out = vec![said(l, env_line(u, self.model.projects()), theme::TEXT)];
+        let mut out = vec![said(l, env_line(u, self.model.projects()), l.ink())];
         if !caps.env {
             let kind = mono_agents::secrets::kind_word(u.kind);
             let text = format!("{kind} · {}", u.branches.describe());
-            out.push(said(l, text, theme::TEXT_MUTED));
+            out.push(said(l, text, l.ink_muted()));
             return out;
         }
         let mut chips: Vec<Element<'_, Msg>> = KINDS
@@ -602,7 +598,7 @@ impl SecretsView {
         }
         out.push(wrap(chips));
         if !any && !default {
-            out.push(said(l, u.branches.describe(), theme::TEXT_MUTED));
+            out.push(said(l, u.branches.describe(), l.ink_muted()));
         }
         out
     }
@@ -676,7 +672,7 @@ impl SecretsView {
                 .collect();
             col = col.push(lead_group(l, "Delivery", chips));
             if let Some(h) = Way::hint(Way::of(r.delivery)) {
-                col = col.push(said(l, h.to_owned(), theme::TEXT_MUTED));
+                col = col.push(said(l, h.to_owned(), l.ink_muted()));
             }
         }
         if caps.approval {
@@ -768,7 +764,7 @@ impl SecretsView {
                     container(
                         l.text(line)
                             .size(l.meta())
-                            .color(color(theme::TEXT_MUTED))
+                            .color(color(l.ink_muted()))
                             .wrapping(Wrapping::None),
                     )
                     .padding([0.0, PAD])
@@ -835,7 +831,7 @@ impl SecretsView {
             .collect();
         col = col.push(lead_group(l, "Delivery", ways));
         if let Some(h) = Way::hint(Some(f.way)) {
-            col = col.push(said(l, h.to_owned(), theme::TEXT_MUTED));
+            col = col.push(said(l, h.to_owned(), l.ink_muted()));
         }
         if f.way == Way::Env {
             let kinds = KINDS

@@ -24,17 +24,20 @@ fn the_countdown_counts_down_then_turns_to_expired() {
     let now = AT + Duration::seconds(79);
     assert_eq!(left(&c, now), Some(Left::Counting(221)));
     assert_eq!(
-        bar_word(&c, now),
+        bar_word(Look::DEFAULT, &c, now),
         Some(("cache 3:41".into(), theme::TEXT_MUTED))
     );
     assert_eq!(
-        card_value(&c, now),
+        card_value(Look::DEFAULT, &c, now),
         [("5 min (cache_control) · 3:41 left".into(), theme::TEXT)]
     );
     let late = AT + Duration::hours(2) + Duration::minutes(5);
-    assert_eq!(bar_word(&c, late), Some((EXPIRED.into(), theme::WARNING)));
     assert_eq!(
-        card_value(&c, late),
+        bar_word(Look::DEFAULT, &c, late),
+        Some((EXPIRED.into(), theme::WARNING))
+    );
+    assert_eq!(
+        card_value(Look::DEFAULT, &c, late),
         [
             ("5 min · ".into(), theme::TEXT),
             ("expired 2h ago".into(), theme::WARNING)
@@ -54,14 +57,18 @@ fn the_countdown_counts_down_then_turns_to_expired() {
 fn an_hour_ttl_reads_as_an_hour_and_without_ttl_nothing_counts() {
     let hour = state(Some(Ttl::OneHour), AT);
     assert_eq!(
-        bar_word(&hour, AT + Duration::seconds(1)),
+        bar_word(Look::DEFAULT, &hour, AT + Duration::seconds(1)),
         Some(("cache 59:59".into(), theme::TEXT_MUTED))
     );
     assert_eq!(ttl_name(Ttl::OneHour), "1 hour");
     let none = state(None, AT);
-    assert_eq!(bar_word(&none, AT), None, "no word in the status bar");
     assert_eq!(
-        card_value(&none, AT),
+        bar_word(Look::DEFAULT, &none, AT),
+        None,
+        "no word in the status bar"
+    );
+    assert_eq!(
+        card_value(Look::DEFAULT, &none, AT),
         [(NOT_IN_REQUEST.into(), theme::TEXT_FAINT)]
     );
     assert_eq!(expired_at(&none, AT + Duration::days(1)), None);

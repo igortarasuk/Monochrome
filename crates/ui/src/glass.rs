@@ -36,7 +36,7 @@ pub(crate) fn style(l: Look) -> iced::theme::Style {
         } else {
             theme::color(l.bg())
         },
-        text_color: theme::color(theme::TEXT),
+        text_color: theme::color(l.ink()),
     }
 }
 
@@ -97,6 +97,6 @@ mod tests {
         assert_eq!(fill(l, l.bg(), WINDOW), theme::color(l.bg()));
         assert_eq!(fill(l, l.surface(), PANE), theme::color(l.surface()));
         assert_eq!(style(l).background_color, theme::color(l.bg()));
-        assert_eq!(style(l).text_color, theme::color(theme::TEXT));
+        assert_eq!(style(l).text_color, theme::color(l.ink()));
     }
 }

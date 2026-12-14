@@ -10,7 +10,7 @@ use mono_sync::control::RemotePlace;
 use crate::icons::ui::{self, Ui};
 use crate::kit;
 use crate::kit::avatar::{self, Face};
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 
 pub(crate) const HEAD: &str = "On other devices";
 pub(crate) const CONTINUE: &str = "Continue here";
@@ -181,14 +181,14 @@ fn one<'a, M: Clone + 'a>(
     on: &dyn Fn(Act) -> M,
 ) -> Element<'a, M> {
     let tone = if live(r) {
-        theme::TEXT_MUTED
+        l.ink_muted()
     } else {
-        theme::TEXT_FAINT
+        l.ink_faint()
     };
     let first = row![
         avatar::view(l, face, avatar::State::Ended),
         l.text(title(r, place))
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .wrapping(Wrapping::None),
         space().width(Length::Fill),
         l.text(r.state.clone())
@@ -199,8 +199,8 @@ fn one<'a, M: Clone + 'a>(
     .spacing(GAP + 2.0)
     .align_y(Vertical::Center);
     let second = row![
-        ui::bare(Ui::Laptop, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-        faint(l, meta(r, place), theme::TEXT_MUTED),
+        ui::bare(Ui::Laptop, l.icon_sm()).color(color(l.ink_muted())),
+        faint(l, meta(r, place), l.ink_muted()),
     ]
     .spacing(4)
     .align_y(Vertical::Center);
@@ -214,15 +214,15 @@ fn one<'a, M: Clone + 'a>(
             CONTINUE,
             press
         )]
-        .push(why.map(|w| faint(l, w, theme::TEXT_MUTED)))
+        .push(why.map(|w| faint(l, w, l.ink_muted())))
         .spacing(6)
         .align_y(Vertical::Center);
         col = col.push(fixed(action, l.mini()));
     }
     if shows_carry(r, p) {
         let carry = row![
-            ui::bare(Ui::Clock, l.icon_sm()).color(color(theme::TEXT_MUTED)),
-            faint(l, CARRY.to_owned(), theme::TEXT_MUTED),
+            ui::bare(Ui::Clock, l.icon_sm()).color(color(l.ink_muted())),
+            faint(l, CARRY.to_owned(), l.ink_muted()),
         ]
         .spacing(4)
         .align_y(Vertical::Center);
@@ -261,8 +261,7 @@ pub(crate) fn view<'a, M: Clone + 'a>(
         .align_y(Vertical::Center);
     let mut col = column![head];
     if let Some(why) = s.note {
-        let note =
-            container(faint(l, why.to_owned(), theme::TEXT_MUTED)).padding([0.0, kit::row::PAD]);
+        let note = container(faint(l, why.to_owned(), l.ink_muted())).padding([0.0, kit::row::PAD]);
         col = col.push(fixed(note, line(l)));
     }
     for row in &s.rows {

@@ -42,7 +42,7 @@ pub(super) fn text() -> String {
 pub(crate) fn view<'a>(l: Look) -> Element<'a, Msg> {
     let mut col = column![
         l.text("Monochrome")
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None)
     ]
     .spacing(theme::MAX_PAD / 2.0);
@@ -50,7 +50,7 @@ pub(crate) fn view<'a>(l: Look) -> Element<'a, Msg> {
         col = col.push(
             row![
                 l.text(k)
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None)
                     .width(super::rows::em_w(l, KEY_EM)),
                 l.text(v).font(theme::mono_font()).wrapping(Wrapping::None),

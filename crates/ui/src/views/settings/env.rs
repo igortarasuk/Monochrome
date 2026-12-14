@@ -314,7 +314,7 @@ pub(crate) fn view<'a>(
 }
 
 fn muted<'a>(l: Look, t: impl Into<String>) -> iced::widget::Text<'a> {
-    l.text(t.into()).color(color(theme::TEXT_MUTED))
+    l.text(t.into()).color(color(l.ink_muted()))
 }
 
 fn row_view<'a>(

@@ -72,7 +72,7 @@ mod tests {
             (tag_width(l, "merged") - crate::kit::chip::tag_width(l, "merged", false)).abs()
                 < f32::EPSILON
         );
-        let el: Element<'_, ()> = tag(l, "default", theme::TEXT_MUTED, false);
+        let el: Element<'_, ()> = tag(l, "default", l.ink_muted(), false);
         assert!(crate::testing::simulator(el).find("default").is_ok());
     }
 }

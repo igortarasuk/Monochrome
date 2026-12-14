@@ -2054,8 +2054,8 @@ fn the_settings_scene_keeps_labels_hints_and_sections_in_their_columns() {
         let labels = [
             "External editor command",
             "Theme",
+            "Editor colours",
             "UI font size",
-            "Inline blame",
         ];
         let x = at(labels[0]).x;
         assert!(nav_right < x, "{cfg:?}: the nav is left of the labels");
@@ -2087,7 +2087,7 @@ fn the_settings_scene_keeps_labels_hints_and_sections_in_their_columns() {
             row_order(&[at("Theme"), at("UI font size"), at("Mono font size")]),
             "{cfg:?}"
         );
-        let (grey, black) = (at("one"), at("black"));
+        let (grey, black) = (at("stone"), at("black"));
         assert!(
             disjoint(grey, black) && grey.x < black.x,
             "{cfg:?}: the two choices"
@@ -2994,12 +2994,12 @@ fn the_black_scene_changes_colours_and_no_geometry() {
         let (mut app, _rt, _id) = loaded_on(WorkspaceTab::Changes);
         configure(&mut app, cfg);
         let grey = scene(&app, cfg, "one");
-        assert!(!app.look.black);
+        assert!(!(app.look.theme == mono_core::settings::Theme::Black));
         let _ = app.update(Message::Settings(views::settings::Msg::General(
             black_general(),
         )));
         assert!(
-            app.look.black,
+            (app.look.theme == mono_core::settings::Theme::Black),
             "{cfg:?}: the General section reached the look"
         );
         assert!(
@@ -3032,11 +3032,11 @@ fn the_grey_section_puts_the_grey_look_back() {
     let _ = app.update(Message::Settings(views::settings::Msg::General(
         black_general(),
     )));
-    assert!(app.look.black);
+    assert_eq!(app.look.theme, mono_core::settings::Theme::Black);
     let mut grey = black_general();
-    grey.theme = mono_core::settings::Theme::One;
+    grey.theme = mono_core::settings::Theme::Stone;
     let _ = app.update(Message::Settings(views::settings::Msg::General(grey)));
-    assert!(!app.look.black);
+    assert!(!(app.look.theme == mono_core::settings::Theme::Black));
 }
 
 fn board_scene() -> (App, tokio::runtime::Runtime, RepoId) {

@@ -204,16 +204,16 @@ fn tab_view<'a>(l: Look, item: &TabItem, w: f32, project: Option<RepoId>) -> Ele
     let side = ui::size(l);
     let glyph: Element<'a, Message> = match item.icon {
         TabIcon::File(icon) => crate::icons::view(l, icon, l.ui, false),
-        TabIcon::Glyph(g) => ui::view(g, side).into(),
+        TabIcon::Glyph(g) => ui::view(l, g, side).into(),
     };
     let icon = container(glyph).center_x(side).center_y(side).id(icon_id());
     let mark = close_mark(item);
     let hit = close_rect(w, h - ACCENT_H);
-    let tone = color(theme::TEXT_MUTED);
+    let tone = color(l.ink_muted());
     let dot = (l.ui * 8.0 / 13.0).round();
     let face: Element<'a, Message> = match mark {
-        Mark::Close => ui::view(Ui::X, ui::size(l) - 2.0).color(tone).into(),
-        Mark::Dot => swatch(dot, dot, theme::TEXT_MUTED, dot / 2.0)
+        Mark::Close => ui::view(l, Ui::X, ui::size(l) - 2.0).color(tone).into(),
+        Mark::Dot => swatch(dot, dot, l.ink_muted(), dot / 2.0)
             .id(dot_id())
             .into(),
         Mark::Empty => space().into(),
@@ -234,11 +234,7 @@ fn tab_view<'a>(l: Look, item: &TabItem, w: f32, project: Option<RepoId>) -> Ele
     let label = l
         .text(elide_middle(&full_title(item), room))
         .font(title_font(item.preview))
-        .color(color(if on {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT_MUTED
-        }))
+        .color(color(if on { l.ink_strong() } else { l.ink_muted() }))
         .wrapping(Wrapping::None);
     let body = row![
         container(icon).width(icon_w(l)),
@@ -342,7 +338,7 @@ impl Geometry {
 
 fn gutter<'a>(l: Look, shown: bool, glyph: Ui) -> Element<'a, Message> {
     let face: Element<'a, Message> = if shown {
-        ui::view(glyph, l.meta()).into()
+        ui::view(l, glyph, l.meta()).into()
     } else {
         space().into()
     };
@@ -407,7 +403,7 @@ pub(super) fn buttons<'a>(
     zoomed: bool,
 ) -> Element<'a, Message> {
     let glyph = |g: Ui| {
-        container(ui::view(g, ui::size(l)))
+        container(ui::view(l, g, ui::size(l)))
             .center_x(l.ctrl())
             .center_y(l.ctrl())
     };

@@ -280,8 +280,8 @@ impl EmbedView {
         .width(FIELD_EM * l.ui);
         let host_under = match &self.models {
             Some(Err(e)) => note(l, e, theme::ERROR),
-            None => note(l, "asking ollama…", theme::TEXT_FAINT),
-            Some(Ok(_)) => note(l, HOST_NOTE, theme::TEXT_MUTED),
+            None => note(l, "asking ollama…", l.ink_faint()),
+            Some(Ok(_)) => note(l, HOST_NOTE, l.ink_muted()),
         };
         let mut col =
             column![head(l, EMBEDDINGS), row_of(l, HOST, host, Some(host_under)),].spacing(4);
@@ -293,14 +293,14 @@ impl EmbedView {
         let pick = kit::input::select(l, list, chosen, PICK, Msg::Pick);
         let under = match &self.notice {
             Some((e, true)) => note(l, e, theme::ERROR),
-            _ => note(l, MODEL_NOTE, theme::TEXT_MUTED),
+            _ => note(l, MODEL_NOTE, l.ink_muted()),
         };
         let state = self
             .progress
             .as_ref()
             .and_then(progress_line)
             .map(|(t, bad)| {
-                let tone = if bad { theme::ERROR } else { theme::TEXT_MUTED };
+                let tone = if bad { theme::ERROR } else { l.ink_muted() };
                 note(l, &t, tone)
             });
         let under = column![under].push(state).spacing(2);
@@ -321,11 +321,11 @@ impl EmbedView {
         if !matches!(&self.models, Some(Ok(m)) if m.is_empty()) && pulling.is_none() {
             return None;
         }
-        let mut list = column![note(l, NONE_INSTALLED, theme::TEXT_MUTED)].spacing(4);
+        let mut list = column![note(l, NONE_INSTALLED, l.ink_muted())].spacing(4);
         for o in mono_agents::embed::OFFERED {
             let press = pulling.is_none().then_some(Msg::Download(o.name));
             let line = iced::widget::row![
-                container(note(l, &offer_line(o), theme::TEXT)).width(iced::Length::Fill),
+                container(note(l, &offer_line(o), l.ink())).width(iced::Length::Fill),
                 kit::button::secondary(l, DOWNLOAD, press),
             ]
             .spacing(8)
@@ -336,7 +336,7 @@ impl EmbedView {
             let at = *bytes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            list = list.push(note(l, &pull_line(name, at), theme::TEXT_MUTED));
+            list = list.push(note(l, &pull_line(name, at), l.ink_muted()));
         }
         Some(row_of(
             l,

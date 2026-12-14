@@ -68,7 +68,7 @@ impl Hud {
             l.border_strong()
         };
         container(
-            container(l.text(self.label()).size(l.mono).color(color(theme::TEXT)))
+            container(l.text(self.label()).size(l.mono).color(color(l.ink())))
                 .padding([4, 8])
                 .style(move |_| container::Style {
                     background: Some(color(l.raised()).into()),

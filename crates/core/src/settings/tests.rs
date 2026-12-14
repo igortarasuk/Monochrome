@@ -43,7 +43,8 @@ fn defaults_apply_when_nothing_is_stored() {
         g,
         GeneralSettings {
             editor: String::new(),
-            theme: Theme::One,
+            theme: Theme::Graphite,
+            code_colours: CodeColours::Muted,
             glass: false,
             glass_opacity: 70,
             ui_font_size: 13,
@@ -79,6 +80,7 @@ fn values_round_trip() {
     let general = GeneralSettings {
         editor: "code -g".into(),
         theme: Theme::Black,
+        code_colours: CodeColours::Vivid,
         glass: true,
         glass_opacity: 55,
         ui_font_size: 15,
@@ -164,7 +166,7 @@ fn watch_fires_on_set_reset_and_write() {
     );
     assert!(!other.has_changed().unwrap());
 
-    s.write(&Scope::Global, Setting::Theme, &p(Setting::Theme, "one"))
+    s.write(&Scope::Global, Setting::Theme, &p(Setting::Theme, "stone"))
         .unwrap();
     assert_eq!(rx.borrow_and_update().seq, 2);
     s.clear(&Scope::Global, Setting::Theme).unwrap();
@@ -179,7 +181,7 @@ fn write_checks_scope_and_value() {
     let repo = with_repo(&s, "/src/acme");
     let r = Scope::Repo(repo.id);
     assert!(
-        s.write(&r, Setting::Theme, &p(Setting::Theme, "one"))
+        s.write(&r, Setting::Theme, &p(Setting::Theme, "stone"))
             .is_err()
     );
     assert!(
@@ -263,6 +265,7 @@ fn overview_lists_globals_repos_and_overrides() {
             Setting::Editor,
             Setting::MoreEditors,
             Setting::Theme,
+            Setting::CodeColours,
             Setting::Glass,
             Setting::GlassOpacity,
             Setting::UiFontSize,
@@ -745,8 +748,8 @@ fn the_default_labels_row_is_gone_from_every_listing() {
     );
     assert_eq!(
         Setting::ALL.len(),
-        53,
-        "AgentBypass, TerminalCopy, AgentTools, Glass, LinearRefreshSecs, GlassOpacity, Sounds, Banners, LinearProjects, LinearPlanner added; PushPolicy and ProjectGroup removed (docs/02 2.5)"
+        54,
+        "AgentBypass, TerminalCopy, AgentTools, Glass, LinearRefreshSecs, GlassOpacity, Sounds, Banners, LinearProjects, LinearPlanner added; CodeColours added; PushPolicy and ProjectGroup removed (docs/02 2.5)"
     );
     let linear: Vec<Setting> = Setting::ALL
         .into_iter()
@@ -1187,10 +1190,24 @@ fn only_secret_settings_are_secret_names() {
 }
 
 #[test]
+fn a_theme_stored_as_one_keeps_its_stone_look_and_the_new_words_parse() {
+    let s = settings();
+    store::settings::set_text(s.store().conn(), "global", "general.theme", "\"one\"").unwrap();
+    assert_eq!(GeneralSettings::load(&s).unwrap().theme, Theme::Stone);
+    for word in ["graphite", "soft_black", "stone", "black"] {
+        assert!(Setting::Theme.parse(word).is_ok(), "{word}");
+    }
+    for word in ["muted", "vivid"] {
+        assert!(Setting::CodeColours.parse(word).is_ok(), "{word}");
+    }
+    assert!(Setting::CodeColours.parse("neon").is_err());
+}
+
+#[test]
 fn a_theme_stored_as_grey_before_the_rename_loads_as_one() {
     let s = settings();
     store::settings::set_text(s.store().conn(), "global", "general.theme", "\"grey\"").unwrap();
-    assert_eq!(GeneralSettings::load(&s).unwrap().theme, Theme::One);
+    assert_eq!(GeneralSettings::load(&s).unwrap().theme, Theme::Stone);
     assert!(
         Setting::Theme.parse("grey").is_err(),
         "the old word is not offered"

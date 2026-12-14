@@ -5,7 +5,7 @@
 
 use iced::Color;
 use iced::theme::Palette;
-use mono_core::settings::{FileIcons, GeneralSettings, Theme};
+use mono_core::settings::{CodeColours, FileIcons, GeneralSettings, Theme};
 
 pub(crate) mod motion;
 
@@ -50,7 +50,6 @@ pub(crate) const WARNING: u32 = WAITING;
 pub(crate) const WORKING: u32 = ACCENT;
 pub(crate) const DONE: u32 = ADDED;
 pub(crate) const FAILED: u32 = REMOVED;
-pub(crate) const IDLE: u32 = TEXT_MUTED;
 
 pub(crate) const SYN_KEYWORD: u32 = 0xc678dd;
 pub(crate) const SYN_STRING: u32 = 0x98c379;
@@ -62,6 +61,117 @@ pub(crate) const SYN_COMMENT: u32 = 0x969696;
 pub(crate) const SYN_PUNCT: u32 = 0xabb2bf;
 pub(crate) const SYN_TAG: u32 = 0xe57d85;
 pub(crate) const SYN_ATTRIBUTE: u32 = 0xd19a66;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Chrome {
+    pub bg: u32,
+    pub surface: u32,
+    pub raised: u32,
+    pub border: u32,
+    pub border_strong: u32,
+    pub selected: u32,
+    pub accent_text: u32,
+    pub ink: u32,
+    pub ink_strong: u32,
+    pub ink_muted: u32,
+    pub ink_faint: u32,
+}
+
+pub(crate) const STONE: Chrome = Chrome {
+    bg: BG,
+    surface: SURFACE,
+    raised: SURFACE_HI,
+    border: BORDER,
+    border_strong: BORDER_STRONG,
+    selected: BG_SELECTED,
+    accent_text: ACCENT_TEXT,
+    ink: TEXT,
+    ink_strong: TEXT_STRONG,
+    ink_muted: TEXT_MUTED,
+    ink_faint: TEXT_FAINT,
+};
+
+pub(crate) const BLACK: Chrome = Chrome {
+    bg: BG_BLACK,
+    surface: SURFACE_BLACK,
+    raised: SURFACE_HI_BLACK,
+    border: BORDER_BLACK,
+    border_strong: BORDER_STRONG_BLACK,
+    selected: BG_SELECTED_BLACK,
+    accent_text: ACCENT_TEXT_BLACK,
+    ink: TEXT,
+    ink_strong: TEXT_STRONG,
+    ink_muted: TEXT_MUTED,
+    ink_faint: TEXT_FAINT,
+};
+
+pub(crate) const GRAPHITE: Chrome = Chrome {
+    bg: 0x1e1f21,
+    surface: 0x18191b,
+    raised: 0x242528,
+    border: 0x2a2b2e,
+    border_strong: 0x3a3c40,
+    selected: 0x323438,
+    accent_text: 0x18191b,
+    ink: 0xc8cacd,
+    ink_strong: 0xe2e4e7,
+    ink_muted: 0x8b8f94,
+    ink_faint: 0x63676c,
+};
+
+pub(crate) const SOFT_BLACK: Chrome = Chrome {
+    bg: 0x131313,
+    surface: 0x0e0e0e,
+    raised: 0x1c1c1c,
+    border: 0x222222,
+    border_strong: 0x323232,
+    selected: 0x2a2a2a,
+    accent_text: 0x0e0e0e,
+    ink: 0xbcbcbc,
+    ink_strong: 0xd6d6d6,
+    ink_muted: 0x838383,
+    ink_faint: 0x5c5c5c,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Code {
+    pub keyword: u32,
+    pub string: u32,
+    pub number: u32,
+    pub ty: u32,
+    pub function: u32,
+    pub property: u32,
+    pub comment: u32,
+    pub punct: u32,
+    pub tag: u32,
+    pub attribute: u32,
+}
+
+pub(crate) const VIVID: Code = Code {
+    keyword: SYN_KEYWORD,
+    string: SYN_STRING,
+    number: SYN_NUMBER,
+    ty: SYN_TYPE,
+    function: SYN_FUNCTION,
+    property: SYN_PROPERTY,
+    comment: SYN_COMMENT,
+    punct: SYN_PUNCT,
+    tag: SYN_TAG,
+    attribute: SYN_ATTRIBUTE,
+};
+
+pub(crate) const MUTED: Code = Code {
+    keyword: 0xbc93c8,
+    string: 0xabbf9c,
+    number: 0xc6ad95,
+    ty: 0xccb68f,
+    function: 0x89b1d2,
+    property: 0xcb8f94,
+    comment: 0x878a8f,
+    punct: 0xa9adb3,
+    tag: 0xcb8f94,
+    attribute: 0xc6ad95,
+};
+
 #[cfg(test)]
 pub(crate) const CHROME: [u32; 18] = [
     BG,
@@ -160,7 +270,8 @@ const TEXT_FONT: f32 = 13.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Look {
-    pub black: bool,
+    pub theme: Theme,
+    pub code: CodeColours,
     pub ui: f32,
     pub mono: f32,
     pub files: FileIcons,
@@ -172,7 +283,8 @@ pub(crate) struct Look {
 }
 
 const DEFAULT_LOOK: Look = Look {
-    black: false,
+    theme: Theme::Stone,
+    code: CodeColours::Vivid,
     ui: 13.0,
     mono: 14.0,
     files: FileIcons::Material,
@@ -197,7 +309,8 @@ impl Look {
 impl Look {
     pub(crate) fn of(g: &GeneralSettings) -> Self {
         Self {
-            black: g.theme == Theme::Black,
+            theme: g.theme,
+            code: g.code_colours,
             ui: f32::from(g.ui_font_size),
             mono: f32::from(g.mono_font_size),
             files: g.file_icons,
@@ -295,64 +408,97 @@ impl Look {
 }
 
 impl Look {
+    pub(crate) fn chrome(self) -> &'static Chrome {
+        match self.theme {
+            Theme::Graphite => &GRAPHITE,
+            Theme::SoftBlack => &SOFT_BLACK,
+            Theme::Stone => &STONE,
+            Theme::Black => &BLACK,
+        }
+    }
+
+    pub(crate) fn code(self) -> &'static Code {
+        match self.code {
+            CodeColours::Muted => &MUTED,
+            CodeColours::Vivid => &VIVID,
+        }
+    }
+
     pub(crate) fn bg(self) -> u32 {
-        if self.black { BG_BLACK } else { BG }
+        self.chrome().bg
     }
 
     pub(crate) fn surface(self) -> u32 {
-        if self.black { SURFACE_BLACK } else { SURFACE }
+        self.chrome().surface
     }
 
     pub(crate) fn raised(self) -> u32 {
-        if self.black {
-            SURFACE_HI_BLACK
-        } else {
-            SURFACE_HI
-        }
+        self.chrome().raised
     }
 
     pub(crate) fn border(self) -> u32 {
-        if self.black { BORDER_BLACK } else { BORDER }
+        self.chrome().border
     }
 
     pub(crate) fn border_strong(self) -> u32 {
-        if self.black {
-            BORDER_STRONG_BLACK
-        } else {
-            BORDER_STRONG
-        }
+        self.chrome().border_strong
+    }
+
+    pub(crate) fn ink(self) -> u32 {
+        self.chrome().ink
+    }
+
+    pub(crate) fn ink_strong(self) -> u32 {
+        self.chrome().ink_strong
+    }
+
+    pub(crate) fn ink_muted(self) -> u32 {
+        self.chrome().ink_muted
+    }
+
+    pub(crate) fn ink_faint(self) -> u32 {
+        self.chrome().ink_faint
     }
 
     #[must_use]
     pub(crate) fn themed(self, tone: u32) -> u32 {
-        if !self.black {
-            return tone;
-        }
+        let c = self.chrome();
         match tone {
-            BG => BG_BLACK,
-            SURFACE => SURFACE_BLACK,
-            SURFACE_HI => SURFACE_HI_BLACK,
-            BG_SELECTED => BG_SELECTED_BLACK,
-            BORDER => BORDER_BLACK,
-            BORDER_STRONG => BORDER_STRONG_BLACK,
+            BG => c.bg,
+            SURFACE => c.surface,
+            SURFACE_HI => c.raised,
+            BG_SELECTED => c.selected,
+            BORDER => c.border,
+            BORDER_STRONG => c.border_strong,
+            TEXT => c.ink,
+            TEXT_STRONG => c.ink_strong,
+            TEXT_MUTED => c.ink_muted,
+            TEXT_FAINT => c.ink_faint,
+            _ => self.coded(tone),
+        }
+    }
+
+    fn coded(self, tone: u32) -> u32 {
+        let c = self.code();
+        match tone {
+            SYN_KEYWORD => c.keyword,
+            SYN_STRING => c.string,
+            SYN_NUMBER => c.number,
+            SYN_TYPE => c.ty,
+            SYN_FUNCTION => c.function,
+            SYN_PROPERTY => c.property,
+            SYN_COMMENT => c.comment,
+            SYN_PUNCT => c.punct,
             _ => tone,
         }
     }
 
     pub(crate) fn accent_text(self) -> u32 {
-        if self.black {
-            ACCENT_TEXT_BLACK
-        } else {
-            ACCENT_TEXT
-        }
+        self.chrome().accent_text
     }
 
     pub(crate) fn selected(self) -> u32 {
-        if self.black {
-            BG_SELECTED_BLACK
-        } else {
-            BG_SELECTED
-        }
+        self.chrome().selected
     }
 
     pub(crate) fn text<'a>(
@@ -367,7 +513,7 @@ impl Look {
             "Monochrome",
             Palette {
                 background: color(self.bg()),
-                text: color(TEXT),
+                text: color(self.ink()),
                 primary: color(ACCENT),
                 success: color(ADDED),
                 warning: color(MODIFIED),
@@ -510,6 +656,40 @@ mod tests {
         &all[..all.find("#[cfg(test)]\nmod tests").unwrap()]
     }
 
+    const ALL_CHROMES: [Chrome; 4] = [STONE, BLACK, GRAPHITE, SOFT_BLACK];
+    const ALL_CODES: [Code; 2] = [VIVID, MUTED];
+
+    fn chrome_tones(c: &Chrome) -> [u32; 11] {
+        [
+            c.bg,
+            c.surface,
+            c.raised,
+            c.border,
+            c.border_strong,
+            c.selected,
+            c.accent_text,
+            c.ink,
+            c.ink_strong,
+            c.ink_muted,
+            c.ink_faint,
+        ]
+    }
+
+    fn code_tones(c: &Code) -> [u32; 10] {
+        [
+            c.keyword,
+            c.string,
+            c.number,
+            c.ty,
+            c.function,
+            c.property,
+            c.comment,
+            c.punct,
+            c.tag,
+            c.attribute,
+        ]
+    }
+
     fn semantic() -> Vec<u32> {
         vec![
             ACCENT, ADDED, REMOVED, MODIFIED, UNTRACKED, TAG, WAITING, QUESTION, COMMIT,
@@ -527,6 +707,12 @@ mod tests {
         allowed.extend(EPICS);
         allowed.extend(&syntax);
         allowed.extend(CHROME.into_iter().filter(|c| !is_grey(*c)));
+        for c in &ALL_CHROMES {
+            allowed.extend(chrome_tones(c).into_iter().filter(|t| !is_grey(*t)));
+        }
+        for c in &ALL_CODES {
+            allowed.extend(code_tones(c).into_iter().filter(|t| !is_grey(*t)));
+        }
         coloured.sort_unstable();
         coloured.dedup();
         allowed.sort_unstable();
@@ -537,7 +723,7 @@ mod tests {
         for e in EPICS {
             assert!(!state.contains(&e), "{e:06x} is a state colour");
         }
-        for s in SYNTAX.into_iter().filter(|s| *s != ACCENT) {
+        for s in ALL_CODES.iter().flat_map(code_tones) {
             assert!(!state.contains(&s), "{s:06x} is a state colour");
         }
         assert!(SYNTAX.iter().filter(|c| is_grey(**c)).eq([&SYN_COMMENT]));
@@ -565,35 +751,43 @@ mod tests {
     #[test]
     fn state_and_syntax_text_read_on_every_background() {
         let need = |fg: u32| if fg == REMOVED { 3.0 } else { 4.5 };
-        let mut text = vec![ADDED, REMOVED, MODIFIED, UNTRACKED, TAG, ACCENT, TEXT];
-        text.extend(LANES);
-        text.extend(EPICS);
-        for fg in &text {
-            for bg in [SURFACE_HI, SURFACE_HI_BLACK] {
-                let r = contrast(*fg, bg);
-                assert!(r >= need(*fg), "{fg:06x} on {bg:06x}: {r:.2}");
+        for c in &ALL_CHROMES {
+            let mut text = vec![ADDED, REMOVED, MODIFIED, UNTRACKED, TAG, ACCENT, c.ink];
+            text.extend(LANES);
+            text.extend(EPICS);
+            for fg in &text {
+                for bg in [c.raised, c.bg, c.surface] {
+                    let r = contrast(*fg, bg);
+                    assert!(r >= need(*fg), "{fg:06x} on {bg:06x}: {r:.2}");
+                }
             }
-        }
-        text.extend(SYNTAX);
-        for fg in text {
-            for bg in [BG, SURFACE, BG_BLACK, SURFACE_BLACK] {
-                let r = contrast(fg, bg);
-                assert!(r >= need(fg), "{fg:06x} on {bg:06x}: {r:.2}");
+            for fg in ALL_CODES.iter().flat_map(code_tones) {
+                for bg in [c.bg, c.surface] {
+                    let r = contrast(fg, bg);
+                    assert!(r >= 4.5, "code {fg:06x} on {bg:06x}: {r:.2}");
+                }
             }
         }
     }
 
     #[test]
-    fn text_reads_at_seven_and_muted_at_four_and_a_half_on_both_backgrounds() {
-        for bg in [BG, BG_BLACK] {
-            let text = contrast(TEXT, bg);
-            assert!(text >= 7.0, "TEXT on {bg:06x}: {text:.2}");
-            let muted = contrast(TEXT_MUTED, bg);
-            assert!(muted >= 4.5, "TEXT_MUTED on {bg:06x}: {muted:.2}");
+    fn text_reads_at_seven_and_muted_at_four_and_a_half_in_every_theme() {
+        for c in &ALL_CHROMES {
+            let text = contrast(c.ink, c.bg);
+            assert!(text >= 7.0, "ink on {:06x}: {text:.2}", c.bg);
+            let muted = contrast(c.ink_muted, c.bg);
+            assert!(muted >= 4.5, "muted ink on {:06x}: {muted:.2}", c.bg);
+            assert!(contrast(REMOVED, c.bg) >= 3.0);
         }
-        for bg in [BG, BG_BLACK] {
-            assert!(contrast(REMOVED, bg) >= 3.0);
+    }
+
+    #[test]
+    fn the_new_themes_soften_the_glare_of_black() {
+        for c in [GRAPHITE, SOFT_BLACK] {
+            let strong = contrast(c.ink_strong, c.bg);
+            assert!(strong <= 13.5, "strong ink on {:06x}: {strong:.2}", c.bg);
         }
+        assert!(contrast(BLACK.ink_strong, BLACK.bg) > 15.0);
     }
 
     #[test]
@@ -626,12 +820,47 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_theme_and_code_colours_reach_every_token() {
+        use mono_core::settings::CodeColours;
+        let pick = |theme, code| Look {
+            theme,
+            code,
+            ..Look::DEFAULT
+        };
+        let cases = [
+            (Theme::Graphite, GRAPHITE),
+            (Theme::SoftBlack, SOFT_BLACK),
+            (Theme::Stone, STONE),
+            (Theme::Black, BLACK),
+        ];
+        for (theme, want) in cases {
+            let l = pick(theme, CodeColours::Muted);
+            assert_eq!(*l.chrome(), want, "{theme:?}");
+            assert_eq!(
+                (l.bg(), l.ink(), l.ink_muted(), l.selected()),
+                (want.bg, want.ink, want.ink_muted, want.selected)
+            );
+            assert_eq!(l.themed(TEXT_MUTED), want.ink_muted, "{theme:?}");
+            assert_eq!(l.themed(BG_SELECTED), want.selected, "{theme:?}");
+            assert_eq!(l.themed(SYN_KEYWORD), MUTED.keyword, "{theme:?}");
+            assert_eq!(l.themed(ADDED), ADDED, "states stay in every theme");
+            let color = l.iced_theme().palette().background;
+            assert_eq!(color, super::color(want.bg));
+        }
+        let vivid = pick(Theme::Graphite, CodeColours::Vivid);
+        assert_eq!(*vivid.code(), VIVID);
+        assert_eq!(vivid.themed(SYN_COMMENT), SYN_COMMENT);
+        assert_ne!(GRAPHITE.ink, STONE.ink, "graphite drops the warm text");
+    }
+
+    #[test]
     #[allow(clippy::float_cmp, reason = "the sizes compared are exact")]
     fn the_look_follows_the_general_settings() {
         let g = GeneralSettings {
             glass_opacity: 70,
             editor: String::new(),
             theme: Theme::Black,
+            code_colours: mono_core::settings::CodeColours::Vivid,
             glass: false,
             ui_font_size: 16,
             mono_font_size: 14,
@@ -656,7 +885,10 @@ mod tests {
         assert_eq!((Look::DEFAULT.title(), l.title()), (15.0, 18.0));
         assert_eq!((Look::DEFAULT.lane(), l.lane()), (8.0, 9.0));
         assert_eq!((Look::DEFAULT.side(), l.side()), (240.0, 274.0));
-        assert_eq!((l.black, l.ui, l.mono, l.row_h()), (true, 16.0, 14.0, 27.0));
+        assert_eq!(
+            (l.theme == Theme::Black, l.ui, l.mono, l.row_h()),
+            (true, 16.0, 14.0, 27.0)
+        );
         assert_eq!((l.bg(), l.surface()), (BG_BLACK, SURFACE_BLACK));
         assert_eq!(
             (l.raised(), Look::DEFAULT.raised()),
@@ -724,7 +956,7 @@ mod tests {
             (
                 Look::DEFAULT.selected(),
                 Look {
-                    black: true,
+                    theme: mono_core::settings::Theme::Black,
                     ..Look::DEFAULT
                 }
                 .selected()
@@ -744,7 +976,7 @@ mod tests {
     #[test]
     fn each_theme_draws_its_own_borders() {
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         let one = Look::DEFAULT;
@@ -763,7 +995,7 @@ mod tests {
         assert!(s.color.a > 0.0 && s.color.a < 0.5, "a low alpha");
         assert_eq!((s.color.r, s.color.g, s.color.b), (0.0, 0.0, 0.0));
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         for l in [Look::DEFAULT, black] {
@@ -777,7 +1009,7 @@ mod tests {
     #[test]
     fn a_main_theme_chrome_tone_turns_into_the_black_themes_own() {
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         let pairs = [
@@ -843,10 +1075,10 @@ mod tests {
     #[test]
     fn status_tokens_are_the_flow_colours_and_distinct() {
         assert_eq!(
-            (WORKING, DONE, FAILED, IDLE),
+            (WORKING, DONE, FAILED, TEXT_MUTED),
             (ACCENT, ADDED, REMOVED, TEXT_MUTED)
         );
-        let all = [WAITING, QUESTION, WORKING, DONE, FAILED, IDLE];
+        let all = [WAITING, QUESTION, WORKING, DONE, FAILED, TEXT_MUTED];
         let set: std::collections::HashSet<u32> = all.into_iter().collect();
         assert_eq!(set.len(), all.len(), "five statuses, five tones");
         assert!(!is_grey(WAITING), "waiting is a colour, not grey");

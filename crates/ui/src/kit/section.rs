@@ -15,7 +15,7 @@ pub(crate) fn label_text<'a>(l: Look, s: impl Into<String>) -> iced::widget::Tex
     l.text(s.into())
         .size(l.meta())
         .font(label_font())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None)
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn fold_label<'a, M: Clone + 'a>(
     press: M,
 ) -> Element<'a, M> {
     let caret = if open { Ui::CaretDown } else { Ui::CaretRight };
-    let lead = vec![ui::view(caret, l.icon_sm()).into(), label];
+    let lead = vec![ui::view(l, caret, l.icon_sm()).into(), label];
     let top = (height - l.row_h()).max(0.0);
     let fold = button(line(l, lead, None))
         .width(Length::Fill)

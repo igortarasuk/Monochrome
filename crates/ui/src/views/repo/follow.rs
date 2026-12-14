@@ -244,12 +244,12 @@ fn change_row(
         .clip(true)
     };
     let (face, press): (Element<'_, Msg>, Option<Msg>) = match &r.id {
-        TreeId::Section(_) => (name(theme::TEXT_MUTED).into(), None),
+        TreeId::Section(_) => (name(l.ink_muted()).into(), None),
         TreeId::Dir(..) => {
             let icon = icons::folder(l, r.expanded, l.ui, false);
             let c = caret(l, true, r.expanded, None);
             (
-                lead(l, depth, None, c, icon).push(name(theme::TEXT)).into(),
+                lead(l, depth, None, c, icon).push(name(l.ink())).into(),
                 Some(Msg::FollowFold(fold, r.id.clone())),
             )
         }
@@ -285,7 +285,7 @@ fn file_row<'a>(
     let c = caret(l, r.has_children, r.expanded, None);
     let name = l
         .text(r.label.as_str())
-        .color(color(name_colour(id)))
+        .color(color(name_colour(l, id)))
         .wrapping(Wrapping::None);
     let mut named = row![name]
         .spacing(4)
@@ -550,7 +550,7 @@ impl RepoView {
             crate::icons::ui::bare(Ui::GitBranch, l.icon_sm()).color(color(theme::ACCENT)),
             container(
                 l.text(head)
-                    .color(color(theme::TEXT_STRONG))
+                    .color(color(l.ink_strong()))
                     .wrapping(Wrapping::None)
             )
             .width(Length::Fill)
@@ -563,7 +563,7 @@ impl RepoView {
             line = line.push(
                 l.text(n)
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -587,7 +587,7 @@ impl RepoView {
         let mut col = column![
             l.text(slot)
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None),
             line
         ]

@@ -1371,7 +1371,7 @@ fn header_fields_tones_and_states_read_as_words() {
         RunState::Stopped,
         RunState::Failed("x".into()),
     ] {
-        assert!(!view::state_word(&s).0.is_empty());
+        assert!(!view::state_word(Look::DEFAULT, &s).0.is_empty());
     }
     for tone in [
         Tone::Plain,
@@ -1382,9 +1382,9 @@ fn header_fields_tones_and_states_read_as_words() {
         Tone::Bad,
         Tone::User,
     ] {
-        assert_ne!(view::tone(tone), 0);
+        assert_ne!(view::tone(Look::DEFAULT, tone), 0);
     }
-    assert_eq!(view::tone(Tone::Error), crate::theme::ERROR);
+    assert_eq!(view::tone(Look::DEFAULT, Tone::Error), crate::theme::ERROR);
     assert!(view::columns(Look::DEFAULT, 500.0) > 10);
 }
 

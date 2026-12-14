@@ -3,7 +3,7 @@ use mono_core::memory::Kind;
 use super::md::{Pill, Seg};
 use super::prose::Fit;
 use super::{Row, Tone};
-use crate::theme;
+use crate::theme::{self, Look};
 use crate::views::memory::pass;
 use crate::views::memory::view::kind_tone;
 
@@ -37,8 +37,8 @@ pub(super) fn pass_line(line: &pass::Line, cols: usize, fit: Option<&Fit>) -> Ve
         },
         Seg {
             text: line.kind.as_str().to_owned(),
-            color: Some(kind_tone(line.kind)),
-            pill: Some(Pill::Kind(kind_tone(line.kind))),
+            color: Some(kind_tone(Look::DEFAULT, line.kind)),
+            pill: Some(Pill::Kind(kind_tone(Look::DEFAULT, line.kind))),
             ..Seg::default()
         },
         Seg {
@@ -84,7 +84,7 @@ pub(super) fn card(
 ) -> NoteCard {
     let v: serde_json::Value = serde_json::from_str(input).unwrap_or_default();
     let word = v["kind"].as_str().unwrap_or("note");
-    let tone = Kind::parse(word).map_or(theme::TEXT_MUTED, kind_tone);
+    let tone = Kind::parse(word).map_or(theme::TEXT_MUTED, |k| kind_tone(Look::DEFAULT, k));
     let state = match result {
         None => Seg {
             text: format!("  {WRITING}"),

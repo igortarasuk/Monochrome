@@ -36,7 +36,7 @@ pub(crate) fn approval<'a>(
     let press = |allowed: bool| Some(Msg::Permit(id, card.run, card.request_id.clone(), allowed));
     let mut body = column![
         l.text(card.title())
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph),
         input_block(l, &card.input),
     ]
@@ -45,7 +45,7 @@ pub(crate) fn approval<'a>(
         body = body.push(
             l.text(FULL_INPUT)
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::WordOrGlyph),
         );
     }
@@ -53,7 +53,7 @@ pub(crate) fn approval<'a>(
         body = body.push(
             l.text(card.description.clone())
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::WordOrGlyph),
         );
     }
@@ -61,7 +61,7 @@ pub(crate) fn approval<'a>(
         body = body.push(
             l.text(d.text.clone())
                 .size(l.meta())
-                .color(color(d.tone.colour()))
+                .color(color(d.tone.colour(l)))
                 .wrapping(Wrapping::WordOrGlyph),
         );
     }
@@ -161,11 +161,11 @@ pub(super) fn env_card<'a>(l: Look, id: TabId, seq: u64, ask: &EnvAsk) -> Elemen
     buttons = buttons.push(kit::button::secondary(l, SKIP, answer(Answer::Skip)));
     let body = column![
         l.text(title)
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph),
         l.text(vars)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::WordOrGlyph),
         buttons,
     ]
@@ -178,7 +178,7 @@ fn input_block<'a>(l: Look, input: &str) -> Element<'a, Msg> {
         .text(input.to_owned())
         .font(theme::mono_font())
         .size(l.mono)
-        .color(color(theme::TEXT))
+        .color(color(l.ink()))
         .wrapping(Wrapping::WordOrGlyph);
     let scroll = crate::kit::scroll::thin(container(text).padding(l.mono / 4.0))
         .height(Length::Shrink)
@@ -328,16 +328,16 @@ impl SessionView {
             buttons = buttons.push(
                 l.text("Storing…")
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED)),
+                    .color(color(l.ink_muted())),
             );
         }
         let mut body = column![
             l.text(GUARD_TITLE)
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::WordOrGlyph),
             l.text(format!("{} · {}", rules.join(", "), preview))
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::WordOrGlyph),
         ]
         .spacing(GAP);
@@ -360,11 +360,11 @@ impl SessionView {
         let what = shots_label(self.shots_of(id))?;
         let body = column![
             l.text(IMAGE_TITLE)
-                .color(color(theme::TEXT_STRONG))
+                .color(color(l.ink_strong()))
                 .wrapping(Wrapping::WordOrGlyph),
             l.text(format!("{IMAGE_WHY} · {what}"))
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::WordOrGlyph),
             row![
                 kit::button::primary(l, IMAGE_SEND, Some(Msg::ShotSend(id))),

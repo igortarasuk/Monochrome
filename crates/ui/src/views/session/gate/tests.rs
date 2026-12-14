@@ -1,6 +1,7 @@
 use mono_core::domain::{RepoId, SessionId};
 
 use super::*;
+use crate::theme::Look;
 
 fn run_card() -> Card {
     Card {
@@ -95,7 +96,11 @@ fn an_allowed_shell_is_an_alert_detail_and_the_others_stay_muted() {
     );
     let (p, asker) = asked(Asked::Secret(shell));
     let c = card(1, p, false);
-    let colours: Vec<u32> = c.details.iter().map(|d| d.tone.colour()).collect();
+    let colours: Vec<u32> = c
+        .details
+        .iter()
+        .map(|d| d.tone.colour(Look::DEFAULT))
+        .collect();
     let (muted, red) = (crate::theme::TEXT_MUTED, crate::theme::REMOVED);
     assert_eq!(colours, [muted, red, muted, muted], "deadline last");
     drop(c);

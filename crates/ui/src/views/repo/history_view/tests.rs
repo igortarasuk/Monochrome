@@ -133,7 +133,11 @@ fn chips_say_head_remote_tag_and_branch_in_their_tokens() {
     ];
     for (c, label, tone) in rows {
         assert_eq!(chip_label(&c), label);
-        assert_eq!(chip_tone(&c, theme::LANES[2]), tone, "{label}");
+        assert_eq!(
+            chip_tone(Look::DEFAULT, &c, theme::LANES[2]),
+            tone,
+            "{label}"
+        );
     }
 }
 
@@ -548,10 +552,10 @@ fn a_refresh_that_shifts_the_commits_drops_the_hover_and_one_that_does_not_keeps
 
 #[test]
 fn a_fetched_only_row_is_muted_with_its_tag_and_a_local_row_is_not() {
-    assert_eq!(subject_tone(false, true), theme::TEXT_MUTED);
-    assert_eq!(subject_tone(false, false), theme::TEXT);
+    assert_eq!(subject_tone(Look::DEFAULT, false, true), theme::TEXT_MUTED);
+    assert_eq!(subject_tone(Look::DEFAULT, false, false), theme::TEXT);
     assert_eq!(
-        subject_tone(true, true),
+        subject_tone(Look::DEFAULT, true, true),
         theme::TEXT_STRONG,
         "selection wins"
     );

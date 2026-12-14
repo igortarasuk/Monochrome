@@ -333,7 +333,7 @@ impl RepoView {
         let t = l
             .text(words)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None);
         container(t)
             .padding([0.0, kit::card::PAD])
@@ -529,9 +529,9 @@ fn comment_card<'a>(
     let meta_room = (room - tools_w - tag_w - GAP).max(0.0);
     let measure = |t: &str| ui_width(t, l.meta());
     let tone = if c.outdated {
-        theme::TEXT_FAINT
+        l.ink_faint()
     } else {
-        theme::TEXT_MUTED
+        l.ink_muted()
     };
     let meta = l
         .text(elide_to(&meta_words(card), meta_room, &measure))
@@ -549,7 +549,7 @@ fn comment_card<'a>(
     let lh = LineHeight::Absolute(line_h(l).into());
     let body = lines.iter().map(|t| {
         l.text(t.as_str())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .line_height(lh)
             .wrapping(Wrapping::None)
             .into()
@@ -562,7 +562,7 @@ fn comment_card<'a>(
             .font(theme::mono_font())
             .size(l.meta())
             .line_height(LineHeight::Absolute(meta_h(l).into()))
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None);
         col = col.push(anchor);
     }

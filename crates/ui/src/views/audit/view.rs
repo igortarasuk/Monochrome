@@ -248,11 +248,7 @@ impl AuditView {
             } else {
                 RowState::Rest
             };
-            let tone = if s == now {
-                theme::TEXT_STRONG
-            } else {
-                theme::TEXT
-            };
+            let tone = if s == now { l.ink_strong() } else { l.ink() };
             let label = l
                 .text(s.label())
                 .color(color(tone))
@@ -415,7 +411,7 @@ impl AuditView {
             container(
                 l.text(cut(&label, room, l.meta()))
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None)
             )
             .width(Length::Fill),
@@ -450,7 +446,7 @@ impl AuditView {
         let room = text_room(width - SCROLLBAR);
         let project = m.project_name(h.repo.as_deref());
         let fold = m.fold_of(h.id);
-        let chips = row_chips(h, project, m.domain());
+        let chips = row_chips(l, h, project, m.domain());
         let sized: Vec<(f32, bool)> = chips
             .iter()
             .map(|c| (tag_width(l, &c.label, false), c.keep))
@@ -462,11 +458,7 @@ impl AuditView {
             .filter(|(_, s)| **s)
             .map(|((w, _), _)| w + GAP)
             .sum();
-        let tone = if selected {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT
-        };
+        let tone = if selected { l.ink_strong() } else { l.ink() };
         let mut one = row![
             container(
                 l.text(cut(&summary_folded(h, fold), (room - used).max(0.0), l.ui))
@@ -514,7 +506,7 @@ impl AuditView {
                 weight: iced::font::Weight::Semibold,
                 ..theme::ui_font()
             })
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph);
         let head = container(
             row![container(title).width(Length::Fill), close]
@@ -526,14 +518,14 @@ impl AuditView {
         if let Some(h) = hit {
             let parts = self.detail_parts(h);
             let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-            col = col.push(note(l, &fit_meta(l, &parts, room), theme::TEXT_MUTED, room));
+            col = col.push(note(l, &fit_meta(l, &parts, room), l.ink_muted(), room));
             col = col.push(self.actions(l, s));
         }
         if let Some(d) = &s.draft {
             col = col.push(self.rule_card(l, s, d));
         }
         let body: Element<'_, Msg> = match &s.facts {
-            None => note(l, "Reading the event's blocks…", theme::TEXT_MUTED, room),
+            None => note(l, "Reading the event's blocks…", l.ink_muted(), room),
             Some(Err(e)) => wrapped(l, e.clone(), theme::ERROR),
             Some(Ok(f)) => self.blocks(l, s, f, width),
         };
@@ -656,8 +648,8 @@ impl AuditView {
                 .vertical_spacing(NEAR),
         );
         let (said, tone) = match &d.preview {
-            None => ("Counting what it finds here…".to_owned(), theme::TEXT_MUTED),
-            Some(Ok(n)) => (format!("Finds {n} spans in this event"), theme::TEXT_MUTED),
+            None => ("Counting what it finds here…".to_owned(), l.ink_muted()),
+            Some(Ok(n)) => (format!("Finds {n} spans in this event"), l.ink_muted()),
             Some(Err(e)) => (e.clone(), theme::ERROR),
         };
         col = col.push(
@@ -735,7 +727,7 @@ impl AuditView {
             head = head.push(
                 l.text(note)
                     .size(l.meta())
-                    .color(color(theme::TEXT_FAINT))
+                    .color(color(l.ink_faint()))
                     .wrapping(Wrapping::None),
             );
         }
@@ -759,7 +751,7 @@ impl AuditView {
             return l
                 .text(pane_empty(f.section, pane))
                 .size(l.meta())
-                .color(color(theme::TEXT_FAINT))
+                .color(color(l.ink_faint()))
                 .wrapping(Wrapping::WordOrGlyph)
                 .into();
         }

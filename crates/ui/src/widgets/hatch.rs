@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn the_hatch_draws_in_each_themes_hairline() {
         let black = Look {
-            black: true,
+            theme: mono_core::settings::Theme::Black,
             ..Look::DEFAULT
         };
         for (l, tone) in [(Look::DEFAULT, theme::BORDER), (black, theme::BORDER_BLACK)] {

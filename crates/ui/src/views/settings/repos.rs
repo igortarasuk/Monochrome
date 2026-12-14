@@ -48,7 +48,7 @@ pub(super) fn avatar_row(l: Look, id: RepoId, choice: &AvatarChoice) -> Element<
         "its tab, rows and header; auto is the {} (from the name)",
         auto.name()
     );
-    line(l, "Avatar", cells, meta(l, note, theme::TEXT_MUTED))
+    line(l, "Avatar", cells, meta(l, note, l.ink_muted()))
 }
 
 fn avatar_cell(
@@ -69,7 +69,7 @@ fn avatar_cell(
     .padding(0)
     .style(move |_, _| iced::widget::button::Style {
         border: Border {
-            color: color(if on { theme::TEXT_STRONG } else { l.border() }),
+            color: color(if on { l.ink_strong() } else { l.border() }),
             width: if on { 2.0 } else { 1.0 },
             radius: l.radius_row().into(),
         },
@@ -156,7 +156,7 @@ impl SettingsView {
         }
         let mut col = column![
             muted(l, LINTERS_HEAD),
-            meta(l, LINTERS_NOTE, theme::TEXT_MUTED),
+            meta(l, LINTERS_NOTE, l.ink_muted()),
             head.spacing(theme::MAX_PAD).align_y(Vertical::Center),
         ]
         .spacing(ROW_GAP);
@@ -164,7 +164,7 @@ impl SettingsView {
             let Some(r) = m.repo_row(ix) else { continue };
             let name = l
                 .text(r.name)
-                .color(color(theme::TEXT))
+                .color(color(l.ink()))
                 .wrapping(Wrapping::None);
             let mut line = row![lint_name(l, name)];
             for setting in &tools {
@@ -187,7 +187,7 @@ impl SettingsView {
         let Some(r) = self.model.repo_row(ix) else {
             return space().height(l.row_h()).into();
         };
-        let t = kit::row::tones(r.selected, true);
+        let t = kit::row::tones(l, r.selected, true);
         let clipped = |t: String, tone: iced::Color, em: f32| {
             container(l.text(t).color(tone).wrapping(Wrapping::None))
                 .width(em_w(l, em))
@@ -200,7 +200,7 @@ impl SettingsView {
         };
         let cells = row![
             clipped(r.name, t.label, NAME_EM),
-            container(meta(l, r.path, theme::TEXT_MUTED))
+            container(meta(l, r.path, l.ink_muted()))
                 .width(Length::Fill)
                 .clip(true),
             clipped(r.branch.unwrap_or_default(), t.label, BRANCH_EM),

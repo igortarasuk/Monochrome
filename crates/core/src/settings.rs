@@ -33,7 +33,7 @@ pub use env::{
     check_list, check_name, check_var, maskable, parse_env,
 };
 pub use general::{
-    DiffLayout, FileIcons, GeneralSettings, LogLevel, SoftWrap, Theme, TrailingNewline,
+    CodeColours, DiffLayout, FileIcons, GeneralSettings, LogLevel, SoftWrap, Theme, TrailingNewline,
 };
 pub use linear::{
     LinearSettings, PLANNER as LINEAR_PLANNER, REFRESH_DEFAULT as LINEAR_REFRESH_DEFAULT,
@@ -187,6 +187,7 @@ pub enum Setting {
     Editor,
     MoreEditors,
     Theme,
+    CodeColours,
     Glass,
     GlassOpacity,
     UiFontSize,
@@ -240,10 +241,11 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Setting; 53] = [
+    pub const ALL: [Setting; 54] = [
         Setting::Editor,
         Setting::MoreEditors,
         Setting::Theme,
+        Setting::CodeColours,
         Setting::Glass,
         Setting::GlassOpacity,
         Setting::UiFontSize,
@@ -301,6 +303,7 @@ impl Setting {
             Setting::Editor => "general.editor",
             Setting::MoreEditors => "general.more_editors",
             Setting::Theme => "general.theme",
+            Setting::CodeColours => "general.code_colours",
             Setting::Glass => "general.glass",
             Setting::GlassOpacity => "general.glass_opacity",
             Setting::UiFontSize => "general.ui_font_size",
@@ -372,6 +375,7 @@ impl Setting {
             Setting::Editor
             | Setting::MoreEditors
             | Setting::Theme
+            | Setting::CodeColours
             | Setting::Glass
             | Setting::GlassOpacity
             | Setting::UiFontSize
@@ -430,6 +434,7 @@ impl Setting {
             Setting::Editor => "External editor command",
             Setting::MoreEditors => "More editors",
             Setting::Theme => "Theme",
+            Setting::CodeColours => "Editor colours",
             Setting::Glass => "Glass",
             Setting::GlassOpacity => "Glass opacity",
             Setting::UiFontSize => "UI font size",
@@ -488,6 +493,7 @@ impl Setting {
             Setting::Editor => "argv, no shell; empty means no editor program",
             Setting::MoreEditors => "more commands for a project's Open in editor, one per row",
             Setting::Theme => "applies at next start",
+            Setting::CodeColours => "code highlighting; applies at next start",
             Setting::Glass => {
                 "applies at next start; the desktop shows through the window; blurred where the compositor blurs (macOS, KDE on Wayland)"
             }
@@ -620,6 +626,7 @@ impl Setting {
     pub fn kind(self) -> Kind {
         match self {
             Setting::Theme => Kind::Choice(&general::THEMES),
+            Setting::CodeColours => Kind::Choice(&general::CODE_COLOURS),
             Setting::TrailingNewline => Kind::Choice(&general::TRAILING),
             Setting::DiffLayout => Kind::Choice(&general::DIFF_LAYOUTS),
             Setting::SoftWrap => Kind::Choice(&general::SOFT_WRAPS),
@@ -684,6 +691,7 @@ impl Setting {
         match self {
             Setting::Editor => of(&general::EDITOR),
             Setting::Theme => of(&general::THEME),
+            Setting::CodeColours => of(&general::CODE_COLOURS_KEY),
             Setting::Glass => of(&general::GLASS),
             Setting::GlassOpacity => of(&general::GLASS_OPACITY),
             Setting::UiFontSize => of(&general::UI_FONT_SIZE),
@@ -775,6 +783,7 @@ impl Setting {
             Setting::AgentProfile => agents::profile_name(t),
             Setting::SessionEnv => env::env_text(t),
             Setting::Theme
+            | Setting::CodeColours
             | Setting::AgentCheckout
             | Setting::TrailingNewline
             | Setting::DiffLayout

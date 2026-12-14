@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::theme;
+
 use crate::kit::avatar::{self, Animal, PLATE, State, tone};
 use crate::widgets::pixmap::Pixmap;
 
@@ -95,7 +97,7 @@ pub(crate) fn avatar(animal: Animal, plate: Option<u32>, scale: usize) -> Arc<Pi
             let rgba = avatar_rgba(animal, plate, scale);
             Arc::new(
                 Pixmap::from_rgba(side, side, &rgba)
-                    .unwrap_or_else(|| Pixmap::glyph(&PERSON_GLYPH, crate::theme::TEXT_MUTED)),
+                    .unwrap_or_else(|| Pixmap::glyph(&PERSON_GLYPH, theme::TEXT_MUTED)),
             )
         }))
     })

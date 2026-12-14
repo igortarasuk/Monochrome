@@ -379,9 +379,10 @@ impl<M> canvas::Program<M> for Plexus {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let l = self.look;
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let scene = self.scene(clock, bounds.size());
-        let tone = theme::TEXT;
+        let tone = l.ink();
         for (a, b, alpha) in &scene.edges {
             let stroke = Stroke::default()
                 .with_width(EDGE)
@@ -396,7 +397,7 @@ impl<M> canvas::Program<M> for Plexus {
             frame.fill_text(canvas::Text {
                 content: self.labels[*ix].0.clone(),
                 position: b.position(),
-                color: theme::alpha(theme::TEXT_MUTED, LABEL_ALPHA * shown),
+                color: theme::alpha(l.ink_muted(), LABEL_ALPHA * shown),
                 size: self.look.meta().into(),
                 font: theme::ui_font(),
                 ..canvas::Text::default()

@@ -1009,6 +1009,7 @@ fn a_real_project_runs_through_the_app() {
         glass_opacity: 70,
         editor: String::new(),
         theme: mono_core::settings::Theme::Black,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 15,
         mono_font_size: 13,
@@ -1025,7 +1026,7 @@ fn a_real_project_runs_through_the_app() {
     pump(&mut app, |a| {
         a.update(Message::Settings(views::settings::Msg::General(general)))
     });
-    assert!(app.look.black);
+    assert_eq!(app.look.theme, mono_core::settings::Theme::Black);
     let h = project(&mut app, id).row_height();
     assert!(
         (h - 26.0).abs() < f32::EPSILON,
@@ -1629,7 +1630,8 @@ fn the_diff_wrap_setting_reaches_the_app_through_the_general_section() {
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
-        theme: mono_core::settings::Theme::One,
+        theme: mono_core::settings::Theme::Stone,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 13,
         mono_font_size: 12,
@@ -2245,7 +2247,8 @@ fn the_trailing_newline_setting_reaches_every_project() {
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
-        theme: mono_core::settings::Theme::One,
+        theme: mono_core::settings::Theme::Stone,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 13,
         mono_font_size: 12,
@@ -2277,7 +2280,8 @@ fn the_inline_blame_setting_reaches_every_project() {
     let general = |on| mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
-        theme: mono_core::settings::Theme::One,
+        theme: mono_core::settings::Theme::Stone,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 13,
         mono_font_size: 12,
@@ -2311,7 +2315,8 @@ fn the_soft_wrap_setting_reaches_new_tabs_of_every_project() {
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
-        theme: mono_core::settings::Theme::One,
+        theme: mono_core::settings::Theme::Stone,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 13,
         mono_font_size: 12,
@@ -2338,7 +2343,8 @@ fn the_diff_layout_setting_reaches_every_project() {
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
-        theme: mono_core::settings::Theme::One,
+        theme: mono_core::settings::Theme::Stone,
+        code_colours: mono_core::settings::CodeColours::Vivid,
         glass: false,
         ui_font_size: 13,
         mono_font_size: 12,

@@ -237,9 +237,7 @@ impl ProjectsView {
         let add = kit::section::plus(l, (!m.is_busy()).then(|| model::Msg::Add.into()));
         let trailing: Element<'_, Msg> = if m.is_busy() {
             row![
-                l.text("adding…")
-                    .size(l.meta())
-                    .color(color(theme::TEXT_FAINT)),
+                l.text("adding…").size(l.meta()).color(color(l.ink_faint())),
                 add
             ]
             .spacing(kit::section::GAP)
@@ -302,13 +300,13 @@ fn delete_question<'a>(l: Look, name: &str, path: &str, purge: bool) -> Element<
             l.text(path.to_owned())
                 .size(l.mono)
                 .font(theme::mono_font())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .into(),
             l.text(
                 "The project leaves Monochrome with its settings. The directory is not touched.",
             )
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .into(),
             sessions.into(),
         ],
@@ -322,7 +320,7 @@ fn delete_group_question<'a>(l: Look, name: &str) -> Element<'a, Msg> {
         format!("Delete group {name}?"),
         [l.text("Its projects move to ungrouped; none is removed.")
             .size(l.mono)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .into()],
         model::Msg::DeleteGroupAnswer,
     )
@@ -334,7 +332,7 @@ fn question<const N: usize>(
     lines: [Element<'_, Msg>; N],
     answer: fn(bool) -> model::Msg,
 ) -> Element<'_, Msg> {
-    let mut col = column![l.text(title).color(color(theme::TEXT_STRONG))].spacing(6);
+    let mut col = column![l.text(title).color(color(l.ink_strong()))].spacing(6);
     for line in lines {
         col = col.push(line);
     }
@@ -451,7 +449,7 @@ fn border_tone(l: Look, on: bool, focused: bool) -> u32 {
     if focused {
         theme::ACCENT
     } else if on {
-        theme::TEXT_STRONG
+        l.ink_strong()
     } else {
         l.border()
     }
@@ -468,7 +466,7 @@ fn swatch<'a, M: Clone + 'a>(
         Some(_) => space().into(),
         None => iced::widget::text("×")
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .center()
             .into(),
     };
@@ -652,7 +650,7 @@ fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
             .size(l.meta())
-            .color(color(theme::TEXT_FAINT)),
+            .color(color(l.ink_faint())),
     )
     .padding([0.0, kit::row::PAD])
     .height(l.row_h())
@@ -784,7 +782,7 @@ fn chip<'a>(l: Look, colour: Option<&str>) -> Element<'a, Msg> {
 
 fn mark<'a>(l: Look, glyph: Ui, tip: &str) -> Element<'a, Msg> {
     tooltip(
-        ui::view(glyph, l.icon_sm()),
+        ui::view(l, glyph, l.icon_sm()),
         container(l.text(tip.to_owned()).size(l.meta()))
             .padding(4)
             .style(widget::card_style(l)),
@@ -827,7 +825,7 @@ fn icon<'a>(l: Look, pic: Picture) -> Element<'a, Msg> {
 
 fn dots<'a>(l: Look, target: Target) -> Element<'a, Msg> {
     Trigger::on_left(
-        container(ui::view(Ui::DotsThree, l.icon_sm()))
+        container(ui::view(l, Ui::DotsThree, l.icon_sm()))
             .padding([0.0, DOTS_PAD])
             .align_y(iced::alignment::Vertical::Center),
         move |p: Point| {
@@ -947,7 +945,7 @@ fn project_line<'a>(
     dirty: &impl Fn(RepoId) -> Option<Counter>,
     target: &Target,
 ) -> (Element<'a, Msg>, Element<'a, Msg>, Option<Element<'a, Msg>>) {
-    let tones = kit::row::tones(on, true);
+    let tones = kit::row::tones(l, on, true);
     let mut lead = row![]
         .spacing(GAP)
         .align_y(iced::alignment::Vertical::Center);

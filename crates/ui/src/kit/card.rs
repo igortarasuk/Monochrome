@@ -94,7 +94,7 @@ fn button_style(l: Look, edge: Edge, status: button::Status) -> button::Style {
     };
     button::Style {
         background: Some(color(fill).into()),
-        text_color: color(theme::TEXT),
+        text_color: color(l.ink()),
         border: Border {
             color: color(line),
             width: crate::kit::line::HAIRLINE,
@@ -182,7 +182,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -215,7 +215,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {

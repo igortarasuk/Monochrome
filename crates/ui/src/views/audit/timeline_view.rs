@@ -93,10 +93,10 @@ pub(crate) fn bar(s: &Step, total: f64, room: f32) -> (f32, f32) {
     (left, width.max(0.0))
 }
 
-fn tone(s: &Step) -> u32 {
+fn tone(l: Look, s: &Step) -> u32 {
     match (s.failed, s.lane) {
         (true, _) => theme::ERROR,
-        (false, Lane::Model) => theme::TEXT_FAINT,
+        (false, Lane::Model) => l.ink_faint(),
         (false, Lane::Tool) => theme::ACCENT,
         (false, Lane::Agent) => theme::TAG,
     }
@@ -164,7 +164,7 @@ impl AuditView {
         let bar = container(
             l.text(cut(&label, room, l.meta()))
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None),
         )
         .padding([0.0, PAD])
@@ -178,11 +178,7 @@ impl AuditView {
         let name_w = (inner * 0.32).clamp(96.0, 280.0).min(inner);
         #[allow(clippy::cast_precision_loss, reason = "a nesting depth")]
         let indent = (s.depth as f32 * INDENT).min(name_w / 2.0);
-        let name_tone = if selected {
-            theme::TEXT_STRONG
-        } else {
-            theme::TEXT
-        };
+        let name_tone = if selected { l.ink_strong() } else { l.ink() };
         let name = row![
             space().width(indent),
             l.text(cut(&s.name, (name_w - indent).max(0.0), l.ui))
@@ -192,7 +188,7 @@ impl AuditView {
         let label_w = l.meta() * LABEL_EMS;
         let lane_room = (inner - name_w - GAP - label_w).max(0.0);
         let (left, w) = bar(s, total, lane_room);
-        let fill = color(tone(s));
+        let fill = color(tone(l, s));
         let mark = container(space().width(w).height(BAR_H)).style(move |_| container::Style {
             background: Some(fill.into()),
             border: Border {
@@ -206,7 +202,7 @@ impl AuditView {
         } else if s.hits > 0 {
             theme::MODIFIED
         } else {
-            theme::TEXT_MUTED
+            l.ink_muted()
         };
         let lane = row![
             space().width(left),

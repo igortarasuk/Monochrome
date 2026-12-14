@@ -433,7 +433,10 @@ fn a_warning_is_a_yellow_line_with_its_mark_not_an_error() {
             Tone::Warn
         )]
     );
-    assert_eq!(super::super::view::tone(Tone::Warn), crate::theme::WAITING);
+    assert_eq!(
+        super::super::view::tone(crate::theme::Look::DEFAULT, Tone::Warn),
+        crate::theme::WAITING
+    );
 }
 
 mod bubbles;

@@ -120,7 +120,7 @@ impl RepoView {
         let meta = |t: String| {
             l.text(t)
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None)
         };
         let step = |down: bool, icon: Ui, tip: &str| {
@@ -293,7 +293,7 @@ fn toolbar<'a>(
             .push(
                 l.text(id)
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None),
             )
             .push(kit::button::tool_button(
@@ -352,7 +352,7 @@ fn find_bar(l: Look, find: &DiffFind, mode: Mode, top: usize) -> Element<'_, Msg
         container(field).width(Length::FillPortion(3)),
         l.text(count)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
         row![
             step(
@@ -386,11 +386,11 @@ fn row_view(c: Ctx<'_>, r: usize) -> Element<'_, Msg> {
         Row::Subject => card_line(
             l,
             doc.card.as_ref().map(|k| k.subject.as_str()),
-            theme::TEXT_STRONG,
+            l.ink_strong(),
         ),
         Row::Body(i) => {
             let line = doc.card.as_ref().and_then(|k| k.body.get(*i));
-            card_line(l, line.map(String::as_str), theme::TEXT)
+            card_line(l, line.map(String::as_str), l.ink())
         }
         Row::Note(s) => note_row(l, s),
         Row::FileHeader {
@@ -433,7 +433,7 @@ fn hunk_head(c: Ctx<'_>, file: usize, hunk: usize) -> Element<'_, Msg> {
         container(
             l.text(t)
                 .size(l.meta())
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None),
         )
         .center_x(NO_W)
@@ -442,7 +442,7 @@ fn hunk_head(c: Ctx<'_>, file: usize, hunk: usize) -> Element<'_, Msg> {
         .text(at)
         .font(theme::mono_font())
         .size(l.meta())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .wrapping(Wrapping::None);
     let pad = space().width(code_pad(l));
     let line: Element<'_, Msg> = match c.mode {
@@ -470,12 +470,12 @@ fn author(c: Ctx<'_>) -> Element<'_, Msg> {
         when = format!("{when} · {}", card.email);
     }
     let line = row![
-        crate::glyphs::person(theme::TEXT_MUTED).view(GLYPH, 1.0),
+        crate::glyphs::person(l.ink_muted()).view(GLYPH, 1.0),
         l.text(card.author.as_str())
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None),
         l.text(when)
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(GAP)
@@ -497,7 +497,7 @@ fn note_row(l: Look, s: &str) -> Element<'_, Msg> {
         l,
         container(
             l.text(s)
-                .color(color(theme::TEXT_MUTED))
+                .color(color(l.ink_muted()))
                 .wrapping(Wrapping::None),
         )
         .padding([0.0, PAD]),
@@ -535,7 +535,7 @@ fn file_header(c: Ctx<'_>, file: usize, added: u32, removed: u32) -> Element<'_,
     } else {
         Ui::CaretDown
     };
-    let chevron = button(icons::ui::bare(caret, l.meta()).color(color(theme::TEXT_FAINT)))
+    let chevron = button(icons::ui::bare(caret, l.meta()).color(color(l.ink_faint())))
         .padding(0)
         .style(|_, _| button::Style::default())
         .on_press(diff_msg(DiffMsg::FoldFile(file)));
@@ -544,11 +544,11 @@ fn file_header(c: Ctx<'_>, file: usize, added: u32, removed: u32) -> Element<'_,
     let path_text = row![
         l.text(name)
             .size(l.meta())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .wrapping(Wrapping::None),
         l.text(dir)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
     ]
     .spacing(6);
@@ -667,7 +667,7 @@ fn ghost_style(l: Look, status: button::Status) -> button::Style {
     flat(
         l,
         hot.then(|| l.raised()),
-        if hot { theme::TEXT } else { theme::TEXT_FAINT },
+        if hot { l.ink() } else { l.ink_faint() },
     )
 }
 
@@ -699,11 +699,7 @@ fn with_hover<'a>(c: Ctx<'a>, r: usize, base: Element<'a, Msg>) -> Element<'a, M
             flat(
                 l,
                 Some(raised),
-                if hot(status) {
-                    theme::TEXT_STRONG
-                } else {
-                    theme::TEXT
-                },
+                if hot(status) { l.ink_strong() } else { l.ink() },
             )
         })
         .on_press(model::Msg::Hunk(c.doc.revision, f, h).into());
@@ -753,8 +749,8 @@ pub(crate) fn tall_bar<'a, M: 'a>(tone: Option<u32>, height: f32) -> Element<'a,
         .into()
 }
 
-pub(crate) fn number_tone(kind: LineKind) -> u32 {
-    bar_tone(kind, false).unwrap_or(theme::TEXT_FAINT)
+pub(crate) fn number_tone(l: Look, kind: LineKind) -> u32 {
+    bar_tone(kind, false).unwrap_or(l.ink_faint())
 }
 
 pub(crate) fn number<'a, M: 'a>(l: Look, n: Option<u32>, tone: u32) -> Element<'a, M> {
@@ -771,11 +767,12 @@ pub(crate) fn number<'a, M: 'a>(l: Look, n: Option<u32>, tone: u32) -> Element<'
 }
 
 fn pieces(
+    l: Look,
     text: &str,
     spans: &[highlight::Span],
     tints: &[(Range<usize>, Color)],
 ) -> Vec<(Range<usize>, u32, Option<Color>)> {
-    let segs = highlight::segments(text.len(), spans);
+    let segs = highlight::segments(l, text.len(), spans);
     let mut cuts: Vec<usize> = segs.iter().map(|(r, _)| r.start).collect();
     for (r, _) in tints {
         cuts.extend([r.start, r.end]);
@@ -791,7 +788,7 @@ fn pieces(
         while seg + 1 < segs.len() && segs[seg].0.end <= a {
             seg += 1;
         }
-        let fg = segs.get(seg).map_or(highlight::TEXT, |(_, c)| *c);
+        let fg = segs.get(seg).map_or(l.ink(), |(_, c)| *c);
         let bg = tints
             .iter()
             .rev()
@@ -815,7 +812,7 @@ pub(super) fn tint_runs(
     width: &dyn Fn(&str) -> f32,
 ) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
-    for (r, _, bg) in pieces(text, &[], tints) {
+    for (r, _, bg) in pieces(Look::DEFAULT, text, &[], tints) {
         let Some(color) = bg else { continue };
         let x = width(&text[..r.start]);
         let end = width(&text[..r.end]);
@@ -903,13 +900,13 @@ fn drawn(c: Ctx<'_>, ix: usize, kind: LineKind) -> Drawn<'_> {
     }
 }
 
-fn line_spans<'a>(d: &Drawn<'a>) -> Vec<Span<'a>> {
-    let mut out: Vec<Span<'a>> = pieces(d.text, &d.spans, &[])
+fn line_spans<'a>(l: Look, d: &Drawn<'a>) -> Vec<Span<'a>> {
+    let mut out: Vec<Span<'a>> = pieces(l, d.text, &d.spans, &[])
         .into_iter()
         .map(|(r, fg, _)| span(&d.text[r]).color(color(fg)))
         .collect();
     if let Some(t) = &d.tail {
-        out.push(span(t.clone()).color(color(theme::TEXT_FAINT)));
+        out.push(span(t.clone()).color(color(l.ink_faint())));
     }
     out
 }
@@ -919,7 +916,7 @@ fn cut_marker<'a>(l: Look, words: String) -> Element<'a, Msg> {
         .text(words)
         .font(theme::mono_font())
         .size(l.mono)
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .wrapping(Wrapping::None);
     container(words).padding([0.0, code_pad(l)]).into()
 }
@@ -928,7 +925,7 @@ fn drawn_text<'a>(l: Look, d: &Drawn<'a>) -> Element<'a, Msg> {
     #[cfg(test)]
     SHAPED.with(|n| n.set(n.get() + d.text.chars().count()));
     let height = l.mono * LINE_REL;
-    let text = rich_text(line_spans(d))
+    let text = rich_text(line_spans(l, d))
         .font(theme::mono_font())
         .size(l.mono)
         .line_height(iced::widget::text::LineHeight::Absolute(height.into()))
@@ -1012,7 +1009,7 @@ fn half(c: Ctx<'_>, cell: Option<Cell>, press: Option<Msg>, k: usize) -> Element
             .height(h)
             .into();
     };
-    let no = number(l, Some(cell.no), number_tone(cell.kind));
+    let no = number(l, Some(cell.no), number_tone(l, cell.kind));
     let content = row![
         tall_bar(bar_tone(cell.kind, false), h),
         first_line(l, gutter(c, no, press, cell.no), k),
@@ -1044,9 +1041,9 @@ fn stacked(
     let (sign, tone) = match kind {
         LineKind::Added => ("+", theme::ADDED),
         LineKind::Removed => ("-", theme::REMOVED),
-        LineKind::Context => (" ", theme::TEXT_FAINT),
+        LineKind::Context => (" ", l.ink_faint()),
     };
-    let no = number_tone(kind);
+    let no = number_tone(l, kind);
     let on_old = old.and_then(|n| Some((n, comment_at(c, r, CommentSide::Old)?)));
     let old_no = match on_old {
         Some((n, press)) => gutter(c, number(l, old, no), Some(press), n),

@@ -30,11 +30,11 @@ pub(crate) fn stacked(l: Look, width: f32) -> bool {
     width < l.row_h() * NARROW_ROWS
 }
 
-pub(crate) fn status_tone(s: Status) -> u32 {
+pub(crate) fn status_tone(l: Look, s: Status) -> u32 {
     match s {
         Status::Proposed => theme::ADDED,
         Status::Stale => theme::MODIFIED,
-        Status::Current => theme::TEXT_MUTED,
+        Status::Current => l.ink_muted(),
     }
 }
 
@@ -67,10 +67,10 @@ pub(crate) fn lines(r: &SkillRow) -> Vec<Line<'_>> {
     out
 }
 
-pub(crate) fn body_look(d: &DiffLine, diff: bool) -> (&'static str, u32) {
+pub(crate) fn body_look(l: Look, d: &DiffLine, diff: bool) -> (&'static str, u32) {
     match (d.kind, diff) {
-        (_, false) => ("", theme::TEXT),
-        (LineKind::Same, true) => ("  ", theme::TEXT),
+        (_, false) => ("", l.ink()),
+        (LineKind::Same, true) => ("  ", l.ink()),
         (LineKind::Added, true) => ("+ ", theme::ADDED),
         (LineKind::Removed, true) => ("- ", theme::REMOVED),
     }
@@ -96,7 +96,7 @@ fn body(v: &SkillsView, l: Look, width: f32) -> Element<'_, Msg> {
         let (icon, tone) = if n.error {
             (Ui::Warning, theme::ERROR)
         } else {
-            (Ui::Info, theme::TEXT_MUTED)
+            (Ui::Info, l.ink_muted())
         };
         let dismiss = Some(Msg::Model(model::Msg::Dismiss));
         page = page.push(block::bar(
@@ -137,7 +137,7 @@ fn toolbar(v: &SkillsView, l: Look) -> Element<'_, Msg> {
         container(row(chips).spacing(GAP).wrap().vertical_spacing(GAP)).width(Length::Fill),
         l.text(format!("{count} skills"))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
         tool_button(
             l,
@@ -188,7 +188,7 @@ fn list(v: &SkillsView, l: Look, width: f32) -> Element<'_, Msg> {
             .push(
                 l.text(word)
                     .size(l.meta())
-                    .color(color(status_tone(r.status)))
+                    .color(color(status_tone(l, r.status)))
                     .wrapping(Wrapping::None),
             )
             .spacing(GAP)
@@ -218,7 +218,7 @@ fn detail(v: &SkillsView, l: Look, width: f32) -> Element<'_, Msg> {
     let title = l
         .text(elide_to(&r.name, room, &|s: &str| ui_width(s, l.title())))
         .size(l.title())
-        .color(color(theme::TEXT_STRONG))
+        .color(color(l.ink_strong()))
         .wrapping(Wrapping::None);
     let mut parts = r.meta();
     parts.push(
@@ -231,7 +231,7 @@ fn detail(v: &SkillsView, l: Look, width: f32) -> Element<'_, Msg> {
     let meta = l
         .text(fit_meta(l, &parts, room))
         .size(l.meta())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None);
     let buttons = r.ops().into_iter().enumerate().map(|(ix, op)| {
         let press = (!m.busy).then_some(Msg::Model(model::Msg::Act {
@@ -278,11 +278,11 @@ fn line<'a>(l: Look, d: Line<'_>, room: f32) -> Element<'a, Msg> {
         Line::Section(s) => label_text(l, s).into(),
         Line::Faint(s) => l
             .text(s)
-            .color(color(theme::TEXT_FAINT))
+            .color(color(l.ink_faint()))
             .wrapping(Wrapping::None)
             .into(),
         Line::Branch(b) => row![
-            crate::icons::ui::view(Ui::GitBranch, l.icon()),
+            crate::icons::ui::view(l, Ui::GitBranch, l.icon()),
             l.text(b.to_owned()).wrapping(Wrapping::None)
         ]
         .spacing(GAP)
@@ -290,7 +290,7 @@ fn line<'a>(l: Look, d: Line<'_>, room: f32) -> Element<'a, Msg> {
         .into(),
         Line::Source(s) => source(l, s, room),
         Line::Body(d, diff) => {
-            let (mark, tone) = body_look(d, diff);
+            let (mark, tone) = body_look(l, d, diff);
             l.text(format!("{mark}{}", d.text))
                 .font(theme::mono_font())
                 .size(l.mono)
@@ -313,7 +313,7 @@ fn source<'a>(l: Look, s: &SourceRow, room: f32) -> Element<'a, Msg> {
     let tone = if s.changed {
         theme::MODIFIED
     } else {
-        theme::TEXT_FAINT
+        l.ink_faint()
     };
     row![
         l.text(path).wrapping(Wrapping::None),
@@ -331,7 +331,7 @@ fn source<'a>(l: Look, s: &SourceRow, room: f32) -> Element<'a, Msg> {
 fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .align_x(Horizontal::Center),
     )
     .padding(PAD)

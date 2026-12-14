@@ -289,7 +289,7 @@ impl RepoView {
             col = col.push(say(l, n, theme::ERROR));
         }
         if let Some(n) = &f.act.said {
-            col = col.push(say(l, n, theme::TEXT_MUTED));
+            col = col.push(say(l, n, l.ink_muted()));
         }
         if let Some(path) = &f.act.discard {
             col = col.push(ask(
@@ -307,7 +307,7 @@ impl RepoView {
             col = col.push(part.map(to_follow(f.epoch())));
         }
         if f.act.busy {
-            col = col.push(say(l, "running…", theme::TEXT_MUTED));
+            col = col.push(say(l, "running…", l.ink_muted()));
         }
         col.into()
     }
@@ -323,7 +323,7 @@ fn say<'a>(l: Look, text: &str, tone: u32) -> Element<'a, Msg> {
 
 fn ask<'a>(l: Look, q: &str, (yes, m): (&str, FollowMsg), no: FollowMsg) -> Element<'a, Msg> {
     column![
-        say(l, q, theme::TEXT),
+        say(l, q, l.ink()),
         row![
             kit::button::primary(l, yes.to_owned(), Some(Msg::Follow(m))),
             kit::button::secondary(l, CANCEL, Some(Msg::Follow(no))),

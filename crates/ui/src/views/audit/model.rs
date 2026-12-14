@@ -1,3 +1,4 @@
+use crate::theme::Look;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -1408,12 +1409,12 @@ pub(crate) fn when(at: &str, zone: &LocalZone) -> String {
     )
 }
 
-pub(crate) fn outcome_tone(outcome: &str) -> u32 {
+pub(crate) fn outcome_tone(l: Look, outcome: &str) -> u32 {
     use crate::theme;
     match outcome {
         "denied" | "error" => theme::REMOVED,
         o if o.starts_with("exit:") && o != "exit:0" => theme::MODIFIED,
-        _ => theme::TEXT_MUTED,
+        _ => l.ink_muted(),
     }
 }
 

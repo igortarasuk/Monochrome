@@ -35,11 +35,11 @@ pub(crate) fn stacked(l: Look, width: f32) -> bool {
     width < l.row_h() * NARROW_ROWS
 }
 
-pub(crate) fn kind_tone(kind: &str) -> u32 {
+pub(crate) fn kind_tone(l: Look, kind: &str) -> u32 {
     match kind {
         "done" => theme::ADDED,
         "todo" => theme::MODIFIED,
-        _ => theme::TEXT_MUTED,
+        _ => l.ink_muted(),
     }
 }
 
@@ -63,7 +63,7 @@ fn body(v: &NotesView, l: Look, width: f32) -> Element<'_, Msg> {
         let (icon, tone) = if n.error {
             (Ui::Warning, theme::ERROR)
         } else {
-            (Ui::Info, theme::TEXT_MUTED)
+            (Ui::Info, l.ink_muted())
         };
         let dismiss = Some(Msg::Model(model::Msg::Dismiss));
         page = page.push(block::bar(
@@ -152,7 +152,7 @@ fn toolbar(v: &NotesView, l: Look, width: f32) -> Element<'_, Msg> {
         container(search).width(Length::Fill),
         l.text(count)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None),
         secondary(l, "New note", new),
         tool_button(
@@ -217,7 +217,7 @@ fn list(v: &NotesView, l: Look, width: f32) -> Element<'_, Msg> {
             .push(
                 l.text(r.kind.clone())
                     .size(l.meta())
-                    .color(color(kind_tone(&r.kind)))
+                    .color(color(kind_tone(l, &r.kind)))
                     .wrapping(Wrapping::None),
             )
             .spacing(GAP)
@@ -245,7 +245,7 @@ fn detail(v: &NotesView, l: Look, width: f32) -> Element<'_, Msg> {
     let title = l
         .text(r.title.clone())
         .size(l.title())
-        .color(color(theme::TEXT_STRONG))
+        .color(color(l.ink_strong()))
         .wrapping(Wrapping::WordOrGlyph);
     let mut parts = vec![r.kind.clone()];
     parts.extend(r.meta().into_iter().take(3));
@@ -259,7 +259,7 @@ fn detail(v: &NotesView, l: Look, width: f32) -> Element<'_, Msg> {
     let meta = l
         .text(fit_meta(l, &parts, room))
         .size(l.meta())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None);
     let body: Element<'_, Msg> = match m.body() {
         Some(laid) => rendered(v, l, laid),
@@ -299,12 +299,12 @@ fn rendered<'a>(v: &'a NotesView, l: Look, laid: &'a Laid) -> Element<'a, Msg> {
                 tone: t,
                 code,
                 ..
-            }) => md_row(l, segs, tone(*t), *code),
+            }) => md_row(l, segs, tone(l, *t), *code),
             Some(Row::Line { text, tone: t, .. }) => l
                 .text(text.clone())
                 .font(theme::mono_font())
                 .size(l.mono)
-                .color(color(tone(*t)))
+                .color(color(tone(l, *t)))
                 .wrapping(Wrapping::None)
                 .height(l.row_h())
                 .into(),
@@ -376,14 +376,14 @@ fn form<'a>(v: &'a NotesView, l: Look, d: &'a model::Draft) -> Element<'a, Msg> 
 fn faint<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     l.text(s.to_owned())
         .size(l.meta())
-        .color(color(theme::TEXT_FAINT))
+        .color(color(l.ink_faint()))
         .into()
 }
 
 fn empty<'a>(l: Look, s: &str) -> Element<'a, Msg> {
     container(
         l.text(s.to_owned())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .align_x(Horizontal::Center),
     )
     .padding(PAD)

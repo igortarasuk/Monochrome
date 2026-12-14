@@ -1,6 +1,7 @@
 use mono_core::memory::Kind;
 
 use super::model::PassRow;
+use crate::theme::Look;
 
 pub(crate) const PASS: &str = "◇ memory pass";
 pub(crate) const UNDO: &str = "Undo";
@@ -62,11 +63,11 @@ pub(crate) fn word_diff(old: &str, new: &str) -> Vec<Word> {
     out
 }
 
-pub(crate) fn head_bits(label: &str) -> Vec<(String, u32)> {
+pub(crate) fn head_bits(l: Look, label: &str) -> Vec<(String, u32)> {
     let Some((before, counts)) = label.rsplit_once(" · +") else {
-        return vec![(label.to_owned(), crate::theme::TEXT_MUTED)];
+        return vec![(label.to_owned(), l.ink_muted())];
     };
-    let mut bits = vec![(before.to_owned(), crate::theme::TEXT_FAINT)];
+    let mut bits = vec![(before.to_owned(), l.ink_faint())];
     let counts = format!("+{counts}");
     let mut words = counts.split(' ');
     let tones = [
@@ -79,7 +80,7 @@ pub(crate) fn head_bits(label: &str) -> Vec<(String, u32)> {
     }
     let rest = words.collect::<Vec<_>>().join(" ");
     if !rest.is_empty() {
-        bits.push((rest, crate::theme::TEXT_MUTED));
+        bits.push((rest, l.ink_muted()));
     }
     bits
 }

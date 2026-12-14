@@ -32,7 +32,7 @@ fn launcher_style(l: Look) -> button::Style {
     let (background, border) = frame(l, false);
     button::Style {
         background: Some(background),
-        text_color: color(theme::TEXT_FAINT),
+        text_color: color(l.ink_faint()),
         border,
         ..button::Style::default()
     }
@@ -54,7 +54,7 @@ pub(crate) fn launcher<'a, M: Clone + 'a>(
         ""
     };
     let cut = [elide_to(label, room, &measure), hint.to_owned()];
-    let faint = color(theme::TEXT_FAINT);
+    let faint = color(l.ink_faint());
     let mut line = row![
         ui::bare(icon, l.icon()).color(faint),
         l.text(cut[0].clone()).color(faint).wrapping(Wrapping::None),
@@ -89,9 +89,9 @@ fn input_style(
     iced::widget::text_input::Style {
         background,
         border,
-        icon: color(theme::TEXT_FAINT),
-        placeholder: color(theme::TEXT_FAINT),
-        value: color(theme::TEXT),
+        icon: color(l.ink_faint()),
+        placeholder: color(l.ink_faint()),
+        value: color(l.ink()),
         selection: theme::alpha(theme::ACCENT, SELECTION),
     }
 }
@@ -222,16 +222,16 @@ fn check_style(l: Look, status: iced::widget::checkbox::Status) -> iced::widget:
         },
         icon_color: color(l.accent_text()),
         border,
-        text_color: Some(color(theme::TEXT)),
+        text_color: Some(color(l.ink())),
     }
 }
 
-fn area_style() -> iced::widget::text_editor::Style {
+fn area_style(l: Look) -> iced::widget::text_editor::Style {
     iced::widget::text_editor::Style {
         background: Background::Color(iced::Color::TRANSPARENT),
         border: Border::default(),
-        placeholder: color(theme::TEXT_FAINT),
-        value: color(theme::TEXT),
+        placeholder: color(l.ink_faint()),
+        value: color(l.ink()),
         selection: theme::alpha(theme::ACCENT, SELECTION),
     }
 }
@@ -245,7 +245,7 @@ pub(crate) fn boxed_style(
     iced::widget::text_editor::Style {
         background,
         border,
-        ..area_style()
+        ..area_style(l)
     }
 }
 
@@ -262,7 +262,7 @@ pub(crate) fn area<'a, M: Clone + 'a>(
         .height(l.row_h() * rows)
         .padding(iced::Padding::from([0.0, 0.0]))
         .wrapping(Wrapping::WordOrGlyph)
-        .style(|_, _| area_style())
+        .style(move |_, _| area_style(l))
 }
 
 fn select_style(
@@ -272,9 +272,9 @@ fn select_style(
     let open = matches!(status, iced::widget::pick_list::Status::Opened { .. });
     let (background, border) = frame(l, open);
     iced::widget::pick_list::Style {
-        text_color: color(theme::TEXT),
-        placeholder_color: color(theme::TEXT_FAINT),
-        handle_color: color(theme::TEXT_MUTED),
+        text_color: color(l.ink()),
+        placeholder_color: color(l.ink_faint()),
+        handle_color: color(l.ink_muted()),
         background,
         border,
     }
@@ -288,8 +288,8 @@ fn menu_style(l: Look) -> iced::widget::overlay::menu::Style {
             width: 1.0,
             radius: l.radius_popover().into(),
         },
-        text_color: color(theme::TEXT),
-        selected_text_color: color(theme::TEXT_STRONG),
+        text_color: color(l.ink()),
+        selected_text_color: color(l.ink_strong()),
         selected_background: color(l.selected()).into(),
         shadow: iced::Shadow::default(),
     }
@@ -344,7 +344,7 @@ pub(crate) fn slider<'a, M: Clone + 'a>(
             },
             handle: iced::widget::slider::Handle {
                 shape: iced::widget::slider::HandleShape::Circle { radius: knob },
-                background: crate::theme::color(crate::theme::TEXT_STRONG).into(),
+                background: crate::theme::color(l.ink_strong()).into(),
                 border_width: 0.0,
                 border_color: iced::Color::TRANSPARENT,
             },
@@ -368,7 +368,7 @@ mod tests {
         assert!((rest.border.width - 1.0).abs() < f32::EPSILON);
         assert_eq!(on.border.color, color(theme::ACCENT));
         assert_ne!(rest.border.color, on.border.color);
-        assert_eq!(rest.placeholder, color(theme::TEXT_FAINT));
+        assert_eq!(rest.placeholder, color(l.ink_faint()));
     }
 
     #[test]
@@ -437,7 +437,7 @@ mod tests {
         for l in [
             Look::DEFAULT,
             Look {
-                black: true,
+                theme: mono_core::settings::Theme::Black,
                 ..Look::DEFAULT
             },
         ] {
@@ -446,12 +446,12 @@ mod tests {
             assert_eq!(s.border.color, color(l.border_strong()));
             assert!((s.border.width - 1.0).abs() < f32::EPSILON);
             assert_eq!(s.border.radius, l.radius_row().into());
-            assert_eq!(s.text_color, color(theme::TEXT_FAINT));
+            assert_eq!(s.text_color, color(l.ink_faint()));
             let rest = input_style(l, Status::Active);
             assert_eq!(rest.border.color, color(l.border_strong()));
             assert_eq!(rest.background, color(l.bg()).into());
-            assert_eq!(rest.placeholder, color(theme::TEXT_FAINT));
-            assert_eq!(rest.value, color(theme::TEXT));
+            assert_eq!(rest.placeholder, color(l.ink_faint()));
+            assert_eq!(rest.value, color(l.ink()));
             let focus = input_style(l, Status::Focused { is_hovered: false });
             assert_eq!(focus.border.color, color(theme::ACCENT));
             assert!((focus.border.width - 1.0).abs() < f32::EPSILON);
@@ -574,7 +574,7 @@ mod tests {
         let on = check_style(l, Status::Hovered { is_checked: true });
         assert_eq!(on.background, color(theme::ACCENT).into());
         assert_eq!(on.icon_color, color(l.accent_text()));
-        assert_eq!(on.text_color, Some(color(theme::TEXT)));
+        assert_eq!(on.text_color, Some(color(l.ink())));
         let still = check_style(l, Status::Disabled { is_checked: true });
         assert_eq!(still.background, color(theme::ACCENT).into());
     }
@@ -599,11 +599,11 @@ mod tests {
     #[test]
     fn the_input_area_has_no_box_and_reads_as_text_in_both_themes() {
         {
-            let s = area_style();
+            let s = area_style(Look::DEFAULT);
             assert_eq!(s.background, Background::Color(iced::Color::TRANSPARENT));
             assert!(s.border.width.abs() < f32::EPSILON, "no outline");
-            assert_eq!(s.placeholder, color(theme::TEXT_FAINT));
-            assert_eq!(s.value, color(theme::TEXT));
+            assert_eq!(s.placeholder, color(Look::DEFAULT.ink_faint()));
+            assert_eq!(s.value, color(Look::DEFAULT.ink()));
             assert!((s.selection.a - 0.2).abs() < f32::EPSILON);
         }
     }
@@ -631,17 +631,23 @@ mod tests {
             ui.simulate(iced_test::simulator::click());
         }
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["Todo".to_owned()]);
-        for l in [l, Look { black: true, ..l }] {
+        for l in [
+            l,
+            Look {
+                theme: mono_core::settings::Theme::Black,
+                ..l
+            },
+        ] {
             let rest = select_style(l, Status::Active);
             assert_eq!(rest.border.color, color(l.border_strong()));
             assert_eq!(rest.background, color(l.bg()).into());
-            assert_eq!(rest.placeholder_color, color(theme::TEXT_FAINT));
+            assert_eq!(rest.placeholder_color, color(l.ink_faint()));
             let open = select_style(l, Status::Opened { is_hovered: false });
             assert_eq!(open.border.color, color(theme::ACCENT));
             let m = menu_style(l);
             assert_eq!(m.background, color(l.raised()).into());
             assert_eq!(m.selected_background, color(l.selected()).into());
-            assert_eq!(m.selected_text_color, color(theme::TEXT_STRONG));
+            assert_eq!(m.selected_text_color, color(l.ink_strong()));
             assert_eq!(m.border.radius, l.radius_popover().into());
         }
     }

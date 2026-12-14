@@ -74,7 +74,7 @@ pub(super) fn detail_header<'a>(l: Look) -> Element<'a, Message> {
         Message::Run(Action::TogglePane(Pane::Detail)),
     );
     row![
-        container(l.text("Details").color(color(theme::TEXT_MUTED))).width(Length::Fill),
+        container(l.text("Details").color(color(l.ink_muted()))).width(Length::Fill),
         close,
     ]
     .height(l.header())

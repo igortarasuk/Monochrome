@@ -446,7 +446,7 @@ impl App {
             Message::Alert(AlertMsg::BellClose),
             move |cap| {
                 let head = row![
-                    l.text(BELL_TITLE).color(color(theme::TEXT_STRONG)),
+                    l.text(BELL_TITLE).color(color(l.ink_strong())),
                     space().width(Length::Fill),
                     kit::button::ghost(
                         l,
@@ -460,7 +460,7 @@ impl App {
                     list = list.push(
                         l.text(BELL_EMPTY)
                             .size(l.meta())
-                            .color(color(theme::TEXT_MUTED)),
+                            .color(color(l.ink_muted())),
                     );
                 }
                 for (ix, item) in &items {
@@ -493,7 +493,7 @@ pub(super) fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
     };
     let head = row![
         l.text(t.title)
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None),
         space().width(Length::Fill),
         l.text(tag).size(l.meta()).color(color(tone)),
@@ -502,10 +502,8 @@ pub(super) fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
     .align_y(Vertical::Center);
     let body = column![
         head,
-        l.text(t.project)
-            .size(l.meta())
-            .color(color(theme::TEXT_MUTED)),
-        l.text(t.label).color(color(theme::TEXT)),
+        l.text(t.project).size(l.meta()).color(color(l.ink_muted())),
+        l.text(t.label).color(color(l.ink())),
     ]
     .spacing(4);
     let open = button(container(body).width(Length::Fill))
@@ -541,11 +539,7 @@ pub(super) fn toast_card(l: Look, t: Toast) -> Element<'static, Message> {
 }
 
 fn bell_row(l: Look, ix: usize, item: &Item, now: i64) -> Element<'static, Message> {
-    let tone = if item.read {
-        theme::TEXT
-    } else {
-        theme::TEXT_STRONG
-    };
+    let tone = if item.read { l.ink() } else { l.ink_strong() };
     let head = row![
         l.text(item.title.clone())
             .color(color(tone))
@@ -553,7 +547,7 @@ fn bell_row(l: Look, ix: usize, item: &Item, now: i64) -> Element<'static, Messa
         space().width(Length::Fill),
         l.text(delivery::ago(now - item.at))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED)),
+            .color(color(l.ink_muted())),
     ]
     .spacing(theme::MAX_PAD)
     .align_y(Vertical::Center);
@@ -561,7 +555,7 @@ fn bell_row(l: Look, ix: usize, item: &Item, now: i64) -> Element<'static, Messa
         .text(item.body.clone())
         .size(l.meta())
         .color(color(if item.read {
-            theme::TEXT_MUTED
+            l.ink_muted()
         } else {
             theme::ACCENT
         }));

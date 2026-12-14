@@ -140,7 +140,7 @@ fn frame(v: &RepoView, renderer: &mut iced::Renderer, cache: Cache) -> (Frame, C
     let at = Instant::now();
     let theme = Look::DEFAULT.iced_theme();
     let style = iced::advanced::renderer::Style {
-        text_color: color(theme::TEXT),
+        text_color: color(Look::DEFAULT.ink()),
     };
     ui.draw(renderer, &theme, &style, iced::mouse::Cursor::Unavailable);
     let size = iced::Size::new(1600, 900);

@@ -36,10 +36,10 @@ pub(crate) fn left_behind(n: usize) -> Option<String> {
     }
 }
 
-pub(crate) fn notes(r: &Review, doc: &ReviewDoc) -> Vec<(String, u32)> {
+pub(crate) fn notes(l: Look, r: &Review, doc: &ReviewDoc) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     if r.syncing {
-        out.push(("syncing…".to_owned(), theme::TEXT_MUTED));
+        out.push(("syncing…".to_owned(), l.ink_muted()));
     }
     if let Some(stop) = &r.stopped {
         let at = model::short_id(&stop.at);
@@ -53,7 +53,7 @@ pub(crate) fn notes(r: &Review, doc: &ReviewDoc) -> Vec<(String, u32)> {
         out.push((n.clone(), theme::ERROR));
     }
     if let Some(n) = left_behind(doc.uncommitted) {
-        out.push((n, theme::TEXT_MUTED));
+        out.push((n, l.ink_muted()));
     }
     out
 }
@@ -69,7 +69,7 @@ pub(crate) fn commit_row(l: Look, c: &RangeRow, width: f32) -> Element<'_, Msg> 
     let measure = |t: &str| ui_width(t, l.ui);
     let title = l
         .text(elide_to(&c.subject, room, &measure))
-        .color(color(theme::TEXT))
+        .color(color(l.ink()))
         .wrapping(Wrapping::None);
     let short = model::short_id(&c.id);
     let meta = fit_meta(
@@ -77,7 +77,7 @@ pub(crate) fn commit_row(l: Look, c: &RangeRow, width: f32) -> Element<'_, Msg> 
         &[short.as_str(), c.author.as_str(), c.age.as_str()],
         room,
     );
-    let lead = ui::bare(Ui::GitCommit, l.icon()).color(color(theme::TEXT_MUTED));
+    let lead = ui::bare(Ui::GitCommit, l.icon()).color(color(l.ink_muted()));
     let tag = word.map(|w| kit::chip::tag(l, None, w));
     two_line_row(
         l,
@@ -120,7 +120,7 @@ impl RepoView {
             .align_y(iced::alignment::Vertical::Center);
         let bar = self.diff_bar(c, Some(tools.into()));
         let mut col = column![bar].height(Length::Fill);
-        for (line, tone) in notes(r, doc) {
+        for (line, tone) in notes(l, r, doc) {
             let t = l
                 .text(line)
                 .size(l.meta())

@@ -154,7 +154,7 @@ impl ToolsView {
         let again = kit::button::secondary(l, REFRESH, (!busy).then_some(Msg::Load));
         let mut col = column![
             row![again]
-                .push(busy.then(|| note(l, CHECKING, theme::TEXT_FAINT)))
+                .push(busy.then(|| note(l, CHECKING, l.ink_faint())))
                 .spacing(8)
                 .align_y(Vertical::Center)
         ]
@@ -172,7 +172,7 @@ impl ToolsView {
             let mut block = column![
                 l.text(g.to_owned())
                     .size(l.meta())
-                    .color(color(theme::TEXT_MUTED))
+                    .color(color(l.ink_muted()))
             ]
             .spacing(4);
             for c in checks.iter().filter(|c| c.group == g) {
@@ -184,24 +184,24 @@ impl ToolsView {
     }
 }
 
-pub(crate) fn tone(s: &State) -> u32 {
+pub(crate) fn tone(l: Look, s: &State) -> u32 {
     match s {
         State::Ok(_) => theme::ADDED,
         State::Partial(_) => theme::WAITING,
         State::Missing(_) => theme::ERROR,
-        State::Off(_) => theme::TEXT_FAINT,
+        State::Off(_) => l.ink_faint(),
     }
 }
 
 fn check_row<'a>(l: Look, c: &Check) -> Element<'a, Msg> {
     let detail = c.state.detail().to_owned();
     row![
-        l.text("●").size(l.meta()).color(color(tone(&c.state))),
-        container(l.text(c.name.clone()).color(color(theme::TEXT_STRONG)))
+        l.text("●").size(l.meta()).color(color(tone(l, &c.state))),
+        container(l.text(c.name.clone()).color(color(l.ink_strong())))
             .width(Length::Fixed(10.0 * l.ui)),
         column![
-            note(l, c.what, theme::TEXT_MUTED),
-            note(l, &detail, tone(&c.state)),
+            note(l, c.what, l.ink_muted()),
+            note(l, &detail, tone(l, &c.state)),
         ]
         .spacing(1)
         .width(Length::Fill),

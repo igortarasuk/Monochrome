@@ -50,7 +50,7 @@ mod tests {
         "SYN_TAG",
         "SYN_ATTRIBUTE",
     ];
-    const SEMANTIC: [&str; 18] = [
+    const SEMANTIC: [&str; 17] = [
         "ACCENT",
         "ADDED",
         "REMOVED",
@@ -68,7 +68,6 @@ mod tests {
         "WORKING",
         "DONE",
         "FAILED",
-        "IDLE",
     ];
 
     const TABLES: [&str; 2] = ["CHROME", "SYNTAX"];
@@ -82,6 +81,31 @@ mod tests {
             .filter(|name| !TABLES.contains(name))
             .map(str::to_owned)
             .collect()
+    }
+
+    fn typed_consts(source: &str, ty: &str) -> Vec<String> {
+        let tail = format!(": {ty} =");
+        source
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("pub(crate) const "))
+            .filter(|l| l.contains(&tail))
+            .filter_map(|l| l.split(':').next())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn the_theme_holds_four_window_palettes_and_two_code_sets() {
+        let theme = sources()
+            .into_iter()
+            .find(|(p, _)| p == "theme.rs")
+            .unwrap()
+            .1;
+        assert_eq!(
+            typed_consts(&theme, "Chrome"),
+            ["STONE", "BLACK", "GRAPHITE", "SOFT_BLACK"]
+        );
+        assert_eq!(typed_consts(&theme, "Code"), ["VIVID", "MUTED"]);
     }
 
     #[test]

@@ -42,7 +42,7 @@ fn look(motion: bool) -> Look {
 fn only_running_work_moves_and_each_mark_has_its_colour() {
     let moving: Vec<Mark> = ALL.into_iter().filter(|m| m.moves()).collect();
     assert_eq!(moving, [Mark::Thinking, Mark::Tool]);
-    let tones = ALL.map(Mark::tone);
+    let tones = ALL.map(|m| m.tone(Look::DEFAULT));
     assert_eq!(
         tones,
         [
@@ -117,7 +117,7 @@ fn each_status_mark_takes_its_status_token() {
             Mark::Done,
             Mark::Failed
         ]
-        .map(Mark::tone),
+        .map(|m| m.tone(Look::DEFAULT)),
         [
             theme::WORKING,
             theme::WAITING,

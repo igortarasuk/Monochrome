@@ -54,9 +54,9 @@ fn send_needs_a_mono_and_text_and_starts_the_run() {
     assert!(m.update(M::Send).is_empty());
     assert_eq!(m.update(M::Requested(Ok(7))), vec![Effect::Start(7)]);
     assert_eq!((m.state.clone(), m.text.as_str()), (State::Sent, ""));
-    assert!(status(&m).0.starts_with("Started"));
+    assert!(status(Look::DEFAULT, &m).0.starts_with("Started"));
     let _ = m.update(M::Requested(Err("the mono is gone or archived".into())));
-    assert_eq!(status(&m).1, crate::theme::ERROR);
+    assert_eq!(status(Look::DEFAULT, &m).1, crate::theme::ERROR);
     let _ = m.update(M::Loaded(Err("no store".into())));
     assert_eq!(m.state, State::Failed("no store".into()));
 }
@@ -156,7 +156,7 @@ fn socket_text_runs_only_on_a_click_and_typing_over_it_frees_enter() {
     assert_eq!(fx, vec![Effect::Load, Effect::Focus, Effect::Select]);
     let _ = m.update(M::Loaded(Ok(vec![(a, "Laya".into())])));
     assert!(m.update(M::Submit).is_empty(), "Enter does nothing");
-    assert!(m.hint && status(&m).0.contains("press Send"));
+    assert!(m.hint && status(Look::DEFAULT, &m).0.contains("press Send"));
     let _ = m.update(M::Text("delete all hosts now".into()));
     assert!(m.guarded(), "an edit around it keeps the guard");
     assert!(m.update(M::Submit).is_empty());

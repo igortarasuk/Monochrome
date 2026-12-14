@@ -36,9 +36,12 @@ fn each_profile_counts_its_live_sessions_and_keeps_the_most_urgent_face() {
     ];
     let l = loads(&names(), &live);
     assert_eq!((l[0].live, l[0].waiting), (2, 0));
-    assert_eq!(l[0].word(), Some(("2 live".into(), theme::TEXT_MUTED)));
     assert_eq!(
-        l[1].word(),
+        l[0].word(Look::DEFAULT),
+        Some(("2 live".into(), theme::TEXT_MUTED))
+    );
+    assert_eq!(
+        l[1].word(Look::DEFAULT),
         Some(("1 question".into(), theme::QUESTION)),
         "a session without a profile counts nowhere"
     );

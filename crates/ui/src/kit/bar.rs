@@ -85,7 +85,7 @@ mod tests {
             L,
             "fill",
             share,
-            crate::theme::TEXT_MUTED,
+            Look::DEFAULT.ink_muted(),
             width,
             6.0,
         ))
@@ -112,7 +112,7 @@ mod tests {
             L,
             "fill",
             0.5,
-            crate::theme::TEXT_MUTED,
+            Look::DEFAULT.ink_muted(),
             40.0,
             6.0,
         ))

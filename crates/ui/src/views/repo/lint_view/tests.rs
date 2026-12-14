@@ -133,7 +133,7 @@ fn a_rule_link_opens_through_the_url_path() {
 #[test]
 fn nothing_shows_before_a_scan_has_found_or_said_anything() {
     let (v, _rt) = view_with(loaded());
-    assert!(v.problems_lead().is_none());
+    assert!(v.problems_lead(Look::DEFAULT).is_none());
     let mut ui = simulator(v.terminal_pane(L));
     assert!(ui.find(PROBLEMS).is_err(), "no tab without findings");
 }
@@ -178,7 +178,7 @@ fn the_problems_tab_leads_the_terminal_strip_and_its_press_shows_the_list() {
     let (mut v, _rt) = view_with(model_with(two_findings()));
     let _ = v.update(Msg::ShowProblems);
     let _ = v.term_msg(crate::views::session::Msg::Select(7), None);
-    let lead = v.problems_lead().unwrap();
+    let lead = v.problems_lead(Look::DEFAULT).unwrap();
     assert_eq!((lead.count, lead.tone, lead.on), (2, theme::ERROR, false));
     let mut ui = simulator(v.terminal_pane(L));
     assert!(ui.find("b.tf:8").is_err(), "the shell side first");
@@ -594,7 +594,10 @@ fn a_running_or_empty_scan_says_so() {
     let mut m = loaded();
     m.update(model::Msg::Lint(Trigger::Open));
     let (v, _rt) = view_with(m);
-    assert!(v.problems_lead().is_some(), "a running scan has its tab");
+    assert!(
+        v.problems_lead(Look::DEFAULT).is_some(),
+        "a running scan has its tab"
+    );
     let mut ui = simulator(v.problems_section(L));
     assert!(ui.find(model::LINTING).is_ok());
     let mut m = loaded();

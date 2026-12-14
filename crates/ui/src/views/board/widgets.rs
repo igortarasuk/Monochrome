@@ -30,10 +30,10 @@ pub(super) const STAGES: [Stage; 6] = [
     Stage::Verified,
 ];
 
-pub(super) fn stage_tone(s: Stage) -> u32 {
+pub(super) fn stage_tone(l: Look, s: Stage) -> u32 {
     match s {
-        Stage::Todo => theme::TEXT_MUTED,
-        Stage::Doing => theme::TEXT_STRONG,
+        Stage::Todo => l.ink_muted(),
+        Stage::Doing => l.ink_strong(),
         Stage::Review => theme::MODIFIED,
         Stage::Merged | Stage::Verified => theme::ADDED,
         Stage::Deployed => theme::ACCENT,
@@ -44,9 +44,9 @@ pub(super) use crate::widgets::tag::mr_look;
 
 pub(super) fn stage_tag<'a>(l: Look, s: Stage) -> Element<'a, Msg> {
     if s == Stage::Verified {
-        return tag_strong(l, stage_word(s), stage_tone(s));
+        return tag_strong(l, stage_word(s), stage_tone(l, s));
     }
-    tag_in(l, None, stage_word(s), stage_tone(s))
+    tag_in(l, None, stage_word(s), stage_tone(l, s))
 }
 
 pub(super) fn stage_tag_width(l: Look, s: Stage) -> f32 {
@@ -71,7 +71,7 @@ pub(super) fn source_badge<'a>(l: Look, s: &TaskSource) -> Element<'a, Msg> {
     l.text(source_label(s).to_owned())
         .font(theme::mono_font())
         .size(l.meta())
-        .color(color(theme::TEXT_MUTED))
+        .color(color(l.ink_muted()))
         .wrapping(Wrapping::None)
         .into()
 }
@@ -165,7 +165,7 @@ impl<'a> Tree<'a> {
         };
         let (trail, room) = fit(l, content_room(self.width), &parts);
         let measure = |s: &str| ui_width(s, l.ui);
-        let tone = if on { theme::TEXT_STRONG } else { theme::TEXT };
+        let tone = if on { l.ink_strong() } else { l.ink() };
         let strong = self
             .strong
             .as_ref()
@@ -224,6 +224,7 @@ impl<'a> Tree<'a> {
             hot: hot.unwrap_or_default(),
             width: self.gutter,
             lane: l.lane(),
+            look: l,
         })
         .width(self.gutter)
         .height(l.row_h());
@@ -237,6 +238,7 @@ struct EdgeCell {
     hot: Vec<bool>,
     width: f32,
     lane: f32,
+    look: Look,
 }
 
 impl<M> canvas::Program<M> for EdgeCell {
@@ -258,7 +260,7 @@ impl<M> canvas::Program<M> for EdgeCell {
             let paint = color(if hot {
                 theme::ACCENT
             } else {
-                theme::TEXT_MUTED
+                self.look.ink_muted()
             });
             let x = self.width - px(s.lane, self.lane) - self.lane / 2.0;
             let w = if hot { 2.0 * HAIRLINE } else { HAIRLINE };

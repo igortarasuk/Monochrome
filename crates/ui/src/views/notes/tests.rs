@@ -142,9 +142,9 @@ fn a_row_says_where_it_came_from_and_what_it_offers() {
     );
     assert_eq!(op_label(Op::Delete, true), "Delete? Press again");
     assert_eq!(op_label(Op::Pin, true), "Pin");
-    assert_eq!(kind_tone("done"), theme::ADDED);
-    assert_eq!(kind_tone("todo"), theme::MODIFIED);
-    assert_eq!(kind_tone("zabbix"), theme::TEXT_MUTED);
+    assert_eq!(kind_tone(Look::DEFAULT, "done"), theme::ADDED);
+    assert_eq!(kind_tone(Look::DEFAULT, "todo"), theme::MODIFIED);
+    assert_eq!(kind_tone(Look::DEFAULT, "zabbix"), theme::TEXT_MUTED);
 }
 
 #[test]

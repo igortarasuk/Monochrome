@@ -222,9 +222,9 @@ fn about(db: &Path, id: SessionId) -> Option<(String, Option<String>)> {
     Some((placed.title.unwrap_or_default(), profile))
 }
 
-pub(crate) fn level_tone(level: Level) -> u32 {
+pub(crate) fn level_tone(l: Look, level: Level) -> u32 {
     match level {
-        Level::Calm => theme::TEXT_MUTED,
+        Level::Calm => l.ink_muted(),
         Level::Warn => theme::MODIFIED,
         Level::Alert => theme::ERROR,
     }
@@ -342,7 +342,7 @@ impl RepoView {
         let Some((seen, _)) = self.usage.seen.as_ref() else {
             let name = self.session_page.window_profile()?;
             let text = format!("{name} · {NO_DATA}");
-            return Some(status::part(l, Part::muted(None, text)));
+            return Some(status::part(l, Part::muted(l, None, text)));
         };
         Some(chip(l, seen, unix_now(), Msg::ToggleUsage))
     }
@@ -502,12 +502,12 @@ pub(crate) fn fresh_worst(limits: &Limits, now: i64) -> Option<&Window> {
 }
 
 fn chip<'a>(l: Look, seen: &Seen, now: i64, press: Msg) -> Element<'a, Msg> {
-    let account = Part::muted(None, seen.account.clone());
+    let account = Part::muted(l, None, seen.account.clone());
     let text = chip_summary(&seen.limits, now);
     let summary = if seen.limits.limited {
-        Part::muted(None, text).all_in(theme::ERROR)
+        Part::muted(l, None, text).all_in(theme::ERROR)
     } else {
-        Part::muted(None, text)
+        Part::muted(l, None, text)
     };
     let mut parts = vec![status::part(l, account)];
     if let Some(w) = fresh_worst(&seen.limits, now) {
@@ -516,7 +516,7 @@ fn chip<'a>(l: Look, seen: &Seen, now: i64, press: Msg) -> Element<'a, Msg> {
             l,
             CHIP_BAR_ID,
             share,
-            level_tone(w.level()),
+            level_tone(l, w.level()),
             CHIP_BAR,
             CHIP_BAR_H,
         ));
@@ -537,12 +537,12 @@ pub(crate) fn body<'a>(
     let muted = |t: String| {
         l.text(t)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None)
     };
     let head = row![
         l.text("Claude Code usage")
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None),
         space::horizontal(),
         small_tool(
@@ -551,7 +551,7 @@ pub(crate) fn body<'a>(
             "Refresh".to_owned(),
             (refresh.state != Refresh::Running).then_some(Msg::RefreshUsage),
         ),
-        button(l.text("×").color(color(theme::TEXT_MUTED)))
+        button(l.text("×").color(color(l.ink_muted())))
             .padding([0, 4])
             .style(button::text)
             .on_press(close.clone()),
@@ -562,7 +562,7 @@ pub(crate) fn body<'a>(
         muted(updated_text(seen.at, now, zone)),
         l.text(source_text(seen))
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED)),
+            .color(color(l.ink_muted())),
         muted(format!("Account {}", seen.account)),
     ];
     if refresh.unavailable {
@@ -604,16 +604,16 @@ fn window_card<'a>(
     let small = |t: String| {
         l.text(t)
             .size(l.meta())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None)
     };
     let top = row![
         l.text(w.title())
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::None),
         space::horizontal(),
         l.text(used_text(w))
-            .color(color(if old { theme::TEXT_MUTED } else { theme::TEXT }))
+            .color(color(if old { l.ink_muted() } else { l.ink() }))
             .wrapping(Wrapping::None),
     ]
     .align_y(Vertical::Center);
@@ -622,9 +622,9 @@ fn window_card<'a>(
         let id = BAR_IDS[i.min(BAR_IDS.len() - 1)];
         let share = fraction(used);
         let tone = if old {
-            theme::TEXT_MUTED
+            l.ink_muted()
         } else {
-            level_tone(w.level())
+            level_tone(l, w.level())
         };
         col = col.push(bar(l, id, share, tone, Length::Fill, BAR_H));
     }

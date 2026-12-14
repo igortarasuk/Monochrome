@@ -1,50 +1,54 @@
 use std::ops::Range;
 
-use crate::theme;
+use crate::theme::{self, Look};
 
 use mono_core::syntax::CLASSES;
 pub(crate) use mono_core::syntax::Span;
 
 pub(crate) const TEXT: u32 = theme::TEXT;
 
-pub(crate) fn name_color(name: &str) -> u32 {
+pub(crate) fn name_color(l: Look, name: &str) -> u32 {
+    let c = l.code();
     match name {
-        "text.title" => return theme::SYN_TYPE,
-        "text.literal" => return theme::SYN_STRING,
-        "variable.member" => return theme::SYN_PROPERTY,
+        "text.title" => return c.ty,
+        "text.literal" => return c.string,
+        "variable.member" => return c.property,
         _ => {}
     }
     match name.split('.').next() {
-        Some("keyword") => theme::SYN_KEYWORD,
-        Some("string") => theme::SYN_STRING,
-        Some("number" | "constant" | "boolean") => theme::SYN_NUMBER,
-        Some("type") => theme::SYN_TYPE,
-        Some("function" | "method") => theme::SYN_FUNCTION,
-        Some("property" | "field") => theme::SYN_PROPERTY,
-        Some("comment") => theme::SYN_COMMENT,
-        Some("punctuation" | "operator") => theme::SYN_PUNCT,
-        Some("tag") => theme::SYN_TAG,
-        Some("attribute") => theme::SYN_ATTRIBUTE,
-        _ => TEXT,
+        Some("keyword") => c.keyword,
+        Some("string") => c.string,
+        Some("number" | "constant" | "boolean") => c.number,
+        Some("type") => c.ty,
+        Some("function" | "method") => c.function,
+        Some("property" | "field") => c.property,
+        Some("comment") => c.comment,
+        Some("punctuation" | "operator") => c.punct,
+        Some("tag") => c.tag,
+        Some("attribute") => c.attribute,
+        _ => l.ink(),
     }
 }
 
-pub(crate) fn class_color(class: usize) -> u32 {
-    CLASSES.get(class).copied().map_or(TEXT, name_color)
+pub(crate) fn class_color(l: Look, class: usize) -> u32 {
+    CLASSES
+        .get(class)
+        .copied()
+        .map_or(l.ink(), |name| name_color(l, name))
 }
 
-pub(crate) fn segments(len: usize, spans: &[Span]) -> Vec<(Range<usize>, u32)> {
+pub(crate) fn segments(l: Look, len: usize, spans: &[Span]) -> Vec<(Range<usize>, u32)> {
     let mut out = Vec::with_capacity(spans.len() * 2 + 1);
     let mut pos = 0;
     for span in spans {
         if span.range.start > pos {
-            out.push((pos..span.range.start, TEXT));
+            out.push((pos..span.range.start, l.ink()));
         }
-        out.push((span.range.clone(), class_color(span.class)));
+        out.push((span.range.clone(), class_color(l, span.class)));
         pos = span.range.end;
     }
     if len > pos {
-        out.push((pos..len, TEXT));
+        out.push((pos..len, l.ink()));
     }
     out
 }
@@ -62,6 +66,7 @@ mod tests {
     fn segments_cover_whole_line() {
         let text = "let x = 1;";
         let segs = segments(
+            Look::DEFAULT,
             text.len(),
             &[
                 Span {
@@ -77,9 +82,9 @@ mod tests {
         assert_eq!(
             segs,
             vec![
-                (0..3, theme::SYN_KEYWORD),
+                (0..3, Look::DEFAULT.code().keyword),
                 (3..8, TEXT),
-                (8..9, theme::SYN_NUMBER),
+                (8..9, Look::DEFAULT.code().number),
                 (9..10, TEXT)
             ]
         );
@@ -88,43 +93,47 @@ mod tests {
     #[test]
     fn capture_names_map_to_the_syntax_palette() {
         let table = [
-            ("keyword", theme::SYN_KEYWORD),
-            ("keyword.control", theme::SYN_KEYWORD),
-            ("string", theme::SYN_STRING),
-            ("string.special", theme::SYN_STRING),
-            ("number", theme::SYN_NUMBER),
-            ("constant", theme::SYN_NUMBER),
-            ("constant.builtin", theme::SYN_NUMBER),
-            ("boolean", theme::SYN_NUMBER),
-            ("type", theme::SYN_TYPE),
-            ("type.builtin", theme::SYN_TYPE),
-            ("function", theme::SYN_FUNCTION),
-            ("function.method", theme::SYN_FUNCTION),
-            ("method", theme::SYN_FUNCTION),
-            ("property", theme::SYN_PROPERTY),
-            ("field", theme::SYN_PROPERTY),
-            ("variable.member", theme::SYN_PROPERTY),
-            ("comment", theme::SYN_COMMENT),
-            ("comment.doc", theme::SYN_COMMENT),
-            ("punctuation", theme::SYN_PUNCT),
-            ("punctuation.bracket", theme::SYN_PUNCT),
-            ("operator", theme::SYN_PUNCT),
-            ("tag", theme::SYN_TAG),
-            ("attribute", theme::SYN_ATTRIBUTE),
-            ("text.title", theme::SYN_TYPE),
-            ("text.literal", theme::SYN_STRING),
+            ("keyword", Look::DEFAULT.code().keyword),
+            ("keyword.control", Look::DEFAULT.code().keyword),
+            ("string", Look::DEFAULT.code().string),
+            ("string.special", Look::DEFAULT.code().string),
+            ("number", Look::DEFAULT.code().number),
+            ("constant", Look::DEFAULT.code().number),
+            ("constant.builtin", Look::DEFAULT.code().number),
+            ("boolean", Look::DEFAULT.code().number),
+            ("type", Look::DEFAULT.code().ty),
+            ("type.builtin", Look::DEFAULT.code().ty),
+            ("function", Look::DEFAULT.code().function),
+            ("function.method", Look::DEFAULT.code().function),
+            ("method", Look::DEFAULT.code().function),
+            ("property", Look::DEFAULT.code().property),
+            ("field", Look::DEFAULT.code().property),
+            ("variable.member", Look::DEFAULT.code().property),
+            ("comment", Look::DEFAULT.code().comment),
+            ("comment.doc", Look::DEFAULT.code().comment),
+            ("punctuation", Look::DEFAULT.code().punct),
+            ("punctuation.bracket", Look::DEFAULT.code().punct),
+            ("operator", Look::DEFAULT.code().punct),
+            ("tag", Look::DEFAULT.code().tag),
+            ("attribute", Look::DEFAULT.code().attribute),
+            ("text.title", Look::DEFAULT.code().ty),
+            ("text.literal", Look::DEFAULT.code().string),
             ("variable", TEXT),
             ("variable.builtin", TEXT),
             ("label", TEXT),
             ("", TEXT),
         ];
         for (name, want) in table {
-            assert_eq!(name_color(name), want, "{name}");
+            assert_eq!(name_color(Look::DEFAULT, name), want, "{name}");
         }
         for name in CLASSES {
-            assert_eq!(class_color(class(name)), name_color(name), "{name}");
+            assert_eq!(
+                class_color(Look::DEFAULT, class(name)),
+                name_color(Look::DEFAULT, name),
+                "{name}"
+            );
         }
-        assert_eq!(class_color(999), TEXT);
+        assert_eq!(class_color(Look::DEFAULT, 999), TEXT);
     }
 
     #[test]
@@ -134,15 +143,15 @@ mod tests {
         let colour_of = |line: usize, word: &str| {
             let text = source.lines().nth(line).unwrap();
             let at = text.find(word).unwrap();
-            segments(text.len(), &lines[line])
+            segments(Look::DEFAULT, text.len(), &lines[line])
                 .into_iter()
                 .find(|(r, _)| r.contains(&at))
                 .map(|(_, c)| c)
         };
-        assert_eq!(colour_of(0, "name"), Some(theme::SYN_PROPERTY));
-        assert_eq!(colour_of(0, "acme"), Some(theme::SYN_STRING));
-        assert_eq!(colour_of(1, "port"), Some(theme::SYN_PROPERTY));
-        assert_eq!(colour_of(1, "8080"), Some(theme::SYN_NUMBER));
-        assert_eq!(colour_of(2, "fast"), Some(theme::SYN_STRING));
+        assert_eq!(colour_of(0, "name"), Some(Look::DEFAULT.code().property));
+        assert_eq!(colour_of(0, "acme"), Some(Look::DEFAULT.code().string));
+        assert_eq!(colour_of(1, "port"), Some(Look::DEFAULT.code().property));
+        assert_eq!(colour_of(1, "8080"), Some(Look::DEFAULT.code().number));
+        assert_eq!(colour_of(2, "fast"), Some(Look::DEFAULT.code().string));
     }
 }

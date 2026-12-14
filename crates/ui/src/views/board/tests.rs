@@ -474,9 +474,9 @@ fn tones_and_words_cover_the_ladder_and_requests() {
         words,
         ["todo", "doing", "review", "merged", "deployed", "verified"]
     );
-    assert_eq!(stage_tone(Stage::Review), theme::MODIFIED);
-    assert_eq!(stage_tone(Stage::Merged), theme::ADDED);
-    assert_eq!(stage_tone(Stage::Deployed), theme::ACCENT);
+    assert_eq!(stage_tone(Look::DEFAULT, Stage::Review), theme::MODIFIED);
+    assert_eq!(stage_tone(Look::DEFAULT, Stage::Merged), theme::ADDED);
+    assert_eq!(stage_tone(Look::DEFAULT, Stage::Deployed), theme::ACCENT);
     assert_eq!(
         mr_look(MergeRequestState::Closed),
         ("closed", theme::REMOVED)

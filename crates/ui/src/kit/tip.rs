@@ -2,7 +2,7 @@ use iced::Element;
 use iced::widget::text::Wrapping;
 use iced::widget::{container, tooltip};
 
-use crate::theme::{self, Look, color};
+use crate::theme::{Look, color};
 
 const PAD: [f32; 2] = [4.0, 8.0];
 
@@ -19,7 +19,7 @@ pub(crate) fn tip_box<'a, M: 'a>(l: Look, tip: String) -> Element<'a, M> {
     container(
         l.text(tip)
             .size(l.meta())
-            .color(color(theme::TEXT))
+            .color(color(l.ink()))
             .wrapping(Wrapping::None),
     )
     .padding(PAD)

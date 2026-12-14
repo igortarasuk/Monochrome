@@ -1,3 +1,4 @@
+use crate::theme::Look;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -185,7 +186,7 @@ impl ProblemRow {
     }
 }
 
-fn outcome_text(status: Option<&ToolStatus>, count: usize) -> (String, u32) {
+fn outcome_text(l: Look, status: Option<&ToolStatus>, count: usize) -> (String, u32) {
     let counted = match count {
         0 => "no problems".to_owned(),
         1 => "1 problem".to_owned(),
@@ -194,11 +195,11 @@ fn outcome_text(status: Option<&ToolStatus>, count: usize) -> (String, u32) {
     match status {
         Some(ToolStatus::Skipped) => (
             "skipped: not found on the app's PATH".to_owned(),
-            theme::TEXT_MUTED,
+            l.ink_muted(),
         ),
-        Some(ToolStatus::Unsupported) => ("unsupported".to_owned(), theme::TEXT_MUTED),
+        Some(ToolStatus::Unsupported) => ("unsupported".to_owned(), l.ink_muted()),
         Some(ToolStatus::Failed(why)) => (format!("failed: {why}"), theme::ERROR),
-        Some(ToolStatus::Ran) | None => (counted, theme::TEXT_MUTED),
+        Some(ToolStatus::Ran) | None => (counted, l.ink_muted()),
     }
 }
 
@@ -213,7 +214,7 @@ pub(crate) fn problem_rows(
         if mine.is_empty() && status.is_none() {
             continue;
         }
-        let (text, tone) = outcome_text(status, mine.len());
+        let (text, tone) = outcome_text(Look::DEFAULT, status, mine.len());
         out.push(ProblemRow::Tool { tool, text, tone });
         out.extend(mine.into_iter().map(|d| ProblemRow::Item {
             rel: d.path.to_string_lossy().into_owned(),

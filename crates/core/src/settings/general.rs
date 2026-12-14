@@ -7,7 +7,8 @@ pub(super) const FONT_MAX: u16 = 32;
 pub(super) const OPACITY_MIN: u16 = 30;
 pub(super) const OPACITY_MAX: u16 = 100;
 pub(super) const OPACITY_DEFAULT: u16 = 70;
-pub(super) const THEMES: [&str; 2] = ["one", "black"];
+pub(super) const THEMES: [&str; 4] = ["graphite", "soft_black", "stone", "black"];
+pub(super) const CODE_COLOURS: [&str; 2] = ["muted", "vivid"];
 pub(super) const TRAILING: [&str; 3] = ["keep", "ensure", "strip"];
 pub(super) const DIFF_LAYOUTS: [&str; 2] = ["mirror", "stacked"];
 pub(super) const SOFT_WRAPS: [&str; 2] = ["editor_width", "none"];
@@ -17,6 +18,8 @@ pub(super) const FILE_ICON_SETS: [&str; 2] = ["material", "seti_grey"];
 pub(super) const EDITOR: Key<String> = Key::new(Setting::Editor, String::new);
 pub(super) const MORE_EDITORS: Key<Vec<String>> = Key::new(Setting::MoreEditors, Vec::new);
 pub(super) const THEME: Key<Theme> = Key::new(Setting::Theme, Theme::default_theme);
+pub(super) const CODE_COLOURS_KEY: Key<CodeColours> =
+    Key::new(Setting::CodeColours, CodeColours::default);
 pub(super) const GLASS: Key<bool> = Key::new(Setting::Glass, bool::default);
 pub(super) const GLASS_OPACITY: Key<u16> = Key::new(Setting::GlassOpacity, default_opacity);
 pub(super) const UI_FONT_SIZE: Key<u16> = Key::new(Setting::UiFontSize, default_ui_font);
@@ -65,18 +68,28 @@ fn default_mono_font() -> u16 {
     14
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
-    #[serde(alias = "grey")]
-    One,
+    Graphite,
+    SoftBlack,
+    #[serde(alias = "one", alias = "grey")]
+    Stone,
     Black,
 }
 
 impl Theme {
     fn default_theme() -> Self {
-        Theme::One
+        Theme::Graphite
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeColours {
+    #[default]
+    Muted,
+    Vivid,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +156,7 @@ impl LogLevel {
 pub struct GeneralSettings {
     pub editor: String,
     pub theme: Theme,
+    pub code_colours: CodeColours,
     pub glass: bool,
     pub glass_opacity: u16,
     pub ui_font_size: u16,
@@ -164,6 +178,7 @@ impl GeneralSettings {
         Ok(Self {
             editor: settings.get(&g, &EDITOR)?,
             theme: settings.get(&g, &THEME)?,
+            code_colours: settings.get(&g, &CODE_COLOURS_KEY)?,
             glass: settings.get(&g, &GLASS)?,
             glass_opacity: settings.get(&g, &GLASS_OPACITY)?,
             ui_font_size: settings.get(&g, &UI_FONT_SIZE)?,
@@ -200,6 +215,7 @@ impl GeneralSettings {
         let g = Scope::Global;
         settings.set(&g, &EDITOR, &self.editor)?;
         settings.set(&g, &THEME, &self.theme)?;
+        settings.set(&g, &CODE_COLOURS_KEY, &self.code_colours)?;
         settings.set(&g, &GLASS, &self.glass)?;
         settings.set(&g, &GLASS_OPACITY, &self.glass_opacity)?;
         settings.set(&g, &UI_FONT_SIZE, &self.ui_font_size)?;

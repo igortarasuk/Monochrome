@@ -191,11 +191,11 @@ impl Part {
         }
     }
 
-    fn fill(self) -> Color {
+    fn fill(self, l: Look) -> Color {
         match self {
             Part::Read => theme::alpha(theme::ACCENT, READ_ALPHA),
             Part::Written => theme::alpha(theme::ACCENT, WRITTEN_ALPHA),
-            Part::New => color(theme::TEXT_STRONG),
+            Part::New => color(l.ink_strong()),
             Part::Out => color(theme::UNTRACKED),
         }
     }
@@ -336,10 +336,10 @@ impl<M> canvas::Program<M> for Bar {
                     &lines,
                     canvas::Stroke::default()
                         .with_width(STRIPE)
-                        .with_color(part.fill()),
+                        .with_color(part.fill(l)),
                 );
             } else {
-                f.fill_rectangle(at, piece, part.fill());
+                f.fill_rectangle(at, piece, part.fill(l));
             }
             x += w;
         }
@@ -375,7 +375,7 @@ pub(crate) fn status_gauge<'a, M: Clone + 'a>(
         l.text(s)
             .size(l.meta())
             .font(theme::mono_font())
-            .color(color(theme::TEXT_MUTED))
+            .color(color(l.ink_muted()))
             .wrapping(Wrapping::None)
     };
     let mut parts: Vec<Element<'a, M>> = vec![
@@ -406,8 +406,8 @@ pub(crate) fn gauge_card<'a, M: 'a>(
             container(space())
                 .width(scaled(l, BAR_H))
                 .height(scaled(l, BAR_H))
-                .style(move |_| container::Style::default().background(part.fill())),
-            mono(format!("{} {}", part.label(), n), theme::TEXT_MUTED),
+                .style(move |_| container::Style::default().background(part.fill(l))),
+            mono(format!("{} {}", part.label(), n), l.ink_muted()),
         ]
         .spacing(4)
         .align_y(iced::alignment::Vertical::Center)
@@ -444,8 +444,8 @@ pub(crate) fn gauge_card<'a, M: 'a>(
     );
     let lines = column(kv.into_iter().map(|(k, v)| {
         row![
-            container(mono(k.to_owned(), theme::TEXT_FAINT)).width(key_w),
-            mono(v, theme::TEXT),
+            container(mono(k.to_owned(), l.ink_faint())).width(key_w),
+            mono(v, l.ink()),
         ]
         .into()
     }))
@@ -457,7 +457,7 @@ pub(crate) fn gauge_card<'a, M: 'a>(
             weight: iced::font::Weight::Semibold,
             ..theme::ui_font()
         })
-        .color(color(theme::TEXT_STRONG));
+        .color(color(l.ink_strong()));
     column![title, bar(l, g, (w, scaled(l, CARD_BAR_H))), legend, lines]
         .spacing(8)
         .into()
@@ -503,11 +503,12 @@ impl<M> canvas::Program<M> for Elapsed {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let l = self.look;
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill_text(canvas::Text {
             content: running_for(self.since, unix_ms()),
             position: Point::new(elapsed_right(self.look, bounds.width), bounds.height / 2.0),
-            color: color(theme::TEXT_FAINT),
+            color: color(l.ink_faint()),
             size: super::prose::work_size(self.look).into(),
             font: theme::mono_font(),
             align_x: iced::advanced::text::Alignment::Right,
@@ -574,9 +575,9 @@ pub(crate) fn question<'a, M: Clone + 'a>(
             .wrapping(Wrapping::WordOrGlyph)
     };
     let mut body = column![
-        meta(head, theme::TEXT_MUTED),
+        meta(head, l.ink_muted()),
         l.text(q.question.clone())
-            .color(color(theme::TEXT_STRONG))
+            .color(color(l.ink_strong()))
             .wrapping(Wrapping::WordOrGlyph),
     ]
     .spacing(span(l, 1) / 2.0);
@@ -593,7 +594,7 @@ pub(crate) fn question<'a, M: Clone + 'a>(
         };
         let mut option = column![pressed];
         if !o.description.trim().is_empty() {
-            option = option.push(meta(o.description.clone(), theme::TEXT_MUTED));
+            option = option.push(meta(o.description.clone(), l.ink_muted()));
         }
         body = body.push(option);
     }

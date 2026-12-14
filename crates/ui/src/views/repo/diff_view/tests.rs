@@ -54,7 +54,7 @@ fn pieces_split_syntax_runs_where_tints_start_and_end() {
         range: 0..3,
         class: 0,
     }];
-    let got = pieces("let x = 1;", &spans, &[(8..9, red)]);
+    let got = pieces(Look::DEFAULT, "let x = 1;", &spans, &[(8..9, red)]);
     let cuts: Vec<(Range<usize>, Option<Color>)> =
         got.iter().map(|(r, _, bg)| (r.clone(), *bg)).collect();
     assert_eq!(
@@ -62,9 +62,9 @@ fn pieces_split_syntax_runs_where_tints_start_and_end() {
         [(0..3, None), (3..8, None), (8..9, Some(red)), (9..10, None)]
     );
     assert_eq!(got[1].1, highlight::TEXT);
-    let odd = pieces("äx", &[], &[(1..3, red)]);
+    let odd = pieces(Look::DEFAULT, "äx", &[], &[(1..3, red)]);
     assert_eq!((odd.len(), odd[0].0.clone()), (1, 0..3));
-    assert!(pieces("", &[], &[]).is_empty());
+    assert!(pieces(Look::DEFAULT, "", &[], &[]).is_empty());
 }
 
 #[test]
@@ -592,7 +592,11 @@ fn a_tint_is_drawn_behind_the_text_not_as_a_span_background() {
         .position(|l| l.text == "line 6 changed")
         .unwrap();
     let d = drawn(c, ix, LineKind::Added);
-    assert!(line_spans(&d).iter().all(|s| s.highlight.is_none()));
+    assert!(
+        line_spans(Look::DEFAULT, &d)
+            .iter()
+            .all(|s| s.highlight.is_none())
+    );
     let tints = line_tints(c, ix, LineKind::Added);
     assert_eq!(tints.len(), 1);
     assert_eq!(&c.doc.lines[ix].text[tints[0].0.clone()], "changed");
@@ -808,9 +812,15 @@ fn the_marker_counts_the_chars_past_the_visible_edge_and_stays_in_its_cell() {
 
 #[test]
 fn changed_rows_take_the_semantic_palette_and_doc_12_alphas() {
-    assert_eq!(number_tone(LineKind::Added), theme::ADDED);
-    assert_eq!(number_tone(LineKind::Removed), theme::REMOVED);
-    assert_eq!(number_tone(LineKind::Context), theme::TEXT_FAINT);
+    assert_eq!(number_tone(Look::DEFAULT, LineKind::Added), theme::ADDED);
+    assert_eq!(
+        number_tone(Look::DEFAULT, LineKind::Removed),
+        theme::REMOVED
+    );
+    assert_eq!(
+        number_tone(Look::DEFAULT, LineKind::Context),
+        theme::TEXT_FAINT
+    );
     assert_eq!(
         line_bg(LineKind::Added),
         Some(theme::alpha(theme::ADDED, 0.14))

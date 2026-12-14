@@ -2,6 +2,7 @@ use mono_core::syntax::{self, Lang};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 use crate::highlight;
+use crate::theme::Look;
 
 pub(crate) const MAX_BLOCKS: usize = 2000;
 pub(crate) const MAX_DEPTH: usize = 32;
@@ -452,7 +453,7 @@ fn code_block(lang: Option<String>, code: &str, room: usize) -> Block {
         .split('\n')
         .enumerate()
         .map(|(ix, line)| match spans.as_ref().and_then(|s| s.get(ix)) {
-            Some(spans) => highlight::segments(line.len(), spans)
+            Some(spans) => highlight::segments(Look::DEFAULT, line.len(), spans)
                 .into_iter()
                 .filter_map(|(r, c)| Some((untab(line.get(r)?), c)))
                 .collect(),
