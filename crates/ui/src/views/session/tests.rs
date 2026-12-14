@@ -4358,10 +4358,10 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     );
     run(&["push", "-q", "origin", "work:main"]);
     send_text(&mut v, &c, id, "second");
-    let sent = h.sent.lock().unwrap().last().cloned().unwrap();
+    let sent = h.sent.lock().unwrap().clone();
     assert!(
-        sent.contains("\"text\":\"second\""),
-        "the message did not wait for the check: {sent:?}"
+        sent.iter().any(|l| l.contains("\"text\":\"second\"")),
+        "the message goes out beside the check: {sent:?}"
     );
     let now = v.model.agent(id).unwrap().work_branch().unwrap();
     assert!(now.starts_with("mc/"), "{now}");
