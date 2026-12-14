@@ -8,6 +8,11 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Ctrl+Insert copies in the composer and the new-session prompt; Shift+Insert pastes in the
+  new-session prompt too.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added
