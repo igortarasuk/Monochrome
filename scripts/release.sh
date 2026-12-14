@@ -51,6 +51,6 @@ PY
 
 cargo update --workspace --quiet
 git add Cargo.toml Cargo.lock CHANGELOG.md
-git commit -m "release: v$version"
+git commit -m "build: release v$version"
 git tag -a "v$version" -m "v$version"
 echo "Tagged v$version. Push with: git push origin main v$version"
