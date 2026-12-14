@@ -10,6 +10,9 @@ a minor release can contain breaking changes.
 
 ### Added
 
+- Settings → General offers four themes: Graphite (new default), Soft black, Stone and Black, and a
+  separate Editor colours choice: Muted (new default) or Vivid. Graphite is a neutral grey without
+  the brown tint, Soft black softens the glare of black; a theme chosen before stays chosen.
 - Ctrl+Insert copies in the composer and the new-session prompt; Shift+Insert pastes in the
   new-session prompt too.
 
