@@ -1756,7 +1756,14 @@ fn a_stored_row_says_what_it_works_on_and_the_branch_it_works_in() {
         .iter()
         .position(|r| r.key == RowKey::Stored(own))
         .unwrap();
-    let el = crate::views::repo::sessions::row_view(Look::DEFAULT, &rows[r], 600.0, false, 7, None);
+    let el = crate::views::repo::sessions::tests::row_view(
+        Look::DEFAULT,
+        &rows[r],
+        600.0,
+        false,
+        7,
+        None,
+    );
     let mut ui = crate::testing::simulator(el);
     assert!(ui.find(want).is_ok(), "the title on the row");
     let foot = ui.find(|c: Candidate<'_>| match c {
