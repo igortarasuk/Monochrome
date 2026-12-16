@@ -702,6 +702,11 @@ impl SessionModel {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_gate_notice_for_test(&mut self, text: &str) {
+        self.gate_notice = Some(text.to_owned());
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_session_for_test(&mut self, id: TabId, s: SessionId) {
         if let Some(a) = self.agent_mut(id) {
             a.session = Some(s);

@@ -230,14 +230,24 @@ impl SessionView {
             },
         };
         let strip = block::block(l, Level::Bar, self.strip(l, lead, docked)).width(Length::Fill);
-        let mut page = column![strip].spacing(block::GAP);
+        let mut notices = column![].spacing(block::GAP);
+        let mut any = false;
         if let Some(text) = &m.gate_notice {
-            page = page.push(gate_notice(l, text));
+            notices = notices.push(gate_notice(l, text));
+            any = true;
         }
         if let Some(r) = self.refused.as_ref().filter(|r| m.tab(r.tab).is_some()) {
-            page = page.push(refused_notice(l, r));
+            notices = notices.push(refused_notice(l, r));
+            any = true;
         }
-        page.push(body).height(Length::Fill).into()
+        let gap = |on: bool| iced::Padding::ZERO.top(if on { block::GAP } else { 0.0 });
+        column![
+            strip,
+            notices.padding(gap(any)),
+            container(body).padding(gap(true)).height(Length::Fill)
+        ]
+        .height(Length::Fill)
+        .into()
     }
 
     fn strip(&self, l: Look, lead: Option<Lead>, docked: bool) -> Element<'_, Msg> {
@@ -362,16 +372,17 @@ impl SessionView {
         tallest: f32,
     ) -> Element<'a, Msg> {
         let id = t.id;
-        let mut col = column![];
+        let mut above = column![];
         if let RunState::Failed(why) = &a.state {
-            col = col.push(notice(l, why));
+            above = above.push(notice(l, why));
         }
         if let RunState::Refused(why) = &a.state {
-            col = col.push(refusal(l, why));
+            above = above.push(refusal(l, why));
         }
         if let Some(line) = &a.refused {
-            col = col.push(lost_line(l, line));
+            above = above.push(lost_line(l, line));
         }
+        let mut col = column![above];
         let laid = &a.laid;
         let own = self.list_of(id);
         let list = own.view_sparse(

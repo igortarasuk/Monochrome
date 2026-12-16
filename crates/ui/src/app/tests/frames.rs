@@ -693,3 +693,61 @@ fn narration_mid_turn_leaves_the_live_work_open() {
         last = seen.2;
     }
 }
+
+#[test]
+fn a_line_appearing_above_the_transcript_keeps_its_place() {
+    use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_to};
+    let (mut app, _rt, id) = long_transcript();
+    let session = mono_core::domain::SessionId::new();
+    let page = &mut project(&mut app, id).session_page;
+    let tab = page.model.active.unwrap();
+    page.model.set_session_for_test(tab, session);
+    let mut r = renderer();
+    let mut left = Left::default();
+    let cache = landed(&mut app, &mut r, &mut left, id);
+    let mid = AbsoluteOffset {
+        x: None,
+        y: Some(1000.0),
+    };
+    left.ops
+        .push(Box::new(scroll_to(Id::new(session::TRANSCRIPT_LIST), mid)));
+    let ((before, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
+    assert!((before - 1000.0).abs() < 1.0, "scrolled: {before}");
+    let lost = session::Msg::LeasesLost(vec![(session.0.to_string(), "taken elsewhere".into())]);
+    let lost = Message::Project(id, repo::Msg::Session(lost));
+    let ((after, ..), _) = settle(&mut app, &mut r, &mut left, cache, vec![lost]);
+    let row = app.look.row_h();
+    assert!(
+        (after - before).abs() < 2.0 * row,
+        "the same first row: {before} → {after}"
+    );
+}
+
+#[test]
+fn a_notice_appearing_over_the_session_page_keeps_the_transcripts_place() {
+    use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_to};
+    let (mut app, _rt, id) = long_transcript();
+    let mut r = renderer();
+    let mut left = Left::default();
+    let cache = landed(&mut app, &mut r, &mut left, id);
+    let mid = AbsoluteOffset {
+        x: None,
+        y: Some(1000.0),
+    };
+    left.ops
+        .push(Box::new(scroll_to(Id::new(session::TRANSCRIPT_LIST), mid)));
+    let ((before, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
+    assert!((before - 1000.0).abs() < 1.0, "scrolled: {before}");
+    project(&mut app, id)
+        .session_page
+        .model
+        .set_gate_notice_for_test("the gateway is not shown");
+    let ((shown, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
+    let close = Message::Project(id, repo::Msg::Session(session::Msg::GateNoticeClose));
+    let ((closed, ..), _) = settle(&mut app, &mut r, &mut left, cache, vec![close]);
+    let row = app.look.row_h();
+    assert!(
+        (shown - before).abs() < 2.0 * row && (closed - before).abs() < 2.0 * row,
+        "the same first row: {before} → {shown} → {closed}"
+    );
+}
