@@ -19,6 +19,7 @@ struct State {
     anchor: Option<Caret>,
     head: Option<Caret>,
     dragging: bool,
+    pointer: Option<Point>,
     all: u64,
 }
 
@@ -166,6 +167,64 @@ fn x_at(l: Look, fit: &transcript::prose::Fit, laid: &Laid, row: usize, col: usi
     }
 }
 
+struct Edge {
+    by: f32,
+    found: Option<f32>,
+}
+
+impl Operation for Edge {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        if self.found.is_none() {
+            operate(self);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        _: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        at: Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if self.found.is_some() {
+            return;
+        }
+        let max = (content.height - bounds.height).max(0.0);
+        let now = (at.y + self.by).clamp(0.0, max);
+        if (now - at.y).abs() > f32::EPSILON {
+            state.scroll_by(
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: 0.0,
+                    y: now - at.y,
+                },
+                bounds,
+                content,
+            );
+        }
+        self.found = Some(now);
+    }
+}
+
+const EDGE_STEP: (f32, f32, f32) = (0.5, 2.0, 60.0);
+
+fn edge_step(bounds: Rectangle, p: Point) -> f32 {
+    let (k, low, high) = EDGE_STEP;
+    let past = if p.y < bounds.y {
+        p.y - bounds.y
+    } else if p.y > bounds.y + bounds.height {
+        p.y - bounds.y - bounds.height
+    } else {
+        return 0.0;
+    };
+    past.signum() * (past.abs() * k).clamp(low, high)
+}
+
+fn inside(bounds: Rectangle, p: Point) -> Point {
+    let bottom = bounds.y + (bounds.height - 1.0).max(0.0);
+    Point::new(p.x, p.y.clamp(bounds.y, bottom))
+}
+
 impl Select<'_> {
     fn state<'s>(&self, tree: &'s mut Tree) -> &'s mut State {
         let s = tree.state.downcast_mut::<State>();
@@ -254,13 +313,43 @@ impl Widget<Msg, iced::Theme, Renderer> for Select<'_> {
             viewport,
         );
         let bounds = layout.bounds();
-        let (l, laid, offset, row_h) = (self.look, self.laid, self.offset, self.row_h);
+        let held = {
+            let s = self.state(tree);
+            s.pointer.filter(|_| s.dragging)
+        };
+        let by = match (event, held) {
+            (Event::Window(iced::window::Event::RedrawRequested(_)), Some(p)) => {
+                edge_step(bounds, p)
+            }
+            _ => 0.0,
+        };
+        let mut edge = Edge { by, found: None };
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, &mut edge);
+        let (l, laid, row_h) = (self.look, self.laid, self.row_h);
+        let offset = edge.found.unwrap_or(self.offset);
+        let scrolls = edge.found.is_some();
         let at = |p: Point| {
+            let p = if scrolls { inside(bounds, p) } else { p };
             let rel = Point::new(p.x - bounds.x, p.y - bounds.y);
             caret_at(l, laid, rel, offset, row_h)
         };
         let captured = shell.is_event_captured();
         let state = self.state(tree);
+        if let Some(p) = held {
+            match event {
+                Event::Window(iced::window::Event::RedrawRequested(_)) if by != 0.0 => {
+                    state.head = Some(at(p));
+                    shell.request_redraw();
+                }
+                Event::Mouse(mouse::Event::WheelScrolled { .. }) => {
+                    state.head = Some(at(p));
+                    shell.request_redraw();
+                }
+                _ => {}
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.anchor = None;
@@ -272,6 +361,7 @@ impl Widget<Msg, iced::Theme, Renderer> for Select<'_> {
                     state.anchor = Some(at(p));
                     state.head = state.anchor;
                     state.dragging = true;
+                    state.pointer = Some(p);
                     shell.request_redraw();
                 }
             }
@@ -302,10 +392,12 @@ impl Widget<Msg, iced::Theme, Renderer> for Select<'_> {
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) if state.dragging => {
                 state.head = Some(at(*position));
+                state.pointer = Some(*position);
                 shell.request_redraw();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.dragging => {
                 state.dragging = false;
+                state.pointer = None;
                 match (state.anchor, state.head) {
                     (Some(a), Some(b)) if a != b => {
                         shell.publish(Msg::Copy(selected_text(laid, a, b)));

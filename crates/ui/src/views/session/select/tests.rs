@@ -314,3 +314,62 @@ fn selection_spans_measure_only_the_rows_on_screen() {
     assert!(whole[0].1 > whole[1].1, "the first row starts at its caret");
     assert!(whole[2].2 < whole[1].2, "the last row ends at its caret");
 }
+
+fn many_rows(n: usize) -> Laid {
+    let line = |i: usize| Row::Line {
+        text: format!("line {i}"),
+        tone: Tone::Plain,
+        indent: false,
+        cont: false,
+    };
+    Laid {
+        rows: (0..n).map(line).collect(),
+        ..Laid::default()
+    }
+}
+
+#[test]
+fn a_drag_past_the_bottom_edge_scrolls_and_selects_the_rows_below() {
+    let l = Look::DEFAULT;
+    let laid = many_rows(200);
+    let mut list = crate::widgets::virtual_list::VirtualList::new("drag-edge", 20.0);
+    list.scrolled(crate::widgets::virtual_list::Port {
+        offset: 0.0,
+        height: 100.0,
+        width: 300.0,
+        content: 4000.0,
+    });
+    let rows = list.view(
+        laid.rows.len(),
+        |ix| text(row_text(&laid, ix)).height(20.0).into(),
+        |_| Msg::Unsplit,
+    );
+    let el = select(3, &laid, (0.0, 20.0), l, rows);
+    let mut u = Simulator::with_size(crate::testing::settings(), Size::new(300.0, 100.0), el);
+    let start = Point::new(x_of(l, &laid, 0, 0.0), 5.0);
+    let below = Point::new(x_of(l, &laid, 0, 3.0), 160.0);
+    u.point_at(start);
+    let _ = u.simulate([
+        Event::Mouse(mouse::Event::CursorMoved { position: start }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+    ]);
+    u.point_at(below);
+    let _ = u.simulate([Event::Mouse(mouse::Event::CursorMoved { position: below })]);
+    let frame = || {
+        Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ))
+    };
+    for _ in 0..10 {
+        let _ = u.simulate([frame()]);
+    }
+    let _ = u.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left,
+    ))]);
+    let got = copies(u);
+    let picked = got.last().cloned().unwrap_or_default();
+    assert!(
+        picked.lines().count() > 10 && picked.starts_with("line 0"),
+        "{got:?}"
+    );
+}
