@@ -362,7 +362,12 @@ impl SessionView {
             .active
             .filter(|id| self.model.tab(*id).is_some_and(|t| self.shows(t)));
         if active.is_none() {
-            self.model.active = self.model.tabs.iter().find(|t| self.shows(t)).map(|t| t.id);
+            self.model.active = self
+                .model
+                .tabs
+                .iter()
+                .find(|t| !t.hidden && self.shows(t))
+                .map(|t| t.id);
         }
     }
 
@@ -546,8 +551,11 @@ impl SessionView {
                 Vec::new()
             }
             Msg::Close(id) => {
-                self.forget(id);
-                self.model.close(id)
+                let fx = self.model.close(id);
+                if self.model.tab(id).is_none() {
+                    self.forget(id);
+                }
+                fx
             }
             Msg::Split(axis) => {
                 self.split_list.forget_width();

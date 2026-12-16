@@ -839,6 +839,11 @@ fn closing_an_agent_tab_retires_its_worktree_once() {
     };
     m.set_worktree(id, w.clone());
     assert!(m.live_sessions().is_empty(), "no stored row in this model");
+    let done = event(SessionEvent::Done {
+        success: true,
+        text: String::new(),
+    });
+    let _ = m.agent_out(id, 1, 1, Instant::now(), done);
     let fx = m.close(id);
     let retired: Vec<&OwnWorktree> = fx
         .iter()
@@ -1626,6 +1631,16 @@ fn an_ended_conversation_is_learned_from_before_its_worktree_retires() {
     a.cwd = Some(w.path.clone());
     m.set_worktree(id, w.clone());
     m.agent_mut(id).unwrap().learn_due = true;
+    let _ = m.agent_out(
+        id,
+        1,
+        1,
+        Instant::now(),
+        event(SessionEvent::Done {
+            success: true,
+            text: String::new(),
+        }),
+    );
     let fx = m.close(id);
     assert!(matches!(fx.first(), Some(Effect::Finish { .. })), "{fx:?}");
     let learn = fx.iter().find_map(|e| match e {
@@ -1659,6 +1674,16 @@ fn a_run_without_a_message_from_the_engineer_learns_nothing() {
     let a = m.agent_mut(id).unwrap();
     a.recorder = Some(Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap());
     a.resume_id = Some("sess_0001".into());
+    let _ = m.agent_out(
+        id,
+        1,
+        1,
+        Instant::now(),
+        event(SessionEvent::Done {
+            success: true,
+            text: String::new(),
+        }),
+    );
     let fx = m.close(id);
     assert!(matches!(fx.first(), Some(Effect::Finish { .. })), "{fx:?}");
     assert!(!fx.iter().any(|e| matches!(e, Effect::Learn(_))), "{fx:?}");
@@ -2303,4 +2328,43 @@ fn stopping_a_running_command_tells_the_agent_why_and_only_for_that_command() {
         None,
         "an ended command has no buttons"
     );
+}
+
+#[test]
+fn closing_a_working_agent_hides_its_tab_and_keeps_it_running() {
+    let (mut m, id, _rx) = running();
+    m.new_shell();
+    let shell = m.active.unwrap();
+    m.select(id);
+    let fx = m.close(id);
+    assert!(fx.is_empty(), "nothing stops: {fx:?}");
+    assert_eq!(m.active, Some(shell), "a visible tab takes its place");
+    let a = m.agent(id).expect("the tab is kept");
+    assert_eq!(a.state, RunState::Running);
+    assert!(a.link.is_some(), "the agent still runs");
+    let live = m.live();
+    assert!(
+        live.iter().any(|t| t.tab == id && t.hidden),
+        "listed as hidden"
+    );
+    m.select(id);
+    assert_eq!(m.active, Some(id));
+    assert!(!m.tab(id).unwrap().hidden, "opening it shows the tab again");
+}
+
+#[test]
+fn closing_an_idle_agent_still_ends_it() {
+    let (mut m, id, _rx) = running();
+    let _ = m.agent_out(
+        id,
+        1,
+        1,
+        Instant::now(),
+        event(SessionEvent::Done {
+            success: true,
+            text: String::new(),
+        }),
+    );
+    let _ = m.close(id);
+    assert!(m.tab(id).is_none(), "an idle agent closes as before");
 }

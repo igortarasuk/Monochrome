@@ -84,7 +84,7 @@ impl App {
                     .model
                     .live()
                     .into_iter()
-                    .filter(|t| t.working && v.session_page.shows_id(t.tab))
+                    .filter(|t| (t.working || t.hidden) && v.session_page.shows_id(t.tab))
                     .map(move |t| projects::working::Working {
                         repo: *repo,
                         tab: t.tab,

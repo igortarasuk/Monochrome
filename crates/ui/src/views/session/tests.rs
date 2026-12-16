@@ -2321,6 +2321,13 @@ fn each_tab_keeps_its_place_and_a_new_one_opens_at_its_end() {
     settle(&mut v, &c, vec![Msg::Select(b)]);
     assert!(v.follow, "b was left at its end");
     assert_eq!(v.list.offset(), end_of(&v, b));
+    let done = SessionEvent::Done {
+        success: true,
+        text: String::new(),
+    };
+    let at = std::time::Instant::now();
+    let done = Msg::Agent(a, 1, 201, at, super::agent::Out::Event(done));
+    settle(&mut v, &c, vec![done]);
     settle(&mut v, &c, vec![Msg::Close(a)]);
     assert!(
         !v.states.contains_key(&a),
@@ -2919,6 +2926,13 @@ fn closing_a_tab_leaves_no_view_state_of_it_behind() {
     v.asking = Some(id);
     v.cache_asking = Some(id);
     v.set_composer(other, text_editor::Content::new());
+    let done = SessionEvent::Done {
+        success: true,
+        text: String::new(),
+    };
+    let at = std::time::Instant::now();
+    let done = Msg::Agent(id, 1, 2, at, super::agent::Out::Event(done));
+    settle(&mut v, &c, vec![done]);
     settle(&mut v, &c, vec![Msg::Close(id)]);
     assert!(!v.states.contains_key(&id), "nothing of the tab is kept");
     assert!(v.states.contains_key(&other), "the other tab keeps its own");

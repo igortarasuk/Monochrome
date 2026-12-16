@@ -253,7 +253,11 @@ impl SessionView {
     fn strip(&self, l: Look, lead: Option<Lead>, docked: bool) -> Element<'_, Msg> {
         let m = &self.model;
         let shell_on = !lead.is_some_and(|x| x.on);
-        let shown: Vec<&Tab> = m.tabs.iter().filter(|t| self.shows(t)).collect();
+        let shown: Vec<&Tab> = m
+            .tabs
+            .iter()
+            .filter(|t| !t.hidden && self.shows(t))
+            .collect();
         let face = m.face;
         let fitted = iced::widget::responsive(move |size| {
             let chrome = |t: &Tab| tab_chrome(l) + mouse_chip(l, t);

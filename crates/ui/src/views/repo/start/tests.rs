@@ -54,6 +54,7 @@ fn live(tab: TabId, session: Option<SessionId>, working: bool) -> Live {
             RunState::Stopped
         },
         working,
+        hidden: false,
         question: false,
         avatar: if working {
             avatar::State::Working

@@ -68,6 +68,7 @@ pub(crate) struct Tab {
     pub(crate) id: TabId,
     pub(crate) title: String,
     pub(crate) kind: Kind,
+    pub(crate) hidden: bool,
 }
 
 #[derive(Debug)]
@@ -180,6 +181,7 @@ pub(crate) struct Live {
     pub(crate) profile: Option<String>,
     pub(crate) state: RunState,
     pub(crate) working: bool,
+    pub(crate) hidden: bool,
     pub(crate) question: bool,
     pub(crate) avatar: avatar::State,
     pub(crate) face: Face,
@@ -244,7 +246,12 @@ impl SessionModel {
     fn add(&mut self, title: String, kind: Kind) -> TabId {
         let id = self.next;
         self.next += 1;
-        self.tabs.push(Tab { id, title, kind });
+        self.tabs.push(Tab {
+            id,
+            title,
+            kind,
+            hidden: false,
+        });
         self.active = Some(id);
         self.second = false;
         id
@@ -303,9 +310,10 @@ impl SessionModel {
     }
 
     pub(super) fn select(&mut self, id: TabId) {
-        if self.tab(id).is_none() {
+        let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else {
             return;
-        }
+        };
+        t.hidden = false;
         match self.split {
             Some((_, other)) if other == id => self.second = true,
             _ if self.active == Some(id) => self.second = false,
@@ -330,6 +338,45 @@ impl SessionModel {
         let Some(ix) = self.tabs.iter().position(|t| t.id == id) else {
             return Vec::new();
         };
+        let working = matches!(
+            &self.tabs[ix].kind,
+            Kind::Agent(a) if a.link.is_some()
+                && matches!(a.state, RunState::Starting | RunState::Running)
+        );
+        let fx = if working {
+            self.tabs[ix].hidden = true;
+            Vec::new()
+        } else {
+            self.end_tab(id, ix)
+        };
+        if self.split.is_some_and(|(_, other)| other == id) {
+            self.drop_split();
+        }
+        if self.active == Some(id) {
+            let next = self.drop_split();
+            self.active = next.or_else(|| self.neighbour(id, ix));
+            if let Some(now) = self.active {
+                self.see(now);
+            }
+        }
+        if matches!(self.focus, Focus::Terminal(f) if f == id) {
+            self.focus = Focus::None;
+        }
+        if self.tabs.iter().all(|t| t.hidden) {
+            self.zoomed = false;
+        }
+        fx
+    }
+
+    fn neighbour(&self, id: TabId, ix: usize) -> Option<TabId> {
+        let open = |t: &&Tab| !t.hidden && t.id != id;
+        let after = self.tabs.iter().skip(ix).find(open);
+        after
+            .or_else(|| self.tabs.iter().take(ix).rev().find(open))
+            .map(|t| t.id)
+    }
+
+    fn end_tab(&mut self, id: TabId, ix: usize) -> Vec<Effect> {
         let mut fx = self.stop(id);
         let mut tab = self.tabs.remove(ix);
         if let Kind::Agent(a) = &mut tab.kind
@@ -349,25 +396,6 @@ impl SessionModel {
         {
             h.kill();
         }
-        if self.split.is_some_and(|(_, other)| other == id) {
-            self.drop_split();
-        }
-        if self.active == Some(id) {
-            let next = self.drop_split();
-            self.active = next.or_else(|| {
-                let ix = ix.min(self.tabs.len().saturating_sub(1));
-                self.tabs.get(ix).map(|t| t.id)
-            });
-            if let Some(now) = self.active {
-                self.see(now);
-            }
-        }
-        if matches!(self.focus, Focus::Terminal(f) if f == id) {
-            self.focus = Focus::None;
-        }
-        if self.tabs.is_empty() {
-            self.zoomed = false;
-        }
         fx
     }
 
@@ -376,7 +404,13 @@ impl SessionModel {
             return vec![self.new_shell()];
         };
         self.second = false;
-        if let Some(other) = self.tabs.iter().map(|t| t.id).find(|t| *t != active) {
+        if let Some(other) = self
+            .tabs
+            .iter()
+            .filter(|t| !t.hidden)
+            .map(|t| t.id)
+            .find(|t| *t != active)
+        {
             self.split = Some((axis, other));
             self.see(other);
             return Vec::new();
@@ -619,6 +653,7 @@ impl SessionModel {
                     profile: a.profile.clone(),
                     state: a.state.clone(),
                     working: matches!(a.state, RunState::Starting | RunState::Running),
+                    hidden: t.hidden,
                     question: a.question_pending(),
                     avatar: a.avatar_state(),
                     face: self.face,
