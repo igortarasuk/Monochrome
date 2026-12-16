@@ -248,7 +248,7 @@ impl ProjectsView {
         };
         col = col.push(kit::section::section_label(l, "Projects", Some(trailing)));
         col = col.push(container(body).height(Length::Fill));
-        if let Some(w) = working::section(l, working, &self.working_list) {
+        if let Some(w) = working::section(l, working, &self.working_list, width) {
             col = col.push(w);
         }
         if let Some(n) = m.notice() {
