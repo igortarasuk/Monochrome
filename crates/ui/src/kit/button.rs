@@ -52,6 +52,38 @@ fn icon_face<'a, M: 'a>(
         .on_press_maybe(press)
 }
 
+pub(crate) fn hold_icon<'a, M: Clone + 'a>(
+    l: Look,
+    icon: Ui,
+    active: bool,
+    down: Option<M>,
+) -> Element<'a, M> {
+    let status = if down.is_some() || active {
+        button::Status::Active
+    } else {
+        button::Status::Disabled
+    };
+    let face = container(ui::bare(icon, l.icon()))
+        .center(l.ctrl())
+        .style(move |_| {
+            let s = style(l, active, status);
+            container::Style {
+                text_color: Some(s.text_color),
+                background: s.background,
+                border: s.border,
+                ..container::Style::default()
+            }
+        });
+    let area = iced::widget::mouse_area(face);
+    match down {
+        Some(m) => area
+            .on_press(m)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+        None => area.into(),
+    }
+}
+
 pub(crate) fn icon_button<'a, M: Clone + 'a>(
     l: Look,
     icon: Ui,

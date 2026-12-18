@@ -5828,3 +5828,33 @@ fn a_session_waiting_for_approval_gets_a_card_and_the_bell_lists_what_happened()
     assert_eq!(app.alerts.feed.unread(), 0);
     assert!(!app.alerts.bell, "the list closes on a pick");
 }
+
+#[test]
+fn a_left_release_a_space_release_or_a_lost_focus_ends_a_held_dictation() {
+    use iced::keyboard::{self, Key, key};
+    use iced::mouse;
+    let ends = |e| {
+        matches!(
+            super::dictation_release(e, iced::event::Status::Ignored, iced::window::Id::unique()),
+            Some(Message::DictationReleased)
+        )
+    };
+    let released = |k: Key| {
+        iced::Event::Keyboard(keyboard::Event::KeyReleased {
+            key: k.clone(),
+            modified_key: k,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::CTRL,
+        })
+    };
+    assert!(ends(iced::Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left
+    ))));
+    assert!(ends(released(Key::Named(key::Named::Space))));
+    assert!(ends(iced::Event::Window(iced::window::Event::Unfocused)));
+    assert!(!ends(iced::Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Right
+    ))));
+    assert!(!ends(released(Key::Named(key::Named::Control))));
+}

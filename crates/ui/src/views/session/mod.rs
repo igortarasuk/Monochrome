@@ -657,7 +657,9 @@ impl SessionView {
             Msg::Slash(id, act) => return self.slash_msg(id, act),
             Msg::Paste(id) => return Self::paste(id, ctx),
             Msg::Pasted(id, got) => return self.pasted(id, got, ctx),
-            Msg::Dictate(id) => return self.dictate(id, ctx),
+            Msg::DictateDown(id) => return self.dictate_down(id, ctx),
+            Msg::DictateUp(id) => return self.dictate_up(id, ctx),
+            Msg::DictateTick(id) => return self.dictate_tick(id, ctx),
             Msg::DictateStarted(id, got) => return self.dictate_started(id, got, ctx),
             Msg::Dictated(id, got) => return self.dictated(id, got, ctx),
             Msg::PasteText(id, text) => {

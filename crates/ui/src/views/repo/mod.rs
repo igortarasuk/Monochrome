@@ -806,6 +806,10 @@ impl RepoView {
         self.history_list.row_height()
     }
 
+    pub(crate) fn holding(&self) -> Option<crate::views::session::model::TabId> {
+        self.session_page.holding()
+    }
+
     pub(crate) fn follow(&mut self, look: Look) {
         for l in [
             &mut self.tree_list,

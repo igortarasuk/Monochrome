@@ -61,6 +61,7 @@ enum Message {
     Approval(crate::views::session::Shared<mono_agents::approver::Note>),
     Backend(String),
     Frame(std::time::Instant),
+    DictationReleased,
     PaletteInput(String),
     PaletteScrolled(crate::widgets::virtual_list::Port),
     Shade,
@@ -319,11 +320,32 @@ impl App {
         if self.hud.visible() {
             subs.push(iced::window::frames().map(Message::Frame));
         }
+        if self.projects.values().any(|v| v.holding().is_some()) {
+            subs.push(iced::event::listen_with(dictation_release));
+        }
         if self.splitter.dragging() || self.rail_splitter.dragging() {
             subs.push(iced::event::listen_with(window::drag_event));
         }
         Subscription::batch(subs)
     }
+}
+
+fn dictation_release(
+    event: iced::Event,
+    _: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    use iced::keyboard::{self, Key, key::Named};
+    use iced::mouse;
+    let ends = match event {
+        iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
+            key == Key::Named(Named::Space)
+        }
+        iced::Event::Mouse(mouse::Event::ButtonReleased(button)) => button == mouse::Button::Left,
+        iced::Event::Window(iced::window::Event::Unfocused) => true,
+        _ => false,
+    };
+    ends.then_some(Message::DictationReleased)
 }
 
 #[cfg(test)]

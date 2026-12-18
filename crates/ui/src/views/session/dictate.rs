@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use iced::Task;
 use mono_agents::speech::{self, Recorder};
@@ -6,28 +7,53 @@ use mono_agents::speech::{self, Recorder};
 use super::model::TabId;
 use super::{Ctx, Msg, SessionView, Shared};
 
-pub(super) const DICTATE_TIP: &str = "Dictate: click to record, click again to insert the text";
-pub(super) const STOP_TIP: &str = "Stop and insert the text (Esc cancels)";
+pub(super) const DICTATE_TIP: &str =
+    "Dictate: hold to record, release to insert the text (Ctrl+Space)";
+pub(super) const RECORDING_TIP: &str = "Recording: release to insert the text, Esc cancels";
 pub(super) const HEARING_TIP: &str = "Turning the recording into text";
-pub(super) const RECORDING: &str = "recording · Esc cancels";
 pub(super) const HEARING: &str = "transcribing…";
 pub(super) const NO_RECORDER: &str = "pw-record is not on PATH; dictation records through PipeWire";
 pub(super) const HEARD_NOTHING: &str = "Dictation heard nothing.";
 const LOST: &str = "the dictation job stopped";
+pub(super) const TICK: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub(super) enum Dictation {
     #[default]
     Idle,
-    Starting,
-    Recording(Shared<Recorder>),
+    Starting {
+        released: bool,
+    },
+    Recording {
+        rec: Shared<Recorder>,
+        since: Instant,
+    },
     Hearing,
+}
+
+pub(super) fn recording_line(took: Duration) -> String {
+    let s = took.as_secs();
+    format!(
+        "● {}:{:02} · release to insert · Esc cancels",
+        s / 60,
+        s % 60
+    )
 }
 
 impl SessionView {
     pub(super) fn dictation(&self, id: TabId) -> &Dictation {
         const IDLE: &Dictation = &Dictation::Idle;
         self.states.get(&id).map_or(IDLE, |s| &s.dictation)
+    }
+
+    pub(crate) fn holding(&self) -> Option<TabId> {
+        self.states.iter().find_map(|(id, s)| {
+            matches!(
+                s.dictation,
+                Dictation::Starting { released: false } | Dictation::Recording { .. }
+            )
+            .then_some(*id)
+        })
     }
 
     fn take_file(&self, id: TabId) -> PathBuf {
@@ -41,25 +67,36 @@ impl SessionView {
         dir.join(format!("mono-dictation-{}-{id}.wav", std::process::id()))
     }
 
-    pub(super) fn dictate(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+    pub(super) fn dictate_down(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        if self.wiring.speech().is_none() || !matches!(self.dictation(id), Dictation::Idle) {
+            return Task::none();
+        }
+        self.state(id).dictation = Dictation::Starting { released: false };
+        let path = self.wiring.launch.search_path();
+        let out = self.take_file(id);
+        ctx.pool.task(
+            move || {
+                let bin = speech::recorder(&path).ok_or(NO_RECORDER)?;
+                Recorder::start(&bin, &out).map(Shared::new)
+            },
+            move |r| Msg::DictateStarted(id, r.unwrap_or_else(|| Err(LOST.into()))),
+        )
+    }
+
+    pub(super) fn dictate_up(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
         let Some(address) = self.wiring.speech() else {
             return Task::none();
         };
-        match std::mem::take(&mut self.state(id).dictation) {
-            Dictation::Idle => {
-                self.state(id).dictation = Dictation::Starting;
-                let path = self.wiring.launch.search_path();
-                let out = self.take_file(id);
-                ctx.pool.task(
-                    move || {
-                        let bin = speech::recorder(&path).ok_or(NO_RECORDER)?;
-                        Recorder::start(&bin, &out).map(Shared::new)
-                    },
-                    move |r| Msg::DictateStarted(id, r.unwrap_or_else(|| Err(LOST.into()))),
-                )
+        let Some(s) = self.states.get_mut(&id) else {
+            return Task::none();
+        };
+        match std::mem::take(&mut s.dictation) {
+            Dictation::Starting { .. } => {
+                s.dictation = Dictation::Starting { released: true };
+                Task::none()
             }
-            Dictation::Recording(rec) => {
-                self.state(id).dictation = Dictation::Hearing;
+            Dictation::Recording { rec, .. } => {
+                s.dictation = Dictation::Hearing;
                 ctx.pool.task(
                     move || {
                         let wav = rec.take().ok_or(LOST)?.stop()?;
@@ -69,7 +106,7 @@ impl SessionView {
                 )
             }
             other => {
-                self.state(id).dictation = other;
+                s.dictation = other;
                 Task::none()
             }
         }
@@ -81,14 +118,20 @@ impl SessionView {
         got: Result<Shared<Recorder>, String>,
         ctx: &Ctx<'_>,
     ) -> Task<Msg> {
-        let wanted =
-            self.model.tab(id).is_some() && matches!(self.dictation(id), Dictation::Starting);
+        let held = self.model.tab(id).is_some()
+            && matches!(self.dictation(id), Dictation::Starting { released: false });
         match got {
-            Ok(rec) if wanted => {
-                self.state(id).dictation = Dictation::Recording(rec);
-                Task::none()
+            Ok(rec) if held => {
+                self.state(id).dictation = Dictation::Recording {
+                    rec,
+                    since: Instant::now(),
+                };
+                self.dictate_tick(id, ctx)
             }
             Ok(rec) => {
+                if let Some(s) = self.states.get_mut(&id) {
+                    s.dictation = Dictation::Idle;
+                }
                 ctx.pool.detach(move || drop(rec.take()));
                 Task::none()
             }
@@ -99,6 +142,13 @@ impl SessionView {
                 self.dictation_note(id, format!("Dictation: {why}"), ctx)
             }
         }
+    }
+
+    pub(super) fn dictate_tick(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        if !matches!(self.dictation(id), Dictation::Recording { .. }) {
+            return Task::none();
+        }
+        Task::perform(ctx.pool.sleep(TICK), move |()| Msg::DictateTick(id))
     }
 
     pub(super) fn dictated(
@@ -126,11 +176,14 @@ impl SessionView {
             return false;
         };
         match std::mem::take(&mut s.dictation) {
-            Dictation::Recording(rec) => {
+            Dictation::Recording { rec, .. } => {
                 ctx.pool.detach(move || drop(rec.take()));
                 true
             }
-            Dictation::Starting => true,
+            Dictation::Starting { .. } => {
+                s.dictation = Dictation::Starting { released: true };
+                true
+            }
             other => {
                 s.dictation = other;
                 false

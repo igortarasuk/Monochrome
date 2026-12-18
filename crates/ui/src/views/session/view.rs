@@ -479,6 +479,7 @@ impl SessionView {
             .filter(|s| s.tab == id)
             .map(|s| s.view(l).map(move |act| Msg::Slash(id, act)));
         let suggesting = list.is_some();
+        let dictates = open && self.wiring.speech().is_some();
         let hint: &'a str = self
             .model
             .agent(id)
@@ -489,7 +490,9 @@ impl SessionView {
             .height(Length::Shrink)
             .min_height(least)
             .max_height(tallest.max(least))
-            .key_binding(move |kp| composer_keys(id, suggesting, kp));
+            .key_binding(move |kp| {
+                dictate_key(id, dictates, &kp).or_else(|| composer_keys(id, suggesting, kp))
+            });
         if open {
             area = area.on_action(move |act| Msg::Composer(id, act));
         }
@@ -530,7 +533,7 @@ impl SessionView {
         let mut bottom = row![container(chips.wrap()).width(Length::Fill)]
             .spacing(GAP)
             .align_y(Vertical::Center);
-        if open && self.wiring.speech().is_some() {
+        if dictates {
             bottom = self.mic(l, id, bottom);
         }
         let mut bottom = bottom.push(save);
@@ -559,25 +562,25 @@ impl SessionView {
         id: TabId,
         bottom: iced::widget::Row<'a, Msg>,
     ) -> iced::widget::Row<'a, Msg> {
-        use super::dictate::{DICTATE_TIP, Dictation, HEARING, HEARING_TIP, RECORDING, STOP_TIP};
+        use super::dictate::{DICTATE_TIP, Dictation, HEARING, HEARING_TIP, RECORDING_TIP};
         let (face, tip, said) = match self.dictation(id) {
-            Dictation::Recording(_) => (
-                kit::button::icon_button(l, Ui::StopCircle, true, Msg::Dictate(id)),
-                STOP_TIP,
-                Some(RECORDING),
+            Dictation::Recording { since, .. } => (
+                kit::button::hold_icon(l, Ui::Microphone, true, None),
+                RECORDING_TIP,
+                Some(super::dictate::recording_line(since.elapsed())),
             ),
             Dictation::Hearing => (
-                kit::button::icon_button_maybe(l, Ui::Microphone, false, None),
+                kit::button::hold_icon(l, Ui::Microphone, false, None),
                 HEARING_TIP,
-                Some(HEARING),
+                Some(HEARING.to_owned()),
             ),
-            Dictation::Starting => (
-                kit::button::icon_button_maybe(l, Ui::Microphone, true, None),
+            Dictation::Starting { .. } => (
+                kit::button::hold_icon(l, Ui::Microphone, true, None),
                 DICTATE_TIP,
                 None,
             ),
             Dictation::Idle => (
-                kit::button::icon_button(l, Ui::Microphone, false, Msg::Dictate(id)),
+                kit::button::hold_icon(l, Ui::Microphone, false, Some(Msg::DictateDown(id))),
                 DICTATE_TIP,
                 None,
             ),
@@ -587,6 +590,15 @@ impl SessionView {
             .push(said)
             .push(kit::tip::with_tip(l, face, tip.to_owned(), Position::Top))
     }
+}
+
+pub(super) fn dictate_key(id: TabId, dictates: bool, kp: &KeyPress) -> Option<Binding<Msg>> {
+    let space = matches!(&kp.key, iced::keyboard::Key::Named(Named::Space));
+    (dictates
+        && space
+        && kp.modifiers == iced::keyboard::Modifiers::CTRL
+        && matches!(kp.status, Status::Focused { .. }))
+    .then_some(Binding::Custom(Msg::DictateDown(id)))
 }
 
 pub(super) fn send_tip(a: &AgentTab) -> &'static str {

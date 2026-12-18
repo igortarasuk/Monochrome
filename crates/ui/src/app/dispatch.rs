@@ -47,6 +47,19 @@ impl App {
                 self.frame(at);
                 Task::none()
             }
+            Message::DictationReleased => {
+                let held: Vec<_> = self
+                    .projects
+                    .iter()
+                    .filter_map(|(id, v)| v.holding().map(|tab| (*id, tab)))
+                    .collect();
+                let mut tasks = Vec::new();
+                for (id, tab) in held {
+                    let up = crate::views::session::Msg::DictateUp(tab);
+                    tasks.push(self.project_msg(id, crate::views::repo::Msg::Session(up)));
+                }
+                Task::batch(tasks)
+            }
             Message::PaletteInput(query) => self.palette.typed(query),
             Message::Shade => {
                 self.overlay = None;
