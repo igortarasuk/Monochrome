@@ -42,7 +42,7 @@ pub use notify::NotifySettings;
 #[cfg(any(test, feature = "test-support"))]
 pub use repos::plant_shelf;
 pub use repos::{GroupMeta, RepositorySettings, Shelf};
-pub use state::{State, issue_labels};
+pub use state::{State, issue_labels, speech_server};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {

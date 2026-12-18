@@ -247,6 +247,22 @@ fn shown(argv: &[&str]) -> Vec<String> {
     argv.iter().map(|s| mask_urls(s)).collect()
 }
 
+pub fn spawn_held(binary: &Path, args: &[&OsStr]) -> std::io::Result<Child> {
+    if !binary.is_absolute() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not an absolute path", binary.display()),
+        ));
+    }
+    Command::new(binary)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+}
+
 pub fn spawn_detached(
     binary: &Path,
     args: &[String],

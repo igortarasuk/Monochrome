@@ -74,6 +74,8 @@ glyphs! {
     XCircle => 0xE4F8,
     CheckCircle => 0xE184,
     Stop => 0xE46C,
+    Microphone => 0xE326,
+    StopCircle => 0xE46E,
     PaperPlaneRight => 0xE396,
     Rows => 0xE5A2,
     CaretUpDown => 0xE140,

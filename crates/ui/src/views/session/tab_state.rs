@@ -1,6 +1,7 @@
 use iced::widget::text_editor;
 
 use super::SessionView;
+use super::dictate::Dictation;
 use super::model::TabId;
 use crate::clipboard;
 
@@ -35,6 +36,7 @@ pub(super) struct TabState {
     pub(super) pin: Option<Place>,
     pub(super) queued: Option<String>,
     pub(super) crowded: Option<String>,
+    pub(super) dictation: Dictation,
 }
 
 impl SessionView {

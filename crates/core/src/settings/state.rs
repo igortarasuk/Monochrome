@@ -13,6 +13,7 @@ pub enum State {
     EmbedHost,
     EmbedModel,
     BaseRefreshMemo,
+    SpeechServer,
 }
 
 impl State {
@@ -26,6 +27,7 @@ impl State {
             State::EmbedHost => "memory.embed_host",
             State::EmbedModel => "memory.embed_model",
             State::BaseRefreshMemo => "base_refresh_memo",
+            State::SpeechServer => "speech.server",
         }
     }
 
@@ -51,6 +53,28 @@ impl State {
 
     pub fn clear_global(self, conn: &Connection) -> Result<bool> {
         self.clear(conn, &Scope::Global.text())
+    }
+}
+
+pub mod speech_server {
+    use super::{Connection, Result, State};
+
+    pub fn read(conn: &Connection) -> Result<Option<String>> {
+        Ok(State::SpeechServer
+            .read_global(conn)?
+            .and_then(|j| serde_json::from_str::<String>(&j).ok())
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty()))
+    }
+
+    pub fn write(conn: &Connection, address: &str) -> Result<Option<String>> {
+        let address = address.trim();
+        if address.is_empty() {
+            State::SpeechServer.clear_global(conn)?;
+            return Ok(None);
+        }
+        State::SpeechServer.write_global(conn, &serde_json::to_string(address)?)?;
+        Ok(Some(address.to_owned()))
     }
 }
 
@@ -119,6 +143,30 @@ mod tests {
                 Some("2")
             );
         }
+    }
+
+    #[test]
+    fn the_speech_server_is_stored_trimmed_and_an_empty_one_is_removed() {
+        let store = Store::open_in_memory().unwrap();
+        let conn = store.conn();
+        assert_eq!(speech_server::read(conn).unwrap(), None);
+        let saved = speech_server::write(conn, "  http://127.0.0.1:8178 ").unwrap();
+        assert_eq!(saved.as_deref(), Some("http://127.0.0.1:8178"));
+        assert_eq!(
+            settings::get_text(conn, "global", "speech.server")
+                .unwrap()
+                .as_deref(),
+            Some("\"http://127.0.0.1:8178\"")
+        );
+        assert_eq!(
+            speech_server::read(conn).unwrap().as_deref(),
+            Some("http://127.0.0.1:8178")
+        );
+        assert_eq!(speech_server::write(conn, " ").unwrap(), None);
+        assert_eq!(
+            settings::get_text(conn, "global", "speech.server").unwrap(),
+            None
+        );
     }
 
     #[test]

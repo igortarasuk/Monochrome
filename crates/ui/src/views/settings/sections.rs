@@ -177,6 +177,9 @@ impl SettingsView {
             {
                 col = col.push(inset(e.map(Msg::Embed)));
             }
+            if rows.section == Section::General {
+                col = col.push(inset(self.speech.view(l).map(Msg::Speech)));
+            }
             if rows.section == Section::Agents {
                 col = col.push(inset(self.project_knobs(l, rows)));
                 let name = self

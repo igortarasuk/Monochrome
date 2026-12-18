@@ -9,6 +9,7 @@ mod profiles;
 mod repos;
 mod rows;
 mod sections;
+pub(crate) mod speech;
 pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,7 @@ pub(crate) enum Msg {
     MonosChanged,
     Sync(sync::Msg),
     Embed(embed::Msg),
+    Speech(speech::Msg),
     Tools(tools::Msg),
     CopyAbout,
     Fetched {
@@ -90,6 +92,7 @@ pub(crate) struct SettingsView {
     monos: crate::views::monos::editor::Editor,
     pub(crate) sync: sync::SyncView,
     pub(crate) embed: embed::EmbedView,
+    pub(crate) speech: speech::SpeechView,
     tools: tools::ToolsView,
     look_asked: u64,
     look_shown: u64,
@@ -109,6 +112,7 @@ impl SettingsView {
         let search_path = wiring.launch.path.clone();
         let embed = embed::EmbedView::new(pool.clone(), wiring.vectors.clone());
         let tools = tools::ToolsView::new(pool.clone(), wiring.clone());
+        let speech = speech::SpeechView::new(pool.clone(), wiring.clone());
         Self {
             pool,
             wiring,
@@ -121,6 +125,7 @@ impl SettingsView {
             monos: crate::views::monos::editor::Editor::default(),
             sync,
             embed,
+            speech,
             tools,
             look_asked: 0,
             look_shown: 0,
@@ -172,7 +177,12 @@ impl SettingsView {
         Task::batch([
             self.apply(model::Msg::Opened),
             self.scan_profiles(),
-            self.embed.update(embed::Msg::Load, store).map(Msg::Embed),
+            self.embed
+                .update(embed::Msg::Load, store.clone())
+                .map(Msg::Embed),
+            self.speech
+                .update(speech::Msg::Load, store)
+                .map(Msg::Speech),
             self.tools_update(tools::Msg::Load),
             iced::widget::operation::focus(SEARCH_ID),
         ])
@@ -191,6 +201,10 @@ impl SettingsView {
             Msg::Embed(m) => {
                 let store = self.settings.as_ref().map(|s| s.0.clone());
                 self.embed.update(m, store).map(Msg::Embed)
+            }
+            Msg::Speech(m) => {
+                let store = self.settings.as_ref().map(|s| s.0.clone());
+                self.speech.update(m, store).map(Msg::Speech)
             }
             Msg::Tools(m) => self.tools_update(m),
             Msg::CopyAbout => iced::clipboard::write(about::text()),
@@ -223,8 +237,13 @@ impl SettingsView {
                 Task::batch([watching, loaded, teams, vars])
             }
             Msg::Booted(seq, Ok((settings, general))) => {
+                let store = Some(settings.0.clone());
                 let watching = self.adopt(settings);
-                Task::batch([watching, self.general(seq, general)])
+                let speech = self
+                    .speech
+                    .update(speech::Msg::Load, store)
+                    .map(Msg::Speech);
+                Task::batch([watching, self.general(seq, general), speech])
             }
             Msg::GeneralRead(seq, g) => self.general(seq, g),
             Msg::Booted(_, Err(e)) => {

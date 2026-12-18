@@ -13,6 +13,24 @@ fn script(dir: &Path, body: &str) -> Program {
 }
 
 #[test]
+fn a_held_child_runs_in_its_own_group_and_its_owner_reaps_it() {
+    assert!(spawn_held(Path::new("sh"), &[]).is_err());
+    assert!(spawn_held(Path::new("/no/such/binary"), &[]).is_err());
+    let mut child = spawn_held(
+        Path::new("/bin/sh"),
+        &[
+            OsStr::new("-c"),
+            OsStr::new("[ \"$(ps -o pgid= -p $$ | tr -d ' ')\" = \"$$\" ]"),
+        ],
+    )
+    .unwrap();
+    assert!(
+        child.wait().unwrap().success(),
+        "the child leads its own group"
+    );
+}
+
+#[test]
 fn run_any_keeps_the_output_of_a_failed_run_that_run_refuses() {
     let argv = ["-c", "echo out; echo err >&2; exit 1"];
     let o = Program::new("/bin/sh")

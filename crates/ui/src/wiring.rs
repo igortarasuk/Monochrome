@@ -19,6 +19,8 @@ pub(crate) type Reported = Arc<Mutex<Vec<String>>>;
 
 pub(crate) type Approvals = Arc<Mutex<Option<Inbox>>>;
 
+pub(crate) type Speech = Arc<Mutex<Option<String>>>;
+
 #[derive(Clone, Debug, Default)]
 pub struct AgentWiring {
     pub gate: Option<Arc<Gatekeeper>>,
@@ -32,9 +34,21 @@ pub struct AgentWiring {
     pub(crate) db: Option<PathBuf>,
     pub(crate) diagnostics: Option<Arc<mono_core::diagnostics::DiagnosticsCache>>,
     pub(crate) launch: mono_core::environment::Launch,
+    pub(crate) speech: Speech,
 }
 
 impl AgentWiring {
+    pub(crate) fn speech(&self) -> Option<String> {
+        self.speech
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn set_speech(&self, address: Option<String>) {
+        *self.speech.lock().unwrap_or_else(PoisonError::into_inner) = address;
+    }
+
     pub fn new(
         gate: Option<Arc<Gatekeeper>>,
         audit: Option<Arc<AuditStore>>,
@@ -52,6 +66,7 @@ impl AgentWiring {
             db: None,
             diagnostics: None,
             launch: mono_core::environment::Launch::default(),
+            speech: Speech::default(),
         }
     }
 

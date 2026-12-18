@@ -774,7 +774,8 @@ impl SettingsModel {
                 ) && (q.is_empty() || contains_ci(section.title(), q)))
                     || (section == Section::General
                         && !q.is_empty()
-                        && contains_ci(super::embed::EMBEDDINGS, q));
+                        && (contains_ci(super::embed::EMBEDDINGS, q)
+                            || contains_ci(super::speech::SPEECH, q)));
                 (block || !settings.is_empty() || !advanced.is_empty()).then_some(SectionRows {
                     section,
                     settings,

@@ -527,9 +527,13 @@ impl SessionView {
         );
         let save = kit::button::icon_button_maybe(l, Ui::Notepad, false, Some(Msg::SaveNote(id)));
         let save = kit::tip::with_tip(l, save, SAVE_NOTE_TIP.to_owned(), Position::Top);
-        let mut bottom = row![container(chips.wrap()).width(Length::Fill), save]
+        let mut bottom = row![container(chips.wrap()).width(Length::Fill)]
             .spacing(GAP)
             .align_y(Vertical::Center);
+        if open && self.wiring.speech().is_some() {
+            bottom = self.mic(l, id, bottom);
+        }
+        let mut bottom = bottom.push(save);
         if a.state == RunState::Running {
             let face = kit::button::icon_button(l, Ui::XCircle, false, Msg::Interrupt(id));
             let tip = INTERRUPT_TIP.to_owned();
@@ -547,6 +551,41 @@ impl SessionView {
         container(container(kit::card::card(l, body)).id(COMPOSER_ID))
             .padding(theme::MAX_PAD)
             .into()
+    }
+
+    fn mic<'a>(
+        &self,
+        l: Look,
+        id: TabId,
+        bottom: iced::widget::Row<'a, Msg>,
+    ) -> iced::widget::Row<'a, Msg> {
+        use super::dictate::{DICTATE_TIP, Dictation, HEARING, HEARING_TIP, RECORDING, STOP_TIP};
+        let (face, tip, said) = match self.dictation(id) {
+            Dictation::Recording(_) => (
+                kit::button::icon_button(l, Ui::StopCircle, true, Msg::Dictate(id)),
+                STOP_TIP,
+                Some(RECORDING),
+            ),
+            Dictation::Hearing => (
+                kit::button::icon_button_maybe(l, Ui::Microphone, false, None),
+                HEARING_TIP,
+                Some(HEARING),
+            ),
+            Dictation::Starting => (
+                kit::button::icon_button_maybe(l, Ui::Microphone, true, None),
+                DICTATE_TIP,
+                None,
+            ),
+            Dictation::Idle => (
+                kit::button::icon_button(l, Ui::Microphone, false, Msg::Dictate(id)),
+                DICTATE_TIP,
+                None,
+            ),
+        };
+        let said = said.map(|t| l.text(t).size(l.meta()).color(color(l.ink_muted())));
+        bottom
+            .push(said)
+            .push(kit::tip::with_tip(l, face, tip.to_owned(), Position::Top))
     }
 }
 

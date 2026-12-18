@@ -1,5 +1,6 @@
 mod clip;
 mod cov;
+mod dictate_tests;
 mod notes;
 mod runs;
 mod terminal;

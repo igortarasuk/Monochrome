@@ -5,6 +5,7 @@ pub(crate) mod choice;
 pub(crate) mod clip_menu;
 mod commands;
 mod composer;
+mod dictate;
 mod effects;
 pub(crate) mod gate;
 pub(crate) mod grid;
@@ -656,6 +657,9 @@ impl SessionView {
             Msg::Slash(id, act) => return self.slash_msg(id, act),
             Msg::Paste(id) => return Self::paste(id, ctx),
             Msg::Pasted(id, got) => return self.pasted(id, got, ctx),
+            Msg::Dictate(id) => return self.dictate(id, ctx),
+            Msg::DictateStarted(id, got) => return self.dictate_started(id, got, ctx),
+            Msg::Dictated(id, got) => return self.dictated(id, got, ctx),
             Msg::PasteText(id, text) => {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     let paste = text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(text)));
@@ -768,7 +772,9 @@ impl SessionView {
             Msg::Stop(id) => self.model.stop(id),
             Msg::Interrupt(id) => self.model.interrupt(id),
             Msg::Escape(id) => {
-                if self.guards.get(id).is_some() {
+                if self.cancel_dictation(id, ctx) {
+                    Vec::new()
+                } else if self.guards.get(id).is_some() {
                     self.guards.cancel(id);
                     Vec::new()
                 } else {
