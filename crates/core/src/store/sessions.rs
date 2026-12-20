@@ -183,6 +183,21 @@ pub fn repo_of(conn: &Connection, id: SessionId) -> Result<Option<RepoId>> {
     .map(Option::flatten)
 }
 
+pub fn workdir(conn: &Connection, id: SessionId) -> Result<Option<PathBuf>> {
+    opt(conn.query_row_and_then(
+        "SELECT CASE WHEN s.worktree_removed_at IS NULL THEN s.worktree END, r.path \
+         FROM session s LEFT JOIN workstream w ON w.id = s.workstream \
+         LEFT JOIN repo r ON r.id = COALESCE(s.repo, w.repo) WHERE s.id = ?1",
+        params![uuid_text(id.0)],
+        |row| -> Result<Option<PathBuf>> {
+            let own: Option<String> = row.get(0)?;
+            let repo: Option<String> = row.get(1)?;
+            Ok(own.or(repo).map(PathBuf::from))
+        },
+    ))
+    .map(Option::flatten)
+}
+
 pub fn repo_pairs(conn: &Connection) -> Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, COALESCE(s.repo, w.repo) FROM session s \

@@ -295,6 +295,23 @@ pub const METHODS: &[Method] = &[
         ],
     ),
     ready(
+        "code.search",
+        &[
+            req("query", Kind::Str),
+            opt("path", Kind::Str),
+            opt("limit", Kind::Int),
+            opt("session", Kind::Id),
+        ],
+    ),
+    ready(
+        "code.calls",
+        &[
+            req("name", Kind::Str),
+            opt("path", Kind::Str),
+            opt("session", Kind::Id),
+        ],
+    ),
+    ready(
         "lint.report",
         &[opt("paths", Kind::Strings), opt("session", Kind::Id)],
     ),

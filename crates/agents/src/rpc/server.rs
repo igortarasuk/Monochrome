@@ -415,6 +415,8 @@ enum Route {
     AuditExplain,
     NoteWrite,
     MemorySearch,
+    CodeSearch,
+    CodeCalls,
     LintReport,
     LinearCatalog,
     LinearSprint,
@@ -463,6 +465,8 @@ fn route(name: &str) -> Option<Route> {
         "audit.explain" => Route::AuditExplain,
         "note.write" => Route::NoteWrite,
         "memory.search" => Route::MemorySearch,
+        "code.search" => Route::CodeSearch,
+        "code.calls" => Route::CodeCalls,
         "lint.report" => Route::LintReport,
         "linear.catalog" => Route::LinearCatalog,
         "linear.sprint" => Route::LinearSprint,
@@ -679,6 +683,8 @@ async fn routed(
         Route::TaskNote => memory_tools::task_note(state, who, p).await,
         Route::NoteWrite => memory_tools::note_write(state, who, p).await,
         Route::MemorySearch => memory_tools::search(state, who, p).await,
+        Route::CodeSearch => code_tools::search(state, who, p).await,
+        Route::CodeCalls => code_tools::calls(state, who, p).await,
         Route::LintReport => lint_tools::report(state, who, p).await,
         Route::LinearCatalog => linear_tools::catalog(state).await,
         Route::LinearSprint => linear_tools::sprint(state, p).await,
@@ -996,6 +1002,7 @@ fn upsert(s: &Store, who: Caller, mut node: InfraNode) -> Result<InfraNode, RpcE
 }
 
 mod caller;
+mod code_tools;
 mod linear_tools;
 mod lint_tools;
 mod memory_tools;

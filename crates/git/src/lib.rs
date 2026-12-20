@@ -1,4 +1,5 @@
 pub mod base;
+pub mod blobs;
 pub mod committed;
 pub mod graph;
 pub mod identity;

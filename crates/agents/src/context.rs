@@ -434,7 +434,9 @@ pub const MEMORY_HINT: &str = "## Memory tools\n\
 - your own memory is for what holds about the engineer across projects; never write one fact to both\n\
 - before writing either, check `memory_search`: what the project memory already holds is not written again\n\
 - query `memory_search` with a few distinctive keywords and the files involved, not a whole sentence; an empty answer means nothing is recorded about it yet\n\
-- when the engineer mentions a highlighted or reported problem, `lint_report` lists Monochrome's linter findings with the tool and rule that raised each";
+- when the engineer mentions a highlighted or reported problem, `lint_report` lists Monochrome's linter findings with the tool and rule that raised each\n\
+- before saying a function, type or behaviour exists or not, and before writing a helper, search with `code_search` (meaning and exact names), read the file it points to, and cite file:line in the conclusion\n\
+- before changing a function, and to follow logic across files, ask `code_calls` who calls it and what it calls";
 
 pub fn project_blocks(store: &Store, repo: RepoId) -> Result<String> {
     project_blocks_as(store, repo, (&Profiled::Any, Skills::Listed))

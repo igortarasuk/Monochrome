@@ -1,6 +1,7 @@
 pub mod approver;
 pub mod audit;
 pub mod broker;
+pub mod code;
 pub mod context;
 pub mod embed;
 pub mod forge;

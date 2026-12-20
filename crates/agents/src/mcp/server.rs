@@ -229,6 +229,21 @@ params!(
 );
 
 params!(
+    CodeSearch, "code.search" {
+        query: String,
+        path: Option<String>,
+        limit: Option<i64>,
+    }
+);
+
+params!(
+    CodeCalls, "code.calls" {
+        name: String,
+        path: Option<String>,
+    }
+);
+
+params!(
     LintReport, "lint.report" {
         paths: Option<Vec<String>>,
     }
@@ -704,6 +719,22 @@ impl McpServer {
     )]
     async fn memory_search(&self, p: Parameters<Checked<MemorySearch>>) -> CallToolResult {
         self.forward(p).await
+    }
+
+    #[tool(
+        name = "code_search",
+        description = "Search this session's code by meaning and by exact names: functions, types, methods, config blocks. query is a symbol name (finds its definition) or a description of behaviour (\"where are retries handled\"); path narrows to a file or folder. Each result gives file, lines, symbol and the fragment. Use it before saying something exists or not, and before writing a helper that may already exist; read the file it points to before concluding. An empty answer is not proof of absence."
+    )]
+    async fn code_search(&self, p: Parameters<Checked<CodeSearch>>) -> CallToolResult {
+        self.forward_slow(p).await
+    }
+
+    #[tool(
+        name = "code_calls",
+        description = "The call graph around a function or method in this session's code: where it is defined, which functions call it, and what it calls (each resolved to its definition, or listed as external when it comes from a dependency). name is the function name, Type::method is accepted; path narrows which definition is meant. Use it before changing a function, to see who depends on it, and to follow logic across files instead of guessing. Matching is by name, so same-named methods of different types are merged."
+    )]
+    async fn code_calls(&self, p: Parameters<Checked<CodeCalls>>) -> CallToolResult {
+        self.forward_slow(p).await
     }
 
     #[tool(

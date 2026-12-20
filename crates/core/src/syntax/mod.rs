@@ -7,6 +7,7 @@ use tree_sitter::{
     Language, Node, Parser, Query, QueryCursor, StreamingIterator, TextProvider, Tree,
 };
 
+pub mod chunk;
 mod fold;
 mod symbols;
 pub(crate) use fold::ranges_of;
