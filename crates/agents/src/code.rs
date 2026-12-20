@@ -9,6 +9,7 @@ use mono_core::syntax::chunk::{Chunk, chunks};
 use mono_git::run::Git;
 use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::Serialize;
+use sha2::{Digest as _, Sha256};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS code_blob (blob TEXT PRIMARY KEY, chunks INTEGER NOT NULL);
@@ -32,6 +33,23 @@ CREATE TABLE IF NOT EXISTS code_vec (
   vec BLOB NOT NULL,
   PRIMARY KEY (chunk, model)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS code_note (
+  id INTEGER PRIMARY KEY,
+  repo TEXT NOT NULL,
+  path TEXT NOT NULL,
+  symbol TEXT,
+  text TEXT NOT NULL,
+  at TEXT NOT NULL,
+  session TEXT
+);
+CREATE INDEX IF NOT EXISTS code_note_place ON code_note(repo, path);
+CREATE TABLE IF NOT EXISTS code_note_vec (
+  note INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  code TEXT NOT NULL,
+  vec BLOB NOT NULL,
+  PRIMARY KEY (note, model)
+) WITHOUT ROWID;
 ";
 
 const VERSION: i64 = 3;
@@ -54,6 +72,11 @@ const RRF: f64 = 60.0;
 const LIMIT_DEFAULT: usize = 8;
 const LIMIT_MAX: usize = 30;
 const SHOWN_LINES: usize = 40;
+const NOTE_MAX: usize = 2000;
+const NOTES_SHOWN: usize = 3;
+const NOTE_WEIGHT: f64 = 3.0;
+const NOTE_BAR: usize = 9;
+const SYMBOLS_LISTED: usize = 25;
 
 const EXTRA: &[&str] = &[
     "md", "txt", "j2", "tf", "tfvars", "hcl", "cfg", "ini", "conf", "sql", "proto", "js", "jsx",
@@ -88,6 +111,33 @@ pub struct Hit {
     pub calls: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub called_by: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+pub struct NoteAsk {
+    pub repo: String,
+    pub session: Option<String>,
+    pub path: String,
+    pub symbol: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Noted {
+    pub saved: i64,
+    pub path: String,
+    pub symbol: Option<String>,
+    pub lines: Option<String>,
+    pub embedded: bool,
+}
+
+struct NoteRow {
+    id: i64,
+    path: String,
+    symbol: Option<String>,
+    text: String,
+    at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,6 +180,25 @@ pub struct Ask {
     pub query: String,
     pub path: Option<String>,
     pub limit: Option<i64>,
+    pub repo: Option<String>,
+}
+
+fn digest(text: &str) -> String {
+    use std::fmt::Write as _;
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+fn note_text(path: &str, symbol: Option<&str>, note: &str, code: &str) -> String {
+    embed_text(path, symbol, &format!("{note}\n{code}"))
+}
+
+fn same_symbol(a: &str, b: &str) -> bool {
+    a == b || short(a).is_some_and(|x| short(b) == Some(x))
 }
 
 fn indexable(path: &str) -> bool {
@@ -400,7 +469,7 @@ impl CodeIndex {
         }
     }
 
-    fn by_vector(&self, model: &str, q: &[f32]) -> Result<Vec<i64>, String> {
+    fn by_vector(&self, model: &str, q: &[f32]) -> Result<(Vec<i64>, f32), String> {
         let mut stmt = self
             .conn
             .prepare(
@@ -421,7 +490,12 @@ impl CodeIndex {
             }
         }
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        Ok(scored.into_iter().take(RANKED).map(|(id, _)| id).collect())
+        let bar = scored
+            .get(NOTE_BAR)
+            .or(scored.last())
+            .map_or(f32::MIN, |s| s.1);
+        let ids = scored.into_iter().take(RANKED).map(|(id, _)| id).collect();
+        Ok((ids, bar))
     }
 
     fn by_words(&self, query: &str) -> Result<Vec<i64>, String> {
@@ -532,6 +606,96 @@ impl CodeIndex {
             }
         }
         Ok(out)
+    }
+
+    fn target(&self, blob: &str, symbol: Option<&str>) -> Result<Option<(i64, String)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, symbol, text FROM code_chunk WHERE blob = ?1 ORDER BY start")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![blob], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, sym, text) = row.map_err(|e| e.to_string())?;
+            let fits = match (symbol, sym.as_deref()) {
+                (None, _) => true,
+                (Some(want), Some(have)) => same_symbol(have, want),
+                (Some(_), None) => false,
+            };
+            if fits {
+                return Ok(Some((id, text)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn symbols_of(&self, blob: &str) -> Result<Vec<String>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT DISTINCT symbol FROM code_chunk WHERE blob = ?1 AND symbol IS NOT NULL \
+                 ORDER BY start LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                params![blob, i64::try_from(SYMBOLS_LISTED).unwrap_or(i64::MAX)],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(|e| e.to_string())
+    }
+
+    fn notes(&self, repo: &str, path: Option<&str>) -> Result<Vec<NoteRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, path, symbol, text, at FROM code_note \
+                 WHERE repo = ?1 AND (?2 IS NULL OR path = ?2) ORDER BY id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![repo, path], |r| {
+                Ok(NoteRow {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    symbol: r.get(2)?,
+                    text: r.get(3)?,
+                    at: r.get(4)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(|e| e.to_string())
+    }
+
+    fn note_vec(&self, note: i64, model: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+        self.conn
+            .query_row(
+                "SELECT code, vec FROM code_note_vec WHERE note = ?1 AND model = ?2",
+                params![note, model],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    fn put_note_vec(&self, note: i64, model: &str, code: &str, v: &[f32]) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO code_note_vec (note, model, code, vec) VALUES (?1, ?2, ?3, ?4)",
+                params![note, model, code, to_bytes(v)],
+            )
+            .map(drop)
+            .map_err(|e| e.to_string())
     }
 
     fn row(&self, id: i64) -> Result<Option<Row>, String> {
@@ -667,6 +831,181 @@ fn label(p: &Place) -> String {
     }
 }
 
+struct Ranked {
+    chunks: Vec<i64>,
+    note: Option<String>,
+}
+
+fn by_notes(
+    ix: &CodeIndex,
+    files: &BTreeMap<String, String>,
+    paths: &HashMap<&str, &str>,
+    repo: &str,
+    (e, q, bar): (&dyn Embedder, &[f32], f32),
+) -> Result<Ranked, String> {
+    let model = e.tag();
+    let mut scored = Vec::new();
+    let mut failed = None;
+    for n in ix.notes(repo, None)? {
+        let Some(blob) = files.get(&n.path) else {
+            continue;
+        };
+        if !paths.contains_key(blob.as_str()) {
+            continue;
+        }
+        let Some((chunk, code)) = ix.target(blob, n.symbol.as_deref())? else {
+            continue;
+        };
+        let hash = digest(&code);
+        let kept = ix
+            .note_vec(n.id, model)?
+            .filter(|(h, _)| *h == hash)
+            .and_then(|(_, b)| from_bytes(&b));
+        let fresh = || {
+            let text = note_text(&n.path, n.symbol.as_deref(), &n.text, &code);
+            e.embed(Role::Document, &[text.as_str()])
+                .map(|mut got| got.pop())
+        };
+        let v = if let Some(v) = kept {
+            v
+        } else {
+            match fresh() {
+                Ok(Some(v)) => {
+                    ix.put_note_vec(n.id, model, &hash, &v)?;
+                    v
+                }
+                Ok(None) => continue,
+                Err(err) => {
+                    failed = Some(format!("a note was not embedded: {err}"));
+                    continue;
+                }
+            }
+        };
+        let near = cosine(q, &v);
+        if near >= bar {
+            scored.push((chunk, near));
+        }
+    }
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut seen = HashSet::new();
+    let chunks = scored
+        .into_iter()
+        .map(|(c, _)| c)
+        .filter(|c| seen.insert(*c))
+        .take(RANKED)
+        .collect();
+    Ok(Ranked {
+        chunks,
+        note: failed,
+    })
+}
+
+fn notes_for(
+    ix: &CodeIndex,
+    repo: Option<&str>,
+    path: &str,
+    symbol: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let Some(repo) = repo else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for n in ix.notes(repo, Some(path))? {
+        let fits = match (n.symbol.as_deref(), symbol) {
+            (None, _) => true,
+            (Some(a), Some(b)) => same_symbol(a, b),
+            (Some(_), None) => false,
+        };
+        if fits {
+            let day = n.at.get(..10).unwrap_or(&n.at);
+            out.push(format!("{day}: {}", n.text));
+            if out.len() == NOTES_SHOWN {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn relative(dir: &Path, path: &str) -> String {
+    let p = path.trim();
+    let p = Path::new(p)
+        .strip_prefix(dir)
+        .map_or_else(|_| p.to_owned(), |r| r.to_string_lossy().into_owned());
+    p.trim_start_matches("./").to_owned()
+}
+
+pub fn note(
+    db: &Path,
+    git: &Git,
+    dir: &Path,
+    embedder: Option<&Arc<dyn Embedder>>,
+    ask: &NoteAsk,
+) -> Result<Noted, String> {
+    let text = ask.text.trim();
+    if text.is_empty() {
+        return Err("the note is empty".into());
+    }
+    if text.chars().count() > NOTE_MAX {
+        return Err(format!("the note is longer than {NOTE_MAX} characters"));
+    }
+    let (ix, files) = prepare(db, git, dir)?;
+    let path = relative(dir, &ask.path);
+    let Some(blob) = files.get(&path) else {
+        return Err(format!(
+            "{path} is not a code file of this project (tracked or new, not ignored)"
+        ));
+    };
+    let symbol = ask
+        .symbol
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let target = ix.target(blob, symbol)?;
+    if symbol.is_some() && target.is_none() {
+        let known = ix.symbols_of(blob)?;
+        return Err(format!(
+            "{path} has no block named {}; its blocks: {}",
+            symbol.unwrap_or_default(),
+            known.join(", ")
+        ));
+    }
+    let at = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|e| e.to_string())?;
+    ix.conn
+        .execute(
+            "INSERT INTO code_note (repo, path, symbol, text, at, session) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![ask.repo, path, symbol, text, at, ask.session],
+        )
+        .map_err(|e| e.to_string())?;
+    let id = ix.conn.last_insert_rowid();
+    let mut vectored = false;
+    let mut lines = None;
+    if let Some(chunk) = target.as_ref().map(|t| t.0)
+        && let Some((_, start, end, _, _)) = ix.row(chunk)?
+    {
+        lines = Some(format!("{start}-{end}"));
+    }
+    if let (Some(e), Some((_, code))) = (embedder, target.as_ref()) {
+        let full = note_text(&path, symbol, text, code);
+        if let Ok(Some(v)) = e
+            .embed(Role::Document, &[full.as_str()])
+            .map(|mut v| v.pop())
+        {
+            ix.put_note_vec(id, e.tag(), &digest(code), &v)?;
+            vectored = true;
+        }
+    }
+    Ok(Noted {
+        saved: id,
+        path,
+        symbol: symbol.map(str::to_owned),
+        lines,
+        embedded: vectored,
+    })
+}
+
 pub fn calls(db: &Path, git: &Git, dir: &Path, ask: &CallsAsk) -> Result<CallsAnswer, String> {
     let (ix, files) = prepare(db, git, dir)?;
     let all = scope(&files, None);
@@ -738,6 +1077,7 @@ pub fn search(
     let all = scope(&files, None);
     let mut note = None;
     let mut by_vector = Vec::new();
+    let mut by_note = Vec::new();
     if let Some(e) = embedder {
         ix.set_current(files.values())?;
         let (done, total) = ix.counts(e.tag())?;
@@ -754,11 +1094,20 @@ pub fn search(
         }
         let scoped: Vec<String> = paths.keys().map(|b| (*b).to_owned()).collect();
         ix.set_current(scoped.iter())?;
-        if done > 0 {
+        if done > 0 || ask.repo.is_some() {
             match e.embed(Role::Query, &[ask.query.as_str()]) {
                 Ok(mut v) => {
                     if let Some(q) = v.pop() {
-                        by_vector = ix.by_vector(e.tag(), &q)?;
+                        let (ids, bar) = ix.by_vector(e.tag(), &q)?;
+                        by_vector = ids;
+                        if let Some(repo) = ask.repo.as_deref() {
+                            let ranked =
+                                by_notes(&ix, &files, &paths, repo, (e.as_ref(), &q, bar))?;
+                            by_note = ranked.chunks;
+                            if ranked.note.is_some() {
+                                note = ranked.note;
+                            }
+                        }
                     }
                 }
                 Err(err) => note = Some(format!("the query was not embedded ({err}); words only")),
@@ -771,7 +1120,12 @@ pub fn search(
     }
     let by_symbol = ix.by_symbol(&ask.query)?;
     let by_words = ix.by_words(&ask.query)?;
-    let ranked = fuse(&[(&by_symbol, 3.0), (&by_words, 1.0), (&by_vector, 1.0)]);
+    let ranked = fuse(&[
+        (&by_note, NOTE_WEIGHT),
+        (&by_symbol, 3.0),
+        (&by_words, 1.0),
+        (&by_vector, 1.0),
+    ]);
     let limit = ask
         .limit
         .and_then(|l| usize::try_from(l).ok())
@@ -807,6 +1161,7 @@ pub fn search(
             }
             None => Vec::new(),
         };
+        let notes = notes_for(&ix, ask.repo.as_deref(), &path, symbol.as_deref())?;
         results.push(Hit {
             path,
             lines: format!("{start}-{end}"),
@@ -815,6 +1170,7 @@ pub fn search(
             text: shown(&text),
             calls,
             called_by,
+            notes,
         });
     }
     if results.is_empty() && note.is_none() {

@@ -304,6 +304,15 @@ pub const METHODS: &[Method] = &[
         ],
     ),
     ready(
+        "code.note",
+        &[
+            req("path", Kind::Str),
+            opt("symbol", Kind::Str),
+            req("text", Kind::Str),
+            opt("session", Kind::Id),
+        ],
+    ),
+    ready(
         "code.calls",
         &[
             req("name", Kind::Str),

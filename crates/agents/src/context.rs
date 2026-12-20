@@ -436,7 +436,8 @@ pub const MEMORY_HINT: &str = "## Memory tools\n\
 - query `memory_search` with a few distinctive keywords and the files involved, not a whole sentence; an empty answer means nothing is recorded about it yet\n\
 - when the engineer mentions a highlighted or reported problem, `lint_report` lists Monochrome's linter findings with the tool and rule that raised each\n\
 - before saying a function, type or behaviour exists or not, and before writing a helper, search with `code_search` (meaning and exact names), read the file it points to, and cite file:line in the conclusion\n\
-- before changing a function, and to follow logic across files, ask `code_calls` who calls it and what it calls";
+- before changing a function, and to follow logic across files, ask `code_calls` who calls it and what it calls\n\
+- after you change a function, and once you have worked out what an unclear block does, record it with `code_note`: what the block is for, its logic, what changed and why; code_search ranks these notes first";
 
 pub fn project_blocks(store: &Store, repo: RepoId) -> Result<String> {
     project_blocks_as(store, repo, (&Profiled::Any, Skills::Listed))
