@@ -72,6 +72,13 @@ fn only_current_blobs_answer_and_names_match_their_last_part() {
 fn the_code_index_lives_beside_the_main_database() {
     let dir = tempfile::tempdir().unwrap();
     let main = Connection::open(dir.path().join("monochrome.db")).unwrap();
-    assert_eq!(beside(&main), Some(dir.path().join("code.db")));
+    let got = beside(&main).unwrap();
+    assert_eq!(got.file_name(), Some(std::ffi::OsStr::new("code.db")));
+    let real = |p: &Path| p.canonicalize().unwrap();
+    assert_eq!(
+        real(got.parent().unwrap()),
+        real(dir.path()),
+        "macOS links /var"
+    );
     assert_eq!(beside(&Connection::open_in_memory().unwrap()), None);
 }
