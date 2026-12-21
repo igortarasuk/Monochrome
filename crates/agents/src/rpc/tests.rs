@@ -586,6 +586,23 @@ async fn every_method_in_the_table_answers_over_the_socket() {
                 rig.code(m.name, unwired).await == code::INTERNAL
                     && rig.code(m.name, json!({})).await == code::REFUSED
             }
+            "code.search" | "code.note" | "code.calls" => {
+                let mut p = match m.name {
+                    "code.search" => json!({"query": "main"}),
+                    "code.note" => json!({"path": "src/main.rs", "text": "entry point"}),
+                    _ => json!({"name": "main"}),
+                };
+                let lone = rig.code(m.name, p.clone()).await;
+                p["session"] = json!(rig.session);
+                p["token"] = json!(rig.token());
+                let unindexed = match rig.call(m.name, p).await {
+                    Err(ClientError::Rpc(e)) => {
+                        e.code == code::INTERNAL && e.message.contains("code index")
+                    }
+                    _ => false,
+                };
+                unindexed && lone == code::REFUSED
+            }
             "linear.catalog" | "linear.sprint" | "linear.issue" | "linear.create"
             | "linear.update" | "linear.start" | "linear.close" | "linear.comment"
             | "linear.tag" | "linear.plan" | "linear.hygiene" => {
@@ -639,7 +656,7 @@ use Outcome::{Answers, Fails};
 
 const SLACK_LINK: &str = "https://acme.slack.com/archives/C024BE91L/p1733900000000100";
 
-const CLAIMS: [(&str, Outcome, Outcome); 23] = [
+const CLAIMS: [(&str, Outcome, Outcome); 26] = [
     ("task.note", Answers, Answers),
     ("task.stage", Answers, Answers),
     ("skill.list", Answers, Answers),
@@ -670,6 +687,9 @@ const CLAIMS: [(&str, Outcome, Outcome); 23] = [
     ("note.write", Answers, Fails(code::REFUSED)),
     ("memory.search", Answers, Fails(code::REFUSED)),
     ("lint.report", Fails(code::INTERNAL), Fails(code::REFUSED)),
+    ("code.search", Fails(code::INTERNAL), Fails(code::REFUSED)),
+    ("code.note", Fails(code::INTERNAL), Fails(code::REFUSED)),
+    ("code.calls", Fails(code::INTERNAL), Fails(code::REFUSED)),
     (
         "linear.create",
         Fails(code::INTERNAL),
@@ -710,7 +730,9 @@ fn claim_params(rig: &Rig, method: &str, n: usize) -> Value {
             "argv": ["printenv", "TOKEN"]}),
         "secret.reveal" => json!({"name": "acme-token"}),
         "note.write" => json!({"kind": "note", "text": format!("proof {n}")}),
-        "memory.search" => json!({"query": "proof"}),
+        "memory.search" | "code.search" => json!({"query": "proof"}),
+        "code.note" => json!({"path": "src/main.rs", "text": format!("proof {n}")}),
+        "code.calls" => json!({"name": "main"}),
         "linear.create" => json!({"title": "Rotate keys"}),
         "linear.tag" => json!({"id": "ENG-1"}),
         "linear.plan" => json!({"items": [{"title": "Step"}]}),

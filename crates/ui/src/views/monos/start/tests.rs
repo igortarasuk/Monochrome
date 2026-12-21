@@ -1,4 +1,5 @@
 use super::*;
+use mono_agents::harness::Profile;
 use mono_core::domain::{MonoId, Repo, RepoMeta, Session};
 use mono_core::store::{repos, sessions};
 use time::macros::datetime;
@@ -30,7 +31,6 @@ fn start(repo: RepoId) -> MonoStart {
     MonoStart {
         mono: mono(),
         repo,
-        profile: Some(work()),
         files: vec!["notes.md".into()],
         parent: None,
         run: None,
@@ -64,25 +64,20 @@ fn seeded() -> (Store, RepoId, SessionId) {
 #[test]
 fn only_the_monos_start_takes_its_knobs() {
     let s = start(RepoId::new());
-    let (mut model, mut effort, mut profile) = (Some("model-p".into()), Some("low".into()), None);
-    adopt(None, &mut model, &mut effort, &mut profile);
-    assert_eq!(
-        (model.as_deref(), profile.as_ref()),
-        (Some("model-p"), None)
-    );
-    adopt(Some(&s), &mut model, &mut effort, &mut profile);
+    let (mut model, mut effort) = (Some("model-p".into()), Some("low".into()));
+    adopt(None, &mut model, &mut effort);
+    assert_eq!(model.as_deref(), Some("model-p"));
+    adopt(Some(&s), &mut model, &mut effort);
     assert_eq!(model.as_deref(), Some("model-m"));
     assert_eq!(effort.as_deref(), Some("low"), "not set: the project's");
-    assert_eq!(profile, Some(work()));
 }
 
 #[test]
 fn an_engineer_start_after_a_mono_start_runs_unbound_under_its_own_profile() {
     let (store, _, row) = seeded();
     let refused: Option<&MonoStart> = None;
-    let (mut model, mut effort, mut profile) = (None, None, None);
-    adopt(refused, &mut model, &mut effort, &mut profile);
-    assert_eq!(profile, None, "own profile");
+    let (mut model, mut effort) = (None, None);
+    adopt(refused, &mut model, &mut effort);
     let text = bind(&store, None, refused, Some(row), Some("base".into()));
     assert_eq!(text.as_deref(), Some("base"), "no soul");
     assert_eq!(
@@ -131,7 +126,19 @@ fn of_two_close_starts_only_the_monos_is_bound_audited_and_led_by_its_soul() {
 }
 
 #[test]
-fn a_monos_launch_takes_its_profile_and_knobs_and_keeps_the_rest() {
+fn a_monos_launch_keeps_the_window_profile() {
+    let mut s = start(RepoId::new());
+    s.mono.profile = Some("personal".into());
+    let window = Launch {
+        profile: Some(work()),
+        ..Launch::default()
+    };
+    let got = launch(&window, Some(&s));
+    assert_eq!(got.profile, Some(work()), "the window profile wins");
+}
+
+#[test]
+fn a_monos_launch_takes_its_knobs_and_keeps_the_rest() {
     let l = Launch {
         model: Some("model-p".into()),
         mode: Some("auto".into()),
@@ -144,5 +151,5 @@ fn a_monos_launch_takes_its_profile_and_knobs_and_keeps_the_rest() {
     assert_eq!(got.model.as_deref(), Some("model-m"));
     assert_eq!(got.mode.as_deref(), Some("auto"), "mode is not a Mono knob");
     assert_eq!(got.effort.as_deref(), Some("low"));
-    assert_eq!(got.profile, Some(work()));
+    assert_eq!(got.profile, None, "a mono brings no profile");
 }

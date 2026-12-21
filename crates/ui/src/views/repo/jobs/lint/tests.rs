@@ -157,7 +157,7 @@ fn a_tool_switched_off_loses_its_findings() {
 
 #[test]
 fn govulncheck_waits_for_a_commit_and_a_go_module() {
-    let bins = bin_dir(&["tflint", "golangci-lint", "govulncheck"]);
+    let bins = bin_dir(&["tflint", "golangci-lint", "go"]);
     let go = repo(true);
     let runner = Replay::new(fixtures);
     let saved = scan_repo(&job(&runner, &bins, false), go.path(), ALL.to_vec());
@@ -168,12 +168,13 @@ fn govulncheck_waits_for_a_commit_and_a_go_module() {
     assert!(
         committed
             .statuses
-            .contains(&(Tool::Govulncheck, ToolStatus::Unsupported))
+            .contains(&(Tool::Govulncheck, ToolStatus::Ran))
     );
     let no_go = repo(false);
     let plain = scan_repo(&job(&runner, &bins, true), no_go.path(), ALL.to_vec());
     assert!(plain.statuses.iter().all(|(t, _)| *t != Tool::Govulncheck));
-    assert!(!runner.called().contains(&"govulncheck".to_owned()));
+    let vulns = runner.called().iter().filter(|c| *c == "go").count();
+    assert_eq!(vulns, 1, "only the committed Go repository");
 }
 
 #[test]
@@ -216,7 +217,10 @@ fn merge_replaces_what_ran_and_keeps_what_did_not() {
             Tool::GolangciLint,
             Outcome::Skipped(MissingTool(Tool::GolangciLint)),
         ),
-        (Tool::Govulncheck, Outcome::Unsupported(Tool::Govulncheck)),
+        (
+            Tool::Govulncheck,
+            Outcome::Skipped(MissingTool(Tool::Govulncheck)),
+        ),
     ]);
     let found = merge(&old, &rep, &ALL, &ALL);
     let seen: Vec<(Tool, u32)> = found.iter().map(|d| (d.tool, d.line)).collect();
@@ -334,16 +338,16 @@ fn a_file_scope_reports_its_files_and_keeps_tools_it_had_nothing_for() {
 
 #[test]
 fn a_commit_runs_the_vulnerability_check_even_when_nothing_changed() {
-    let bins = bin_dir(&["tflint", "govulncheck"]);
+    let bins = bin_dir(&["tflint", "go"]);
     let go = repo(true);
     let runner = Replay::new(fixtures);
     let first = job(&runner, &bins, false);
     scan_repo(&first, go.path(), ALL.to_vec());
     let commit = scoped(&first, LintScope::Changed, true);
     let end = scan_repo(&commit, go.path(), ALL.to_vec());
-    assert_eq!(end.statuses, [(Tool::Govulncheck, ToolStatus::Unsupported)]);
+    assert_eq!(end.statuses, [(Tool::Govulncheck, ToolStatus::Ran)]);
     assert_eq!(end.asked, [Tool::Govulncheck]);
-    assert_eq!(runner.called(), ["tflint"], "no linter ran again");
+    assert_eq!(runner.called(), ["tflint", "go"], "no linter ran again");
 }
 
 #[test]

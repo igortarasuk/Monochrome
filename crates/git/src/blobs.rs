@@ -63,3 +63,6 @@ pub fn working(git: &Git, cwd: &Path) -> Result<BTreeMap<String, String>, GitErr
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

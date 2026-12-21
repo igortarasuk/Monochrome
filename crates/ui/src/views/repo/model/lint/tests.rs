@@ -193,7 +193,7 @@ fn the_list_groups_findings_by_tool_with_each_outcome() {
             ToolStatus::Failed("exited with 1".into()),
         ),
         (Tool::GolangciLint, ToolStatus::Ran),
-        (Tool::Govulncheck, ToolStatus::Unsupported),
+        (Tool::Govulncheck, ToolStatus::Skipped),
     ];
     let rows = problem_rows(&list, &statuses);
     let labels: Vec<String> = rows.iter().map(ProblemRow::label).collect();
@@ -207,16 +207,15 @@ fn the_list_groups_findings_by_tool_with_each_outcome() {
             "golangci-lint · 2 problems",
             "src/b.go:8  errcheck  errcheck at 8",
             "src/b.go:9  errcheck  errcheck at 9",
-            "govulncheck · unsupported",
+            "govulncheck · skipped: go not found on the app's PATH",
         ]
     );
     assert_eq!(problem_rows(&[], &[]), []);
-    let skipped = outcome_text(Look::DEFAULT, Some(&ToolStatus::Skipped), 0).0;
+    let skipped = outcome_text(Look::DEFAULT, Tool::Tflint, Some(&ToolStatus::Skipped), 0).0;
     assert_eq!(skipped, "skipped: not found on the app's PATH");
-    assert_eq!(outcome_text(Look::DEFAULT, None, 0).0, "no problems");
     assert_eq!(
-        outcome_text(Look::DEFAULT, Some(&ToolStatus::Unsupported), 0).0,
-        "unsupported"
+        outcome_text(Look::DEFAULT, Tool::Tflint, None, 0).0,
+        "no problems"
     );
     let ProblemRow::Tool { tone, .. } = &rows[2] else {
         panic!("{rows:?}");
@@ -236,7 +235,7 @@ fn a_finding_without_a_rule_name_reads_without_a_gap() {
 fn statuses_of_tools_not_asked_are_kept_and_disabled_ones_go() {
     let old = vec![
         (Tool::Tflint, ToolStatus::Ran),
-        (Tool::Govulncheck, ToolStatus::Unsupported),
+        (Tool::Govulncheck, ToolStatus::Skipped),
         (Tool::AnsibleLint, ToolStatus::Ran),
     ];
     let end = LintEnd {
@@ -252,7 +251,7 @@ fn statuses_of_tools_not_asked_are_kept_and_disabled_ones_go() {
         merged,
         [
             (Tool::Tflint, ToolStatus::Failed("boom".into())),
-            (Tool::Govulncheck, ToolStatus::Unsupported),
+            (Tool::Govulncheck, ToolStatus::Skipped),
         ],
         "tflint replaced, govulncheck kept, ansible-lint switched off"
     );
@@ -684,7 +683,7 @@ fn every_outcome_of_a_tool_that_applied_has_a_heading() {
     let statuses = vec![
         (Tool::Tflint, ToolStatus::Ran),
         (Tool::AnsibleLint, ToolStatus::Skipped),
-        (Tool::Govulncheck, ToolStatus::Unsupported),
+        (Tool::Govulncheck, ToolStatus::Skipped),
     ];
     let labels: Vec<String> = problem_rows(&[], &statuses)
         .iter()
@@ -695,7 +694,7 @@ fn every_outcome_of_a_tool_that_applied_has_a_heading() {
         [
             "tflint · no problems",
             "ansible-lint · skipped: not found on the app's PATH",
-            "govulncheck · unsupported",
+            "govulncheck · skipped: go not found on the app's PATH",
         ]
     );
 }

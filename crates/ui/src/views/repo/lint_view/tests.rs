@@ -348,18 +348,18 @@ fn a_session_less_view_ends_the_scan_instead_of_waiting() {
 #[test]
 fn a_commit_scan_adds_the_vulnerability_status_and_a_refresh_keeps_it() {
     let dir = crate::testing::temp_repo();
-    let bins = bin_dir(&["tflint", "govulncheck"]);
+    let bins = bin_dir(&["tflint", "go"]);
     crate::testing::put(dir.path().join("repo/go.mod"), "module acme\n");
     let (mut v, _cache, runner, _rt) = wired(dir.path(), bins.path());
     pump(&mut v, |v| v.boot());
     let vuln = |v: &RepoView| v.model.tool_status(Tool::Govulncheck).cloned();
     assert_eq!(vuln(&v), None, "not at open");
     pump(&mut v, |v| v.apply(model::Msg::Lint(Trigger::Commit)));
-    assert_eq!(vuln(&v), Some(ToolStatus::Unsupported), "after a commit");
+    assert_eq!(vuln(&v), Some(ToolStatus::Ran), "after a commit");
     pump(&mut v, |v| v.apply(model::Msg::Lint(Trigger::Refresh)));
     assert_eq!(
         vuln(&v),
-        Some(ToolStatus::Unsupported),
+        Some(ToolStatus::Ran),
         "a refresh keeps what it did not run"
     );
     let labels: Vec<String> = v
@@ -369,10 +369,11 @@ fn a_commit_scan_adds_the_vulnerability_status_and_a_refresh_keeps_it() {
         .map(model::ProblemRow::label)
         .collect();
     assert!(
-        labels.iter().any(|l| l == "govulncheck · unsupported"),
+        labels.iter().any(|l| l == "govulncheck · no problems"),
         "{labels:?}"
     );
-    assert!(!runner.called().contains(&"govulncheck".to_owned()));
+    let vulns = runner.called().iter().filter(|c| *c == "go").count();
+    assert_eq!(vulns, 1, "the refresh did not run it again");
 }
 
 #[test]

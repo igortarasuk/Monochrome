@@ -484,7 +484,6 @@ fn a_sessions_scope_is_its_project_then_its_monos() {
             archived: false,
         },
         repo: a,
-        profile: None,
         files: Vec::new(),
         parent: None,
         run: None,

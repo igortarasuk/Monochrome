@@ -15,6 +15,8 @@ pub(crate) const ANSIBLE_FILE: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/lint/ansible_lint_file.json");
 pub(crate) const GOLANGCI: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/lint/golangci_lint_findings.txt");
+pub(crate) const GOVULNCHECK_CLEAN: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/lint/govulncheck_clean.json");
 
 pub(crate) struct Replay {
     calls: Mutex<Vec<String>>,
@@ -69,6 +71,7 @@ pub(crate) fn fixtures(name: &str) -> Raw {
     match name {
         "tflint" => raw(2, TFLINT),
         "ansible-lint" => raw(2, ANSIBLE_FILE),
+        "go" => raw(0, GOVULNCHECK_CLEAN),
         _ => raw(1, GOLANGCI),
     }
 }

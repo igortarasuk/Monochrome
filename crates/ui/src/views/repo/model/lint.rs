@@ -71,7 +71,6 @@ pub(crate) struct LintAsk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ToolStatus {
     Skipped,
-    Unsupported,
     Failed(String),
     Ran,
 }
@@ -186,18 +185,21 @@ impl ProblemRow {
     }
 }
 
-fn outcome_text(l: Look, status: Option<&ToolStatus>, count: usize) -> (String, u32) {
+fn outcome_text(l: Look, tool: Tool, status: Option<&ToolStatus>, count: usize) -> (String, u32) {
     let counted = match count {
         0 => "no problems".to_owned(),
         1 => "1 problem".to_owned(),
         n => format!("{n} problems"),
     };
     match status {
+        Some(ToolStatus::Skipped) if tool.program() != tool.binary() => (
+            format!("skipped: {} not found on the app's PATH", tool.program()),
+            l.ink_muted(),
+        ),
         Some(ToolStatus::Skipped) => (
             "skipped: not found on the app's PATH".to_owned(),
             l.ink_muted(),
         ),
-        Some(ToolStatus::Unsupported) => ("unsupported".to_owned(), l.ink_muted()),
         Some(ToolStatus::Failed(why)) => (format!("failed: {why}"), theme::ERROR),
         Some(ToolStatus::Ran) | None => (counted, l.ink_muted()),
     }
@@ -214,7 +216,7 @@ pub(crate) fn problem_rows(
         if mine.is_empty() && status.is_none() {
             continue;
         }
-        let (text, tone) = outcome_text(Look::DEFAULT, status, mine.len());
+        let (text, tone) = outcome_text(Look::DEFAULT, tool, status, mine.len());
         out.push(ProblemRow::Tool { tool, text, tone });
         out.extend(mine.into_iter().map(|d| ProblemRow::Item {
             rel: d.path.to_string_lossy().into_owned(),

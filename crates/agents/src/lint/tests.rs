@@ -3,7 +3,7 @@ use std::path::Path;
 use mono_core::settings::{Scope, Setting, Settings};
 use mono_core::store::Store;
 
-use super::fixtures::TFLINT_FINDINGS;
+use super::fixtures::{GOVULNCHECK_FINDINGS, TFLINT_FINDINGS};
 use super::*;
 
 fn touch(root: &Path, rel: &str, text: &str) {
@@ -17,7 +17,7 @@ fn applies_to(tool: Tool, root: &Path) -> bool {
 }
 
 #[test]
-fn parse_dispatches_by_tool_and_govulncheck_has_no_parser() {
+fn parse_dispatches_by_tool() {
     let found = parse(
         Tool::Tflint,
         TFLINT_FINDINGS,
@@ -26,8 +26,14 @@ fn parse_dispatches_by_tool_and_govulncheck_has_no_parser() {
     )
     .unwrap();
     assert_eq!(found.len(), 3);
-    assert!(parse(Tool::Govulncheck, b"{}", Path::new("/r"), Path::new("")).is_err());
-    assert!(has_parser(Tool::Tflint) && !has_parser(Tool::Govulncheck));
+    let vulns = parse(
+        Tool::Govulncheck,
+        GOVULNCHECK_FINDINGS,
+        Path::new("/r"),
+        Path::new(""),
+    )
+    .unwrap();
+    assert!(vulns.iter().all(|d| d.tool == Tool::Govulncheck) && !vulns.is_empty());
 }
 
 #[test]

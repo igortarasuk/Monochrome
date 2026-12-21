@@ -110,7 +110,6 @@ fn new_session_prepares_once_and_a_refusal_is_shown() {
         start: Box::new(crate::views::monos::start::MonoStart {
             mono: laya,
             repo: acme,
-            profile: None,
             files: Vec::new(),
             parent: None,
             run: None,

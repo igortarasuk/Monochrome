@@ -72,7 +72,6 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
         start: Box::new(crate::views::monos::start::MonoStart {
             mono: laya.clone(),
             repo: mono_core::domain::RepoId::new(),
-            profile: None,
             files: Vec::new(),
             parent: None,
             run: None,
@@ -90,7 +89,6 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
         start: Box::new(crate::views::monos::start::MonoStart {
             mono: laya,
             repo: ids[1],
-            profile: None,
             files: Vec::new(),
             parent: None,
             run: None,
@@ -120,7 +118,6 @@ fn a_parked_mono_start_is_dropped_when_another_project_is_shown() {
         start: Box::new(crate::views::monos::start::MonoStart {
             mono: laya.clone(),
             repo,
-            profile: None,
             files: Vec::new(),
             parent: None,
             run: None,

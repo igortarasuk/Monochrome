@@ -209,15 +209,6 @@ fn prepare_in(
         .filter(|id| want.is_none_or(|w| w == **id))
         .find_map(|id| repos.iter().find(|r| r.id == *id && !r.meta.archived))
         .ok_or_else(|| format!("{} has no project; pick one in Settings → Monos", mono.name))?;
-    let lines = AgentSettings::profiles(s).map_err(text)?;
-    let all = mono_agents::harness::profiles::from_lines(&lines);
-    let profile = match &mono.profile {
-        None => all.into_iter().next(),
-        Some(name) => {
-            let found = all.into_iter().find(|p| p.name == *name);
-            Some(found.ok_or_else(|| format!("profile {name} was removed; pick another"))?)
-        }
-    };
     let files = mono
         .memory_dir
         .as_deref()
@@ -230,7 +221,6 @@ fn prepare_in(
         start: Box::new(MonoStart {
             mono,
             repo: repo.id,
-            profile,
             files,
             parent,
             run,

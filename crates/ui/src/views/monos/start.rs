@@ -1,7 +1,6 @@
 use mono_agents::audit::{AuditStore, Entry, Kind, Source};
 use mono_agents::context::mono::{self as brief, Brief};
 use mono_agents::context::ops;
-use mono_agents::harness::Profile;
 use mono_core::domain::{Mono, RepoId, SessionId};
 use mono_core::store::{Store, mono_runs, monos};
 
@@ -11,7 +10,6 @@ use crate::views::session::Launch;
 pub(crate) struct MonoStart {
     pub(crate) mono: Mono,
     pub(crate) repo: RepoId,
-    pub(crate) profile: Option<Profile>,
     pub(crate) files: Vec<String>,
     pub(crate) parent: Option<SessionId>,
     pub(crate) run: Option<RunAsk>,
@@ -27,7 +25,6 @@ pub(crate) fn adopt(
     start: Option<&MonoStart>,
     model: &mut Option<String>,
     effort: &mut Option<String>,
-    profile: &mut Option<Profile>,
 ) {
     let Some(s) = start else {
         return;
@@ -38,13 +35,12 @@ pub(crate) fn adopt(
     if s.mono.effort.is_some() {
         effort.clone_from(&s.mono.effort);
     }
-    profile.clone_from(&s.profile);
 }
 
 pub(crate) fn launch(l: &Launch, start: Option<&MonoStart>) -> Launch {
     let mut out = l.clone();
     if start.is_some() {
-        adopt(start, &mut out.model, &mut out.effort, &mut out.profile);
+        adopt(start, &mut out.model, &mut out.effort);
     }
     out
 }

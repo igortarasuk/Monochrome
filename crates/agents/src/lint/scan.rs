@@ -166,7 +166,6 @@ fn merge(runs: Vec<(PathBuf, Outcome)>, diagnostics: &mut Vec<Diagnostic>) -> Ou
     for (rel, outcome) in runs {
         match outcome {
             Outcome::Skipped(missing) => return Outcome::Skipped(missing),
-            Outcome::Unsupported(tool) => return Outcome::Unsupported(tool),
             Outcome::Ran(list) => {
                 found.extend(list.into_iter().filter(|d| !is_worktree_path(&d.path)));
             }
@@ -245,7 +244,7 @@ pub fn scan_target(
 mod tests {
     use super::super::fixtures::{
         ANSIBLE_FILE, ANSIBLE_FINDINGS, ANSIBLE_WORKTREE, GOLANGCI_CLEAN, GOLANGCI_FINDINGS,
-        TFLINT_FINDINGS,
+        GOVULNCHECK_CLEAN, TFLINT_FINDINGS,
     };
     use super::super::testing::{Replay, bin_dir, raw};
     use super::super::{MissingTool, Severity};
@@ -620,17 +619,30 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_govulncheck_is_unsupported_not_failed() {
-        let (repo, bins) = (repo(), bin_dir(&["govulncheck"]));
+    fn an_installed_go_scans_every_module_with_govulncheck() {
+        let (repo, bins) = (repo(), bin_dir(&["go"]));
+        let ran = std::sync::Mutex::new(Vec::new());
+        let runner = Replay(|name: &str, cwd: &Path| {
+            ran.lock().unwrap().push((name.to_owned(), cwd.to_owned()));
+            raw(0, GOVULNCHECK_CLEAN, "")
+        });
         let report = scan(
             repo.path(),
             &[Tool::Govulncheck],
-            &Replay(fixtures),
+            &runner,
             bins.path().as_os_str(),
             None,
         );
-        assert_eq!(report.by_tool[0].1, Outcome::Unsupported(Tool::Govulncheck));
-        assert!(report.diagnostics.is_empty());
+        assert_eq!(report.by_tool[0].1, Outcome::Ran(Vec::new()));
+        let mut ran = ran.into_inner().unwrap();
+        ran.sort();
+        assert_eq!(
+            ran,
+            [
+                ("go".to_owned(), repo.path().to_owned()),
+                ("go".to_owned(), repo.path().join("svc")),
+            ]
+        );
     }
 
     #[test]

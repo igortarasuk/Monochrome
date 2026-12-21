@@ -1181,3 +1181,6 @@ pub fn search(
     }
     Ok(Answer { results, note })
 }
+
+#[cfg(test)]
+mod tests;

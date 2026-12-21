@@ -1767,7 +1767,6 @@ fn a_mono_start_carries_its_binding_once_and_a_later_start_none() {
     let start = crate::views::monos::start::MonoStart {
         mono,
         repo: mono_core::domain::RepoId::new(),
-        profile: None,
         files: Vec::new(),
         parent: None,
         run: None,
@@ -1781,7 +1780,7 @@ fn a_mono_start_carries_its_binding_once_and_a_later_start_none() {
 }
 
 #[test]
-fn a_mono_start_checks_the_monos_profile_not_the_projects() {
+fn a_mono_start_checks_the_window_profile() {
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());
     let c = ctx(&pool, Path::new("/"));
@@ -1825,11 +1824,13 @@ fn a_mono_start_checks_the_monos_profile_not_the_projects() {
     let start = crate::views::monos::start::MonoStart {
         mono,
         repo: mono_core::domain::RepoId::new(),
-        profile: Some(work),
         files: Vec::new(),
         parent: None,
         run: None,
     };
+    let _ = drain(v.start_mono(&c, "Laya · acme".into(), start.clone()));
+    assert!(why(&v).contains("profile gone was removed"), "{}", why(&v));
+    v.launch.profile = Some(work);
     let _ = drain(v.start_mono(&c, "Laya · acme".into(), start));
     assert_eq!(why(&v), "the repository is not open yet", "past the check");
 }

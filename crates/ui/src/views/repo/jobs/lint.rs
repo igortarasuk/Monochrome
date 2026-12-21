@@ -139,7 +139,6 @@ fn statuses(report: &Report) -> Vec<(Tool, ToolStatus)> {
         .map(|(tool, outcome)| {
             let status = match outcome {
                 Outcome::Skipped(_) => ToolStatus::Skipped,
-                Outcome::Unsupported(_) => ToolStatus::Unsupported,
                 Outcome::Ran(_) => ToolStatus::Ran,
                 Outcome::Failed(why) => ToolStatus::Failed(why.clone()),
             };

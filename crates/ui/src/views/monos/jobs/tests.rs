@@ -104,7 +104,6 @@ fn prepare_offers_the_mono_to_its_first_live_project() {
     crate::testing::put(mem.path().join("notes.md"), "x");
     let mut m = catalog(&s).unwrap().monos.remove(0);
     m.projects = vec![old, acme];
-    m.profile = Some("work".into());
     m.model = Some("model-m".into());
     m.memory_dir = Some(mem.path().into());
     save(&s, &m).unwrap();
@@ -118,24 +117,18 @@ fn prepare_offers_the_mono_to_its_first_live_project() {
     let st = &h.start;
     assert_eq!((st.repo, st.mono.id, st.parent), (acme, id, None));
     assert_eq!(st.mono.model.as_deref(), Some("model-m"));
-    assert_eq!(st.profile.as_ref().map(|p| p.name.as_str()), Some("work"));
     assert_eq!(st.files, ["notes.md"]);
     assert_eq!(sessions(&s, id).unwrap(), vec![]);
 }
 
 #[test]
-fn prepare_refuses_a_removed_profile_and_an_archived_mono() {
+fn prepare_refuses_an_archived_mono() {
     let (_d, s) = settings();
     let acme = repo(&s, "/src/acme", false);
     let id = create(&s, "Ops", NOW).unwrap();
     let mut m = catalog(&s).unwrap().monos.remove(0);
     m.projects = vec![acme];
-    m.profile = Some("gone".into());
     save(&s, &m).unwrap();
-    assert_eq!(
-        prepare(&s, id),
-        Err("profile gone was removed; pick another".into())
-    );
     m.archived = true;
     save(&s, &m).unwrap();
     assert_eq!(prepare(&s, id), Err("the mono is gone or archived".into()));

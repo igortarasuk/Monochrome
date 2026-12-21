@@ -661,8 +661,8 @@ pub(super) fn open(mut spec: AgentSpec) -> Result<Started, Failed> {
     if let Some(c) = spec.resume.clone() {
         return reopen(spec, c);
     }
-    let (m, e, p) = (&mut spec.model, &mut spec.effort, &mut spec.profile);
-    crate::views::monos::start::adopt(spec.mono.as_ref(), m, e, p);
+    let (m, e) = (&mut spec.model, &mut spec.effort);
+    crate::views::monos::start::adopt(spec.mono.as_ref(), m, e);
     let mut session = None;
     let mut steps = Vec::new();
     let found = begin(&spec, &mut session, &mut steps);

@@ -5,6 +5,7 @@ use mono_git::run::redact;
 
 mod ansible_lint;
 mod golangci;
+mod govulncheck;
 mod modules;
 mod runner;
 mod scan;
@@ -61,12 +62,8 @@ pub(crate) fn parse(
         Tool::Tflint => tflint::parse(stdout, root_rel),
         Tool::AnsibleLint => ansible_lint::parse(stdout, root_rel),
         Tool::GolangciLint => golangci::parse(stdout, repo_root, root_rel),
-        Tool::Govulncheck => Err(parse_error(tool, "no parser yet")),
+        Tool::Govulncheck => govulncheck::parse(stdout, repo_root, root_rel),
     }
-}
-
-pub(crate) fn has_parser(tool: Tool) -> bool {
-    tool != Tool::Govulncheck
 }
 
 pub(crate) fn repo_path(root_rel: &Path, file: &str) -> PathBuf {
@@ -80,7 +77,7 @@ fn on() -> bool {
 pub fn installed(path_env: &std::ffi::OsStr) -> Vec<Tool> {
     Tool::ALL
         .into_iter()
-        .filter(|t| mono_core::process::find_on_path(path_env, t.binary()).is_some())
+        .filter(|t| mono_core::process::find_on_path(path_env, t.program()).is_some())
         .collect()
 }
 
@@ -142,6 +139,10 @@ pub(crate) mod fixtures {
         include_bytes!("../../../../tests/fixtures/lint/golangci_lint_findings.txt");
     pub(crate) const GOLANGCI_CLEAN: &[u8] =
         include_bytes!("../../../../tests/fixtures/lint/golangci_lint_clean.txt");
+    pub(crate) const GOVULNCHECK_FINDINGS: &[u8] =
+        include_bytes!("../../../../tests/fixtures/lint/govulncheck_findings.json");
+    pub(crate) const GOVULNCHECK_CLEAN: &[u8] =
+        include_bytes!("../../../../tests/fixtures/lint/govulncheck_clean.json");
 }
 
 #[cfg(test)]

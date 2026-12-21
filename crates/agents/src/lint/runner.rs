@@ -5,7 +5,7 @@ use std::time::Duration;
 use mono_core::process::{Error as ProcessError, Program};
 use mono_git::run::{git_environment, redact};
 
-use super::{Diagnostic, Tool, has_parser, parse};
+use super::{Diagnostic, Tool, parse};
 use crate::forge::describe;
 
 const OUTPUT_CAP: usize = 16 * 1024 * 1024;
@@ -73,7 +73,6 @@ pub struct MissingTool(pub Tool);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Skipped(MissingTool),
-    Unsupported(Tool),
     Ran(Vec<Diagnostic>),
     Failed(String),
 }
@@ -92,12 +91,9 @@ pub(crate) fn run_tool(
     home: Option<&str>,
     timeout: Duration,
 ) -> Outcome {
-    let Some(binary) = mono_core::process::find_on_path(path_env, tool.binary()) else {
+    let Some(binary) = mono_core::process::find_on_path(path_env, tool.program()) else {
         return Outcome::Skipped(MissingTool(tool));
     };
-    if !has_parser(tool) {
-        return Outcome::Unsupported(tool);
-    }
     let cwd = at.root.join(at.rel);
     let failed = |text: &str| Outcome::Failed(redact(&scrub(text, &cwd, home)));
     let argv: Vec<&str> = tool
@@ -230,7 +226,7 @@ mod tests {
 
     use super::super::fixtures::{
         ANSIBLE_BAD_CONFIG_STDERR, ANSIBLE_CLEAN, ANSIBLE_FINDINGS, ANSIBLE_LOCALE_STDERR,
-        GOLANGCI_FINDINGS, TFLINT_ERRORS, TFLINT_FINDINGS,
+        GOLANGCI_FINDINGS, GOVULNCHECK_FINDINGS, TFLINT_ERRORS, TFLINT_FINDINGS,
     };
     use super::super::testing::{bin_dir, raw};
     use super::*;
@@ -359,12 +355,29 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_without_a_parser_is_unsupported_and_never_started() {
-        let dir = bin_dir(&["govulncheck"]);
-        let fake = Fake::said(Ok(raw(0, b"", "")));
-        let out = run(Tool::Govulncheck, &fake, dir.path());
-        assert_eq!(out, Outcome::Unsupported(Tool::Govulncheck));
+    fn govulncheck_runs_through_go_never_as_its_own_binary() {
+        let alone = bin_dir(&["govulncheck"]);
+        let fake = Fake::said(Ok(raw(0, GOVULNCHECK_FINDINGS, "")));
+        let out = run(Tool::Govulncheck, &fake, alone.path());
+        assert_eq!(out, Outcome::Skipped(MissingTool(Tool::Govulncheck)));
         assert!(fake.seen.lock().unwrap().is_empty());
+        let with_go = bin_dir(&["go"]);
+        let out = run(Tool::Govulncheck, &fake, with_go.path());
+        assert!(
+            matches!(&out, Outcome::Ran(found) if found.len() == 4),
+            "{out:?}"
+        );
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen[0].0, "go");
+        assert_eq!(
+            seen[0].1,
+            [
+                "run",
+                "golang.org/x/vuln/cmd/govulncheck@latest",
+                "-json",
+                "./..."
+            ]
+        );
     }
 
     #[test]

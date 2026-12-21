@@ -347,3 +347,6 @@ fn name_of(node: Node, src: &[u8]) -> Option<String> {
         _ => one_line(node.child_by_field_name("name")?, src),
     }
 }
+
+#[cfg(test)]
+mod tests;

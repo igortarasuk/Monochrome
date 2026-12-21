@@ -69,12 +69,19 @@ pub fn binaries(path_env: &OsStr) -> Vec<Check> {
         .iter()
         .map(|(g, n, w)| binary(path_env, g, n, w))
         .collect();
-    out.extend(
-        Tool::ALL
-            .iter()
-            .map(|t| binary(path_env, LINTERS, t.binary(), linter_use(*t))),
-    );
+    out.extend(Tool::ALL.iter().map(|t| linter(path_env, *t)));
     out
+}
+
+fn linter(path_env: &OsStr, tool: Tool) -> Check {
+    let mut c = binary(path_env, LINTERS, tool.program(), linter_use(tool));
+    if tool.program() != tool.binary() {
+        tool.binary().clone_into(&mut c.name);
+        if !c.state.ok() {
+            c.state = State::Missing(format!("{} not on PATH", tool.program()));
+        }
+    }
+    c
 }
 
 pub fn ollama(host: &str, chosen: Option<&str>) -> Vec<Check> {
@@ -138,6 +145,27 @@ mod tests {
             all.iter().filter(|c| c.group == LINTERS).count(),
             Tool::ALL.len()
         );
+    }
+
+    #[test]
+    fn govulncheck_is_found_through_go_not_its_own_binary() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("govulncheck");
+        std::fs::write(&own, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let vuln = |all: &[Check]| {
+            all.iter()
+                .find(|c| c.name == "govulncheck")
+                .unwrap()
+                .clone()
+        };
+        let alone = vuln(&binaries(dir.path().as_os_str()));
+        assert_eq!(alone.state, State::Missing("go not on PATH".to_owned()));
+        let go = dir.path().join("go");
+        std::fs::copy(&own, &go).unwrap();
+        let found = vuln(&binaries(dir.path().as_os_str()));
+        assert_eq!(found.state, State::Ok(go.display().to_string()));
     }
 
     #[test]

@@ -36,6 +36,13 @@ impl Tool {
         }
     }
 
+    pub fn program(self) -> &'static str {
+        match self {
+            Tool::Govulncheck => "go",
+            t => t.binary(),
+        }
+    }
+
     pub fn argv(self) -> &'static [&'static str] {
         match self {
             Tool::Tflint => &["--recursive", "--format=json"],
@@ -46,7 +53,12 @@ impl Tool {
                 "--output.json.path=stdout",
                 "./...",
             ],
-            Tool::Govulncheck => &["-json", "./..."],
+            Tool::Govulncheck => &[
+                "run",
+                "golang.org/x/vuln/cmd/govulncheck@latest",
+                "-json",
+                "./...",
+            ],
         }
     }
 
@@ -240,7 +252,17 @@ mod tests {
                 "./..."
             ]
         );
-        assert_eq!(Tool::Govulncheck.argv(), ["-json", "./..."]);
+        assert_eq!(
+            Tool::Govulncheck.argv(),
+            [
+                "run",
+                "golang.org/x/vuln/cmd/govulncheck@latest",
+                "-json",
+                "./..."
+            ]
+        );
+        assert_eq!(Tool::Govulncheck.program(), "go");
+        assert_eq!(Tool::Tflint.program(), "tflint");
         let secs: Vec<u64> = Tool::ALL.iter().map(|t| t.timeout().as_secs()).collect();
         assert_eq!(secs, [30, 60, 60, 180]);
         assert_eq!(Tool::AnsibleLint.binary(), "ansible-lint");
