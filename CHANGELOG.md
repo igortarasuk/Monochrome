@@ -15,6 +15,28 @@ a minor release can contain breaking changes.
   the brown tint, Soft black softens the glare of black; a theme chosen before stays chosen.
 - Ctrl+Insert copies in the composer and the new-session prompt; Shift+Insert pastes in the
   new-session prompt too.
+- Dictation in the message box: hold the microphone button or Ctrl+Space to record, release to
+  insert the text; Esc cancels. Speech is turned into text by a whisper.cpp server; Settings offers
+  models to download. Recording uses `pw-record`.
+- Agents search the project's code with `code_search` (names, words, and meaning when an embedding
+  model is set), see callers and callees with `code_calls`, and leave notes on code blocks with
+  `code_note`; a note ranks its block first in later searches.
+- govulncheck findings in the problems list: every vulnerability the code calls, at its call site,
+  with the version that fixes it. It runs through `go`; nothing else to install.
+
+### Changed
+
+- Closing the tab of a working agent hides it instead of stopping it; the agent keeps running and
+  its tab comes back when opened from the list. An idle agent's tab closes as before.
+- The working list in the sidebar shows as soon as one session works, not two; a long title ends in
+  an ellipsis and keeps the project name in view.
+
+### Fixed
+
+- A mono, the Sprint planner included, starts under the window's profile; it took the first profile
+  in Settings → Agents and could run under another account.
+- Notices above the transcript no longer reset its scroll.
+- A selection dragged past the transcript edge scrolls it.
 
 ## [0.2.0] - 2026-12-14
 
