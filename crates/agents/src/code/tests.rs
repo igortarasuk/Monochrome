@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mono_core::embed::Fake;
 
@@ -389,28 +390,4 @@ fn with_vectors_a_note_lifts_its_block_to_the_top() {
         places(&got.results)[0],
         ("src/retry.rs", Some("next_delay"))
     );
-}
-
-#[test]
-fn an_index_of_an_older_version_is_rebuilt_and_keeps_the_notes() {
-    let fx = fx();
-    fx.note("src/retry.rs", Some("next_delay"), "doubles", None)
-        .unwrap();
-    {
-        let old = Connection::open(fx.db()).unwrap();
-        old.pragma_update(None, "user_version", VERSION - 1)
-            .unwrap();
-    }
-    let ix = CodeIndex::open(&fx.db()).unwrap();
-    let count = |table: &str| -> i64 {
-        ix.conn
-            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
-            .unwrap()
-    };
-    assert_eq!((count("code_chunk"), count("code_note")), (0, 1));
-    let version: i64 = ix
-        .conn
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(version, VERSION);
 }

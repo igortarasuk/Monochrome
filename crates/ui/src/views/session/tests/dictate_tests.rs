@@ -94,6 +94,7 @@ fn settle_untimed(v: &mut SessionView, c: &Ctx<'_>, msgs: Vec<Msg>) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn gone(pid: &str) -> bool {
     let until = Instant::now() + std::time::Duration::from_secs(5);
     while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < until {
@@ -102,6 +103,7 @@ fn gone(pid: &str) -> bool {
     !Path::new(&format!("/proc/{pid}")).exists()
 }
 
+#[cfg(target_os = "linux")]
 fn no_recorder_from(dir: &Path) -> bool {
     let mark = dir.to_string_lossy().into_owned();
     let alive = || {
@@ -224,6 +226,7 @@ fn the_clock_reads_minutes_and_seconds_of_the_recording() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn escape_while_holding_cancels_without_asking_the_server() {
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());
@@ -243,6 +246,7 @@ fn escape_while_holding_cancels_without_asking_the_server() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn a_release_before_the_recorder_started_drops_the_recording() {
     let rt = runtime();
     let pool = Pool::new(rt.handle().clone());

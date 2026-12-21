@@ -16,18 +16,13 @@ struct Place {
     repo: Option<String>,
 }
 
-fn index_path(conn: &rusqlite::Connection) -> Option<PathBuf> {
-    let main = conn.path().filter(|p| !p.is_empty())?;
-    Some(PathBuf::from(main).with_file_name("code.db"))
-}
-
 fn place(store: &std::sync::Mutex<Store>, session: SessionId) -> Result<Place, RpcError> {
     let s = store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = sessions::workdir(s.conn(), session)?
         .ok_or_else(|| RpcError::refused("the session has no project folder"))?;
-    let db = index_path(s.conn())
+    let db = mono_core::store::code_index::beside(s.conn())
         .ok_or_else(|| RpcError::internal("the store has no file for the code index"))?;
     let repo = sessions::repo_of(s.conn(), session)?.map(|r| r.0.to_string());
     Ok(Place { dir, db, repo })

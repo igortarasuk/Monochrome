@@ -39,6 +39,8 @@ a minor release can contain breaking changes.
   in Settings → Agents and could run under another account.
 - Notices above the transcript no longer reset its scroll.
 - A selection dragged past the transcript edge scrolls it.
+- Searching sessions reads long transcripts quickly: a line is masked only when it holds the query,
+  so a 4 MB transcript takes well under a second instead of a minute.
 
 ## [0.2.0] - 2026-12-14
 

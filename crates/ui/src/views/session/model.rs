@@ -741,13 +741,6 @@ impl SessionModel {
         self.gate_notice = Some(text.to_owned());
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_session_for_test(&mut self, id: TabId, s: SessionId) {
-        if let Some(a) = self.agent_mut(id) {
-            a.session = Some(s);
-        }
-    }
-
     pub(crate) fn title_of_session(&self, session: &str) -> Option<String> {
         self.tabs.iter().find_map(|t| match &t.kind {
             Kind::Agent(a) if a.session.is_some_and(|s| s.0.to_string() == session) => {

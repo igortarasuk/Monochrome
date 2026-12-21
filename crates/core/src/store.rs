@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::Context;
 use rusqlite::Connection;
 
+pub mod code_index;
 mod codec;
 pub mod events;
 pub mod infra;

@@ -33,6 +33,34 @@ jobs:
           scripts/changelog-section.sh "$version" | grep -q . || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  test:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: software Vulkan for the headless UI renderer
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - name: git identity for tests
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+          git config --global init.defaultBranch main
+      - run: cargo nextest run --workspace --locked --profile full
+
   build:
     needs: check
     strategy:
@@ -71,7 +99,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [check, build]
+    needs: [check, test, build]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

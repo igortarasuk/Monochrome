@@ -701,7 +701,7 @@ fn a_line_appearing_above_the_transcript_keeps_its_place() {
     let session = mono_core::domain::SessionId::new();
     let page = &mut project(&mut app, id).session_page;
     let tab = page.model.active.unwrap();
-    page.model.set_session_for_test(tab, session);
+    page.model.set_session(tab, session);
     let mut r = renderer();
     let mut left = Left::default();
     let cache = landed(&mut app, &mut r, &mut left, id);

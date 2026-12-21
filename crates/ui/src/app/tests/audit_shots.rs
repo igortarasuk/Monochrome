@@ -1156,7 +1156,7 @@ fn mem_lease() -> App {
         mono_core::domain::SessionId("7c1e4a2b-0000-4000-8000-000000000001".parse().unwrap());
     let v = project(&mut app, id);
     let tab = v.session_page.model.active.unwrap();
-    v.session_page.model.set_session_for_test(tab, session);
+    v.session_page.model.set_session(tab, session);
     sync_snap(&mut app, sync_status(true, true));
     let lost = app.settings.sync.lost();
     let _ = project(&mut app, id).update(repo::Msg::Session(
@@ -1239,7 +1239,7 @@ fn a_stale_lease_makes_the_tab_read_only_with_the_az1_line_first() {
     let tab = {
         let v = project(&mut app, id);
         let tab = v.session_page.model.active.unwrap();
-        v.session_page.model.set_session_for_test(tab, session);
+        v.session_page.model.set_session(tab, session);
         tab
     };
     let stale = "the lease is stale: another device took the session or it expired";

@@ -2231,6 +2231,6 @@ fn shift_insert_pastes_like_ctrl_v_and_bare_insert_does_nothing() {
     let paste = key_action(&insert, unid, Modifiers::SHIFT, None, 7);
     assert_eq!(paste, Some(KeyAction::Paste));
     assert_eq!(key_action(&insert, unid, Modifiers::empty(), None, 7), None);
-    let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-    assert_eq!(key_action(&insert, unid, ctrl_shift, None, 7), None);
+    let command_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    assert_eq!(key_action(&insert, unid, command_shift, None, 7), None);
 }

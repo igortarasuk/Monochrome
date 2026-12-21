@@ -65,7 +65,11 @@ fn find_ci(hay: &[char], needle: &[char]) -> Option<usize> {
 }
 
 fn excerpt(text: &str, needle: &[char]) -> Option<Excerpt> {
+    let starred = needle.contains(&'*');
     for line in text.lines() {
+        if !starred && find_ci(&line.chars().collect::<Vec<_>>(), needle).is_none() {
+            continue;
+        }
         let chars: Vec<char> = redact_text(line).chars().collect();
         let Some(at) = find_ci(&chars, needle) else {
             continue;
@@ -266,6 +270,17 @@ mod tests {
             !shown.contains("login") && !shown.contains("deploy"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn a_query_with_stars_still_finds_the_masked_text() {
+        let line = "clone https://bob:hunter2@example.com/acme.git";
+        let e = excerpt(line, &chars("***@example")).unwrap();
+        assert!(e.text.contains("bob:********@example.com"), "{}", e.text);
+        assert_eq!(excerpt(line, &chars("hunter2")), None, "not findable");
+        let two = format!("{line}\nlater the example host again");
+        let e = excerpt(&two, &chars("hunter2@example")).map(|e| e.text);
+        assert_eq!(e, None, "a value masked on one line is not found");
     }
 
     #[test]

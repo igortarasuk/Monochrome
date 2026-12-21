@@ -1,73 +1,20 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use mono_core::embed::{Embedder, Role, cosine};
-use mono_core::store::vectors::{from_bytes, to_bytes};
-use mono_core::syntax::chunk::{Chunk, chunks};
+use mono_core::store::code_index::{CodeIndex, NewNote, RANKED, embed_text, same_symbol, short};
+use mono_core::store::vectors::from_bytes;
+use mono_core::syntax::chunk::chunks;
 use mono_git::run::Git;
-use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS code_blob (blob TEXT PRIMARY KEY, chunks INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS code_chunk (
-  id INTEGER PRIMARY KEY,
-  blob TEXT NOT NULL,
-  path TEXT NOT NULL,
-  start INTEGER NOT NULL,
-  end INTEGER NOT NULL,
-  symbol TEXT,
-  text TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS code_chunk_blob ON code_chunk(blob);
-CREATE VIRTUAL TABLE IF NOT EXISTS code_fts USING fts5(symbol, words);
-CREATE TABLE IF NOT EXISTS code_call (chunk INTEGER NOT NULL, name TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS code_call_name ON code_call(name);
-CREATE INDEX IF NOT EXISTS code_call_chunk ON code_call(chunk);
-CREATE TABLE IF NOT EXISTS code_vec (
-  chunk INTEGER NOT NULL,
-  model TEXT NOT NULL,
-  vec BLOB NOT NULL,
-  PRIMARY KEY (chunk, model)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS code_note (
-  id INTEGER PRIMARY KEY,
-  repo TEXT NOT NULL,
-  path TEXT NOT NULL,
-  symbol TEXT,
-  text TEXT NOT NULL,
-  at TEXT NOT NULL,
-  session TEXT
-);
-CREATE INDEX IF NOT EXISTS code_note_place ON code_note(repo, path);
-CREATE TABLE IF NOT EXISTS code_note_vec (
-  note INTEGER NOT NULL,
-  model TEXT NOT NULL,
-  code TEXT NOT NULL,
-  vec BLOB NOT NULL,
-  PRIMARY KEY (note, model)
-) WITHOUT ROWID;
-";
-
-const VERSION: i64 = 3;
-const DROP: &str = "
-DROP TABLE IF EXISTS code_blob;
-DROP TABLE IF EXISTS code_chunk;
-DROP TABLE IF EXISTS code_fts;
-DROP TABLE IF EXISTS code_call;
-DROP TABLE IF EXISTS code_vec;
-";
 const NEIGHBOURS: usize = 5;
 const HIT_CALLS: usize = 15;
 const CALLERS_MAX: usize = 30;
 const CALLEE_PLACES: usize = 3;
 const FILE_MAX: u64 = 1 << 20;
-const BATCH: usize = 32;
-const EMBED_CHARS: usize = 4000;
-const RANKED: usize = 60;
 const RRF: f64 = 60.0;
 const LIMIT_DEFAULT: usize = 8;
 const LIMIT_MAX: usize = 30;
@@ -75,8 +22,6 @@ const SHOWN_LINES: usize = 40;
 const NOTE_MAX: usize = 2000;
 const NOTES_SHOWN: usize = 3;
 const NOTE_WEIGHT: f64 = 3.0;
-const NOTE_BAR: usize = 9;
-const SYMBOLS_LISTED: usize = 25;
 
 const EXTRA: &[&str] = &[
     "md", "txt", "j2", "tf", "tfvars", "hcl", "cfg", "ini", "conf", "sql", "proto", "js", "jsx",
@@ -90,12 +35,6 @@ const SKIP_NAMES: &[&str] = &[
     "pnpm-lock.yaml",
     "go.sum",
     "poetry.lock",
-];
-
-const STOP: &[&str] = &[
-    "the", "and", "for", "are", "was", "where", "what", "when", "which", "who", "how", "why",
-    "this", "that", "with", "from", "into", "does", "did", "has", "have", "is", "in", "on", "of",
-    "to", "it", "be", "by", "or", "an", "at", "as", "we", "our", "can", "do", "there", "its",
 ];
 
 static BUSY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
@@ -130,14 +69,6 @@ pub struct Noted {
     pub symbol: Option<String>,
     pub lines: Option<String>,
     pub embedded: bool,
-}
-
-struct NoteRow {
-    id: i64,
-    path: String,
-    symbol: Option<String>,
-    text: String,
-    at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -197,10 +128,6 @@ fn note_text(path: &str, symbol: Option<&str>, note: &str, code: &str) -> String
     embed_text(path, symbol, &format!("{note}\n{code}"))
 }
 
-fn same_symbol(a: &str, b: &str) -> bool {
-    a == b || short(a).is_some_and(|x| short(b) == Some(x))
-}
-
 fn indexable(path: &str) -> bool {
     let p = Path::new(path);
     let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
@@ -220,494 +147,50 @@ fn indexable(path: &str) -> bool {
     mono_core::syntax::detect(path, None).is_some() || EXTRA.contains(&ext)
 }
 
-fn words(text: &str) -> String {
-    let mut out = String::new();
-    for token in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
-        if token.is_empty() {
+fn chunk_missing(
+    ix: &mut CodeIndex,
+    dir: &Path,
+    files: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    for (path, blob) in files {
+        if ix.known(blob)? {
             continue;
         }
-        out.push_str(token);
-        out.push(' ');
-        let parts = camel(token);
-        if parts.len() > 1 {
-            for p in parts {
-                out.push_str(&p);
-                out.push(' ');
-            }
-        }
-    }
-    out
-}
-
-fn camel(token: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut cur = String::new();
-    let mut prev_lower = false;
-    for c in token.chars() {
-        if c == '_' {
-            if !cur.is_empty() {
-                parts.push(std::mem::take(&mut cur));
-            }
-            prev_lower = false;
-            continue;
-        }
-        if c.is_uppercase() && prev_lower && !cur.is_empty() {
-            parts.push(std::mem::take(&mut cur));
-        }
-        prev_lower = c.is_lowercase() || c.is_ascii_digit();
-        cur.extend(c.to_lowercase());
-    }
-    if !cur.is_empty() {
-        parts.push(cur);
-    }
-    parts
-}
-
-fn fts_query(query: &str) -> Option<String> {
-    let mut seen = HashSet::new();
-    let terms: Vec<String> = words(query)
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .filter(|t| t.chars().count() > 2 && !STOP.contains(&t.as_str()))
-        .filter(|t| seen.insert(t.clone()))
-        .map(|t| format!("\"{}\"", t.replace('"', "")))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" OR "))
-}
-
-fn embed_text(path: &str, symbol: Option<&str>, text: &str) -> String {
-    let full = format!("{path}\n{}\n{text}", symbol.unwrap_or(""));
-    match full.char_indices().nth(EMBED_CHARS) {
-        Some((at, _)) => full[..at].to_owned(),
-        None => full,
-    }
-}
-
-type Row = (String, i64, i64, Option<String>, String);
-
-pub struct CodeIndex {
-    conn: Connection,
-}
-
-impl CodeIndex {
-    pub fn open(path: &Path) -> Result<Self, String> {
-        let conn = Connection::open(path).map_err(|e| e.to_string())?;
-        conn.busy_timeout(Duration::from_secs(10))
-            .map_err(|e| e.to_string())?;
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(|e| e.to_string())?;
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
-        if version != VERSION {
-            conn.execute_batch(DROP).map_err(|e| e.to_string())?;
-        }
-        conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-        conn.pragma_update(None, "user_version", VERSION)
-            .map_err(|e| e.to_string())?;
-        conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS cur (blob TEXT PRIMARY KEY)")
-            .map_err(|e| e.to_string())?;
-        Ok(Self { conn })
-    }
-
-    fn known(&self, blob: &str) -> Result<bool, String> {
-        self.conn
-            .query_row(
-                "SELECT 1 FROM code_blob WHERE blob = ?1",
-                params![blob],
-                |_| Ok(()),
-            )
-            .optional()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string())
-    }
-
-    fn add(&mut self, blob: &str, path: &str, found: &[Chunk]) -> Result<(), String> {
-        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        for c in found {
-            tx.execute(
-                "INSERT INTO code_chunk (blob, path, start, end, symbol, text) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    blob,
-                    path,
-                    i64::try_from(c.start).unwrap_or(i64::MAX),
-                    i64::try_from(c.end).unwrap_or(i64::MAX),
-                    c.symbol,
-                    c.text
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-            let id = tx.last_insert_rowid();
-            let symbol = c.symbol.as_deref().unwrap_or("");
-            tx.execute(
-                "INSERT INTO code_fts (rowid, symbol, words) VALUES (?1, ?2, ?3)",
-                params![id, words(symbol), words(&format!("{path} {}", c.text))],
-            )
-            .map_err(|e| e.to_string())?;
-            for name in &c.calls {
-                tx.execute(
-                    "INSERT INTO code_call (chunk, name) VALUES (?1, ?2)",
-                    params![id, name],
-                )
-                .map_err(|e| e.to_string())?;
-            }
-        }
-        tx.execute(
-            "INSERT OR REPLACE INTO code_blob (blob, chunks) VALUES (?1, ?2)",
-            params![blob, i64::try_from(found.len()).unwrap_or(0)],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())
-    }
-
-    fn chunk_missing(
-        &mut self,
-        dir: &Path,
-        files: &BTreeMap<String, String>,
-    ) -> Result<(), String> {
-        for (path, blob) in files {
-            if self.known(blob)? {
-                continue;
-            }
-            let full = dir.join(path);
-            let small = std::fs::metadata(&full).is_ok_and(|m| m.len() <= FILE_MAX);
-            let text = if small {
-                std::fs::read(&full)
-                    .ok()
-                    .filter(|b| !b.contains(&0))
-                    .and_then(|b| String::from_utf8(b).ok())
-            } else {
-                None
-            };
-            let found = text.map(|t| chunks(path, &t)).unwrap_or_default();
-            self.add(blob, path, &found)?;
-        }
-        Ok(())
-    }
-
-    fn set_current<'a>(&self, blobs: impl Iterator<Item = &'a String>) -> Result<(), String> {
-        self.conn
-            .execute("DELETE FROM cur", [])
-            .map_err(|e| e.to_string())?;
-        let mut put = self
-            .conn
-            .prepare("INSERT OR IGNORE INTO cur (blob) VALUES (?1)")
-            .map_err(|e| e.to_string())?;
-        for b in blobs {
-            put.execute(params![b]).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
-    fn unembedded(&self, model: &str, limit: usize) -> Result<Vec<(i64, String)>, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT c.id, c.path, c.symbol, c.text FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-                 WHERE NOT EXISTS (SELECT 1 FROM code_vec v WHERE v.chunk = c.id AND v.model = ?1) \
-                 LIMIT ?2",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                params![model, i64::try_from(limit).unwrap_or(i64::MAX)],
-                |r| {
-                    let path: String = r.get(1)?;
-                    let symbol: Option<String> = r.get(2)?;
-                    let text: String = r.get(3)?;
-                    Ok((r.get(0)?, embed_text(&path, symbol.as_deref(), &text)))
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn counts(&self, model: &str) -> Result<(usize, usize), String> {
-        let n = |sql: &str| -> Result<usize, String> {
-            self.conn
-                .query_row(sql, params![model], |r| r.get::<_, i64>(0))
-                .map(|v| usize::try_from(v).unwrap_or(0))
-                .map_err(|e| e.to_string())
+        let full = dir.join(path);
+        let small = std::fs::metadata(&full).is_ok_and(|m| m.len() <= FILE_MAX);
+        let text = if small {
+            std::fs::read(&full)
+                .ok()
+                .filter(|b| !b.contains(&0))
+                .and_then(|b| String::from_utf8(b).ok())
+        } else {
+            None
         };
-        let total = n(
-            "SELECT count(*) FROM cur JOIN code_chunk c ON c.blob = cur.blob WHERE ?1 IS NOT NULL",
-        )?;
-        let done = n(
-            "SELECT count(*) FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-             JOIN code_vec v ON v.chunk = c.id AND v.model = ?1",
-        )?;
-        Ok((done, total))
+        let found = text.map(|t| chunks(path, &t)).unwrap_or_default();
+        ix.add(blob, path, &found)?;
     }
+    Ok(())
+}
 
-    fn embed_missing(&mut self, e: &dyn Embedder) -> Result<(), String> {
-        let model = e.tag().to_owned();
-        loop {
-            let batch = self.unembedded(&model, BATCH)?;
-            if batch.is_empty() {
-                return Ok(());
-            }
-            let texts: Vec<&str> = batch.iter().map(|(_, t)| t.as_str()).collect();
-            let got = e.embed(Role::Document, &texts).map_err(|e| e.to_string())?;
-            if got.len() != batch.len() {
-                return Err(format!(
-                    "{} vectors for {} fragments",
-                    got.len(),
-                    batch.len()
-                ));
-            }
-            let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-            for ((id, _), v) in batch.iter().zip(&got) {
-                tx.execute(
-                    "INSERT OR REPLACE INTO code_vec (chunk, model, vec) VALUES (?1, ?2, ?3)",
-                    params![id, model, to_bytes(v)],
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            tx.commit().map_err(|e| e.to_string())?;
+fn place(ix: &CodeIndex, id: i64, paths: &HashMap<&str, &str>) -> Result<Option<Place>, String> {
+    let Some((blob, start, end, symbol, _)) = ix.row(id)? else {
+        return Ok(None);
+    };
+    Ok(paths.get(blob.as_str()).map(|p| Place {
+        path: (*p).to_owned(),
+        lines: format!("{start}-{end}"),
+        symbol,
+    }))
+}
+
+fn places(ix: &CodeIndex, ids: &[i64], paths: &HashMap<&str, &str>) -> Result<Vec<Place>, String> {
+    let mut out = Vec::new();
+    for id in ids {
+        if let Some(p) = place(ix, *id, paths)? {
+            out.push(p);
         }
     }
-
-    fn by_vector(&self, model: &str, q: &[f32]) -> Result<(Vec<i64>, f32), String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT c.id, v.vec FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-                 JOIN code_vec v ON v.chunk = c.id AND v.model = ?1",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![model], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
-            })
-            .map_err(|e| e.to_string())?;
-        let mut scored = Vec::new();
-        for row in rows {
-            let (id, blob) = row.map_err(|e| e.to_string())?;
-            if let Some(v) = from_bytes(&blob) {
-                scored.push((id, cosine(q, &v)));
-            }
-        }
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let bar = scored
-            .get(NOTE_BAR)
-            .or(scored.last())
-            .map_or(f32::MIN, |s| s.1);
-        let ids = scored.into_iter().take(RANKED).map(|(id, _)| id).collect();
-        Ok((ids, bar))
-    }
-
-    fn by_words(&self, query: &str) -> Result<Vec<i64>, String> {
-        let Some(m) = fts_query(query) else {
-            return Ok(Vec::new());
-        };
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT f.rowid FROM code_fts f JOIN code_chunk c ON c.id = f.rowid \
-                 JOIN cur ON cur.blob = c.blob WHERE code_fts MATCH ?1 \
-                 ORDER BY bm25(code_fts, 4.0, 1.0) LIMIT ?2",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![m, i64::try_from(RANKED).unwrap_or(i64::MAX)], |r| {
-                r.get(0)
-            })
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn by_symbol(&self, query: &str) -> Result<Vec<i64>, String> {
-        let name = query.trim();
-        if name.is_empty() || name.contains(char::is_whitespace) {
-            return Ok(Vec::new());
-        }
-        let lower = name.to_lowercase();
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT c.id FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-                 WHERE lower(c.symbol) = ?1 OR lower(c.symbol) LIKE '%::' || ?1 LIMIT ?2",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                params![lower, i64::try_from(RANKED).unwrap_or(i64::MAX)],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn ids(&self, sql: &str, name: &str, limit: usize) -> Result<Vec<i64>, String> {
-        let mut stmt = self.conn.prepare(sql).map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                params![name, i64::try_from(limit).unwrap_or(i64::MAX)],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn defined(&self, name: &str, limit: usize) -> Result<Vec<i64>, String> {
-        self.ids(
-            "SELECT c.id FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-             WHERE c.symbol = ?1 OR substr(c.symbol, -length(?1) - 2) = '::' || ?1 \
-             ORDER BY c.path, c.start LIMIT ?2",
-            name,
-            limit,
-        )
-    }
-
-    fn callers(&self, name: &str, limit: usize) -> Result<(Vec<i64>, usize), String> {
-        let found = self.ids(
-            "SELECT DISTINCT c.id FROM cur JOIN code_chunk c ON c.blob = cur.blob \
-             JOIN code_call k ON k.chunk = c.id WHERE k.name = ?1 LIMIT ?2",
-            name,
-            usize::MAX >> 1,
-        )?;
-        let total = found.len();
-        Ok((found.into_iter().take(limit).collect(), total))
-    }
-
-    fn calls_of(&self, id: i64) -> Result<Vec<String>, String> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT name FROM code_call WHERE chunk = ?1 ORDER BY rowid")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![id], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn place(&self, id: i64, paths: &HashMap<&str, &str>) -> Result<Option<Place>, String> {
-        let Some((blob, start, end, symbol, _)) = self.row(id)? else {
-            return Ok(None);
-        };
-        Ok(paths.get(blob.as_str()).map(|p| Place {
-            path: (*p).to_owned(),
-            lines: format!("{start}-{end}"),
-            symbol,
-        }))
-    }
-
-    fn places(&self, ids: &[i64], paths: &HashMap<&str, &str>) -> Result<Vec<Place>, String> {
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(p) = self.place(*id, paths)? {
-                out.push(p);
-            }
-        }
-        Ok(out)
-    }
-
-    fn target(&self, blob: &str, symbol: Option<&str>) -> Result<Option<(i64, String)>, String> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, symbol, text FROM code_chunk WHERE blob = ?1 ORDER BY start")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![blob], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(|e| e.to_string())?;
-        for row in rows {
-            let (id, sym, text) = row.map_err(|e| e.to_string())?;
-            let fits = match (symbol, sym.as_deref()) {
-                (None, _) => true,
-                (Some(want), Some(have)) => same_symbol(have, want),
-                (Some(_), None) => false,
-            };
-            if fits {
-                return Ok(Some((id, text)));
-            }
-        }
-        Ok(None)
-    }
-
-    fn symbols_of(&self, blob: &str) -> Result<Vec<String>, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT DISTINCT symbol FROM code_chunk WHERE blob = ?1 AND symbol IS NOT NULL \
-                 ORDER BY start LIMIT ?2",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                params![blob, i64::try_from(SYMBOLS_LISTED).unwrap_or(i64::MAX)],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn notes(&self, repo: &str, path: Option<&str>) -> Result<Vec<NoteRow>, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT id, path, symbol, text, at FROM code_note \
-                 WHERE repo = ?1 AND (?2 IS NULL OR path = ?2) ORDER BY id DESC",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![repo, path], |r| {
-                Ok(NoteRow {
-                    id: r.get(0)?,
-                    path: r.get(1)?,
-                    symbol: r.get(2)?,
-                    text: r.get(3)?,
-                    at: r.get(4)?,
-                })
-            })
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(|e| e.to_string())
-    }
-
-    fn note_vec(&self, note: i64, model: &str) -> Result<Option<(String, Vec<u8>)>, String> {
-        self.conn
-            .query_row(
-                "SELECT code, vec FROM code_note_vec WHERE note = ?1 AND model = ?2",
-                params![note, model],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| e.to_string())
-    }
-
-    fn put_note_vec(&self, note: i64, model: &str, code: &str, v: &[f32]) -> Result<(), String> {
-        self.conn
-            .execute(
-                "INSERT OR REPLACE INTO code_note_vec (note, model, code, vec) VALUES (?1, ?2, ?3, ?4)",
-                params![note, model, code, to_bytes(v)],
-            )
-            .map(drop)
-            .map_err(|e| e.to_string())
-    }
-
-    fn row(&self, id: i64) -> Result<Option<Row>, String> {
-        self.conn
-            .query_row(
-                "SELECT blob, start, end, symbol, text FROM code_chunk WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()
-            .map_err(|e| e.to_string())
-    }
+    Ok(out)
 }
 
 fn fuse(lists: &[(&[i64], f64)]) -> Vec<(i64, f64)> {
@@ -781,7 +264,7 @@ fn prepare(
         .filter(|(p, _)| indexable(p))
         .collect();
     let mut ix = CodeIndex::open(db)?;
-    ix.chunk_missing(dir, &files)?;
+    chunk_missing(&mut ix, dir, &files)?;
     Ok((ix, files))
 }
 
@@ -812,15 +295,6 @@ fn is_test(path: &str) -> bool {
         || name.starts_with("test_")
         || name.contains(".test.")
         || name.contains(".spec.")
-}
-
-fn short(symbol: &str) -> Option<&str> {
-    let last = symbol.rsplit("::").next()?.rsplit('.').next()?.trim();
-    let plain = !last.is_empty()
-        && last
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-    plain.then_some(last)
 }
 
 fn label(p: &Place) -> String {
@@ -973,13 +447,14 @@ pub fn note(
     let at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|e| e.to_string())?;
-    ix.conn
-        .execute(
-            "INSERT INTO code_note (repo, path, symbol, text, at, session) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![ask.repo, path, symbol, text, at, ask.session],
-        )
-        .map_err(|e| e.to_string())?;
-    let id = ix.conn.last_insert_rowid();
+    let id = ix.add_note(&NewNote {
+        repo: &ask.repo,
+        path: &path,
+        symbol,
+        text,
+        at: &at,
+        session: ask.session.as_deref(),
+    })?;
     let mut vectored = false;
     let mut lines = None;
     if let Some(chunk) = target.as_ref().map(|t| t.0)
@@ -1021,19 +496,19 @@ pub fn calls(db: &Path, git: &Git, dir: &Path, ask: &CallsAsk) -> Result<CallsAn
             def_ids.push(id);
         }
     }
-    let defined = ix.places(&def_ids, &narrowed)?;
+    let defined = places(&ix, &def_ids, &narrowed)?;
     let (caller_ids, callers_total) = ix.callers(&name, CALLERS_MAX)?;
-    let callers = ix.places(&caller_ids, &all)?;
+    let callers = places(&ix, &caller_ids, &all)?;
     let mut seen = HashSet::new();
     let mut calls = Vec::new();
     let mut external = Vec::new();
     for id in &def_ids {
-        let home = ix.place(*id, &all)?.map(|p| p.path).unwrap_or_default();
+        let home = place(&ix, *id, &all)?.map(|p| p.path).unwrap_or_default();
         for callee in ix.calls_of(*id)? {
             if !seen.insert(callee.clone()) {
                 continue;
             }
-            let mut places = ix.places(&ix.defined(&callee, CALLERS_MAX)?, &all)?;
+            let mut places = places(&ix, &ix.defined(&callee, CALLERS_MAX)?, &all)?;
             places.sort_by_key(|p| (p.path != home, is_test(&p.path)));
             places.truncate(CALLEE_PLACES);
             if places.is_empty() {
@@ -1157,7 +632,7 @@ pub fn search(
         let called_by = match symbol.as_deref().and_then(short) {
             Some(name) => {
                 let (ids, _) = ix.callers(name, NEIGHBOURS)?;
-                ix.places(&ids, &all)?.iter().map(label).collect()
+                places(&ix, &ids, &all)?.iter().map(label).collect()
             }
             None => Vec::new(),
         };
