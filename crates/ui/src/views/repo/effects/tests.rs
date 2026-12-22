@@ -207,7 +207,9 @@ fn a_real_repository_runs_every_effect() {
     let (mut v, _rt) = real_view(dir.path());
     let m = &v.model;
     assert!(m.latest() >= 1 && !m.start_failed, "{:?}", m.errors);
-    assert!(m.tree.get().is_some() && m.log.get().is_some() && m.branches.get().is_some());
+    assert!(
+        m.tree.get().is_some() && m.log.get().is_some() && m.branch_state.branches.get().is_some()
+    );
     assert!(m.dirty_lines().is_some(), "numstat ran");
     assert!(m.explorer.doc.get().is_some(), "root listed and laid out");
     let g = m.latest();
@@ -232,7 +234,7 @@ fn a_real_repository_runs_every_effect() {
     };
     let seen = pump(&mut v, |v| v.apply(model::Msg::Select(key.clone())));
     let _ = seen;
-    assert!(v.model.diff_shown() && v.model.diff.get().is_some());
+    assert!(v.model.diff_shown() && v.model.diff_state.diff.get().is_some());
     let toggle = model::Msg::Toggle(TreeId::Section(model::Group::Changes));
     pump(&mut v, |v| v.apply(toggle));
     let seen = pump(&mut v, |v| v.apply(model::Msg::PolicyChanged));

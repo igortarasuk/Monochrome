@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use mono_git::search::{Hit, Query, Replaced};
 
-use super::{Effect, Focus, Gen, RepoModel, Tab};
+use super::{Effect, Focus, Gen, RepoModel, Tab, Tabs};
 
 const CONTEXT: u32 = 2;
 pub(crate) const REVEAL: u32 = 10;
@@ -500,14 +500,6 @@ impl RepoModel {
             .filter(|d| d.generation == self.latest())
     }
 
-    pub(crate) fn search_shown(&self) -> bool {
-        self.tabs.active() == Some(&Tab::Search)
-    }
-
-    pub(crate) fn search_hits(&self) -> Option<usize> {
-        self.search.done.as_ref().map(|d| d.out.results.hits())
-    }
-
     pub(super) fn ensure_files(&mut self) -> Option<Effect> {
         let latest = self.latest();
         if latest == 0
@@ -612,57 +604,12 @@ impl RepoModel {
                 });
             }
         }
-        self.reveal_current()
-    }
-
-    fn reveal_current(&mut self) -> Vec<Effect> {
-        let Some(n) = self.search.current else {
-            return Vec::new();
-        };
-        let path = self.search.done.as_ref().and_then(|d| {
-            let (file, _) = d.out.results.locate(n)?;
-            Some(d.out.results.files[file].path.clone())
-        });
-        let Some(path) = path else {
-            return Vec::new();
-        };
-        if self.search.collapsed.remove(&path) {
-            self.search.rebuild();
-        }
-        match self.search.row_of(n) {
-            Some(row) => vec![Effect::RevealSearch(row)],
-            None => Vec::new(),
-        }
-    }
-
-    fn search_step(&mut self, back: bool) -> Vec<Effect> {
-        let n = self
-            .search
-            .done
-            .as_ref()
-            .map_or(0, |d| d.out.results.hits());
-        if n == 0 {
-            return Vec::new();
-        }
-        self.search.current = Some(match (self.search.current, back) {
-            (None, false) => 0,
-            (None | Some(0), true) => n - 1,
-            (Some(c), true) => c - 1,
-            (Some(c), false) => (c + 1) % n,
-        });
-        self.reveal_current()
-    }
-
-    fn current_span(&self) -> Option<(String, Span)> {
-        let d = self.search.done.as_ref()?;
-        let (file, k) = d.out.results.locate(self.search.current?)?;
-        let f = &d.out.results.files[file];
-        Some((f.path.clone(), f.spans[k]))
+        self.search.reveal_current()
     }
 
     fn submit(&mut self) -> Vec<Effect> {
         if self.results_current()
-            && let Some((path, s)) = self.current_span()
+            && let Some((path, s)) = self.search.current_span()
         {
             return self.open_found(&path, s.line, s.col, false);
         }
@@ -744,19 +691,6 @@ impl RepoModel {
         }
         self.search.rebuild();
         Vec::new()
-    }
-
-    fn fold_all(&mut self) {
-        let Some(d) = &self.search.done else {
-            return;
-        };
-        let all: HashSet<String> = d.out.results.files.iter().map(|f| f.path.clone()).collect();
-        if self.search.collapsed.len() < all.len() {
-            self.search.collapsed = all;
-        } else {
-            self.search.collapsed.clear();
-        }
-        self.search.rebuild();
     }
 
     fn toggle(&mut self, t: Toggle) -> Vec<Effect> {
@@ -852,7 +786,7 @@ impl RepoModel {
         if !self.acts(self.latest()) {
             return Vec::new();
         }
-        match self.current_span() {
+        match self.search.current_span() {
             Some((path, s)) => self.open_found(&path, s.line, s.col, true),
             None => Vec::new(),
         }
@@ -891,14 +825,14 @@ impl RepoModel {
             self.drop_unshown(&old);
         }
         self.explorer.selected = Some(rel.to_owned());
-        self.touch_recent(rel);
+        self.finding.touch_recent(rel);
     }
 
     pub(super) fn search_msg(&mut self, msg: SearchMsg) -> Vec<Effect> {
         match msg {
             SearchMsg::Open => {
                 self.pop_close();
-                self.finder = None;
+                self.finding.finder = None;
                 self.tabs.open(Tab::Search);
                 self.explorer.focused = false;
                 let mut fx = vec![Effect::Focus(Focus::Search(SearchField::Query))];
@@ -917,7 +851,7 @@ impl RepoModel {
                 generation,
                 out,
             } => self.search_done(seq, generation, out),
-            SearchMsg::Step { back } => self.search_step(back),
+            SearchMsg::Step { back } => self.search.search_step(back),
             SearchMsg::Press {
                 generation,
                 path,
@@ -934,7 +868,7 @@ impl RepoModel {
                 Vec::new()
             }
             SearchMsg::FoldAll => {
-                self.fold_all();
+                self.search.fold_all();
                 Vec::new()
             }
             SearchMsg::Reveal {
@@ -998,7 +932,7 @@ impl RepoModel {
                 self.search.want = false;
                 self.search.error = Some(e.clone());
                 self.search.running = false;
-                if let Some(f) = &mut self.finder {
+                if let Some(f) = &mut self.finding.finder {
                     f.error = Some(e);
                 }
                 return Vec::new();
@@ -1010,7 +944,7 @@ impl RepoModel {
     }
 
     fn search_rescoped(&mut self) -> Vec<Effect> {
-        let shown = self.search_shown();
+        let shown = self.tabs.search_shown();
         let s = &mut self.search;
         s.files = Gen::default();
         s.listing = None;
@@ -1018,9 +952,9 @@ impl RepoModel {
         s.cancel_running();
         s.seq += 1;
         s.want = had && shown;
-        self.finder_rescoped();
+        self.finding.finder_rescoped();
         let mut fx = self.search_pump();
-        if self.finder.is_some() {
+        if self.finding.finder.is_some() {
             fx.extend(self.ensure_files());
         }
         fx
@@ -1028,10 +962,78 @@ impl RepoModel {
 
     pub(super) fn search_snapshot(&mut self) -> Vec<Effect> {
         let mut fx = self.search_pump();
-        if self.finder.is_some() {
+        if self.finding.finder.is_some() {
             fx.extend(self.ensure_files());
         }
         fx
+    }
+}
+
+impl Search {
+    fn search_step(&mut self, back: bool) -> Vec<Effect> {
+        let n = self.done.as_ref().map_or(0, |d| d.out.results.hits());
+        if n == 0 {
+            return Vec::new();
+        }
+        self.current = Some(match (self.current, back) {
+            (None, false) => 0,
+            (None | Some(0), true) => n - 1,
+            (Some(c), true) => c - 1,
+            (Some(c), false) => (c + 1) % n,
+        });
+        self.reveal_current()
+    }
+}
+
+impl Tabs {
+    pub(crate) fn search_shown(&self) -> bool {
+        self.active() == Some(&Tab::Search)
+    }
+}
+
+impl Search {
+    pub(crate) fn search_hits(&self) -> Option<usize> {
+        self.done.as_ref().map(|d| d.out.results.hits())
+    }
+
+    fn reveal_current(&mut self) -> Vec<Effect> {
+        let Some(n) = self.current else {
+            return Vec::new();
+        };
+        let path = self.done.as_ref().and_then(|d| {
+            let (file, _) = d.out.results.locate(n)?;
+            Some(d.out.results.files[file].path.clone())
+        });
+        let Some(path) = path else {
+            return Vec::new();
+        };
+        if self.collapsed.remove(&path) {
+            self.rebuild();
+        }
+        match self.row_of(n) {
+            Some(row) => vec![Effect::RevealSearch(row)],
+            None => Vec::new(),
+        }
+    }
+
+    fn current_span(&self) -> Option<(String, Span)> {
+        let d = self.done.as_ref()?;
+        let (file, k) = d.out.results.locate(self.current?)?;
+        let f = &d.out.results.files[file];
+        Some((f.path.clone(), f.spans[k]))
+    }
+
+    fn fold_all(&mut self) {
+        let Some(d) = &self.done else {
+            return;
+        };
+        let all: HashSet<String> = d.out.results.files.iter().map(|f| f.path.clone()).collect();
+        if self.collapsed.len() < all.len() {
+            self.collapsed = all;
+        } else {
+            self.collapsed.clear();
+        }
+        self.rebuild();
     }
 }
 

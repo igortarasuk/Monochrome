@@ -523,7 +523,7 @@ impl RepoModel {
         }
         let key = DiffKey::Session(session);
         self.tabs.open(super::Tab::Diff(key.clone()));
-        self.diff_tabs.jump = file;
+        self.diff_state.diff_tabs.jump = file;
         fx.extend(self.choose(key));
         fx.extend(self.jump_pending());
         fx
@@ -542,7 +542,7 @@ impl RepoModel {
         if r.notice.as_ref().is_some_and(|((_, w), _)| g > *w) {
             r.notice = None;
         }
-        if self.selection == Some(DiffKey::Session(session)) {
+        if self.diff_state.selection == Some(DiffKey::Session(session)) {
             return self.load_review(session).into_iter().collect();
         }
         Vec::new()
@@ -570,8 +570,8 @@ impl RepoModel {
             Err(e) => {
                 r.error = Some(e.clone());
                 let key = DiffKey::Session(session);
-                if self.selection.as_ref() == Some(&key) {
-                    self.diff_error = Some((key, e));
+                if self.diff_state.selection.as_ref() == Some(&key) {
+                    self.diff_state.diff_error = Some((key, e));
                 }
                 return Vec::new();
             }
@@ -583,13 +583,13 @@ impl RepoModel {
         if again {
             fx.extend(self.load_review(session));
         }
-        if self.selection != Some(DiffKey::Session(session)) {
+        if self.diff_state.selection != Some(DiffKey::Session(session)) {
             self.close_lost_draft(session);
             return fx;
         }
-        if self.diff.offer(main, latest, doc.diff.clone()) {
-            self.diff_error = None;
-            fx.extend(self.diff_changed());
+        if self.diff_state.diff.offer(main, latest, doc.diff.clone()) {
+            self.diff_state.diff_error = None;
+            fx.extend(self.diff_state.diff_changed());
             fx.extend(self.jump_pending());
         }
         self.close_lost_draft(session);
@@ -668,7 +668,7 @@ impl RepoModel {
         file: usize,
         hunk: usize,
     ) -> Vec<Effect> {
-        let Some(doc) = self.diff.get().cloned() else {
+        let Some(doc) = self.diff_state.diff.get().cloned() else {
             return Vec::new();
         };
         let wt = self.review(session).and_then(|r| r.worktree.clone());

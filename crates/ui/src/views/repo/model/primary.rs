@@ -3,7 +3,7 @@ use mono_git::state::{HeadState, Op, Snapshot};
 
 use super::panels::{Pending, STALE};
 use super::words::head_words;
-use super::{Effect, RepoModel, WorkspaceTab};
+use super::{CommitFlow, Effect, RepoModel, WorkspaceTab};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Primary {
@@ -100,14 +100,6 @@ impl RepoModel {
         })
     }
 
-    pub(crate) fn push_question(&self) -> Option<String> {
-        self.confirm_push.as_ref().map(|a| a.question.clone())
-    }
-
-    pub(crate) fn push_question_generation(&self) -> Option<u64> {
-        self.confirm_push.as_ref().map(|a| a.generation)
-    }
-
     pub(crate) fn warning(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
         let policy = self.policy();
@@ -160,7 +152,7 @@ impl RepoModel {
                     _ => "HEAD",
                 };
                 let remote = push_remote(&snap, &policy);
-                self.confirm_push = Some(PushAsk {
+                self.commit.confirm_push = Some(PushAsk {
                     generation,
                     question: default_question(branch),
                     remote,
@@ -180,7 +172,7 @@ impl RepoModel {
     }
 
     pub(super) fn confirm(&mut self, generation: u64, yes: bool) -> Vec<Effect> {
-        let ask = self.confirm_push.take();
+        let ask = self.commit.confirm_push.take();
         if !yes {
             return Vec::new();
         }
@@ -208,6 +200,16 @@ impl RepoModel {
             confirmed: true,
         };
         self.run_primary(generation, req)
+    }
+}
+
+impl CommitFlow {
+    pub(crate) fn push_question(&self) -> Option<String> {
+        self.confirm_push.as_ref().map(|a| a.question.clone())
+    }
+
+    pub(crate) fn push_question_generation(&self) -> Option<u64> {
+        self.confirm_push.as_ref().map(|a| a.generation)
     }
 }
 
@@ -346,7 +348,7 @@ mod tests {
         let mut m = loaded();
         let s = snap_with(head, Some("origin/feat"), false);
         m.store_policy = Some(p);
-        m.branches = super::super::Gen::default();
+        m.branch_state.branches = super::super::Gen::default();
         m.update(Msg::Changed(Arc::new(Snapshot { generation: 2, ..s })));
         m
     }
@@ -401,7 +403,7 @@ mod tests {
             .is_empty()
         );
         assert_eq!(m.notice(), None, "the card opens, no refusal");
-        assert_eq!(m.mr_ask().map(|a| a.generation), Some(2));
+        assert_eq!(m.remote.mr_ask().map(|a| a.generation), Some(2));
         let mut none = RepoModel::default();
         assert!(
             none.update(Msg::Primary {
@@ -433,7 +435,7 @@ mod tests {
         assert!(fx.is_empty());
         assert_eq!(m.workspace, WorkspaceTab::Changes);
         assert_eq!(
-            m.push_question().as_deref(),
+            m.commit.push_question().as_deref(),
             Some("Push to default branch \"main\"?")
         );
         assert!(
@@ -443,7 +445,7 @@ mod tests {
             })
             .is_empty()
         );
-        assert_eq!(m.push_question(), None);
+        assert_eq!(m.commit.push_question(), None);
         assert!(
             m.update(Msg::ConfirmPush {
                 generation: 2,
@@ -482,7 +484,7 @@ mod tests {
                 }
             )]
         ));
-        m.confirm_push = Some(ask(2));
+        m.commit.confirm_push = Some(ask(2));
         assert!(
             m.update(Msg::ConfirmPush {
                 generation: 2,
@@ -514,7 +516,7 @@ mod tests {
         };
         m.update(Msg::Changed(Arc::new(moved)));
         assert_eq!(
-            m.push_question(),
+            m.commit.push_question(),
             None,
             "the question went with its snapshot"
         );
@@ -542,7 +544,7 @@ mod tests {
             .is_empty()
         );
         assert!(m.notice().unwrap().contains("read-only"));
-        m.confirm_push = Some(ask(2));
+        m.commit.confirm_push = Some(ask(2));
         m.snapshot = None;
         assert!(
             m.update(Msg::ConfirmPush {
@@ -551,7 +553,7 @@ mod tests {
             })
             .is_empty()
         );
-        assert_eq!(m.push_question(), None);
+        assert_eq!(m.commit.push_question(), None);
     }
 
     #[test]
@@ -589,6 +591,6 @@ mod tests {
             },
             policy(false),
         );
-        assert_eq!(d.push_question(), None);
+        assert_eq!(d.commit.push_question(), None);
     }
 }

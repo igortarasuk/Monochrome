@@ -242,7 +242,7 @@ impl RepoView {
         let ctx = panel::Ctx {
             state: &state,
             notice: self.model.notice(),
-            conflicts: &self.conflict_list,
+            conflicts: &self.lists.conflict,
             resolving: self.session_page.model.resolve_live().is_some(),
         };
         let mut col = column![panel::header(l, &ctx)].spacing(theme::MAX_PAD / 2.0);

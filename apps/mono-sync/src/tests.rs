@@ -1,6 +1,7 @@
 mod cert;
 mod control;
 mod daemon;
+mod leave;
 mod logsync;
 mod share;
 mod teams;

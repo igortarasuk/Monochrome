@@ -1,7 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{canvas, column, container, mouse_area, row, space, tooltip};
-use iced::{Element, Length};
+use iced::{Element, Length, Task};
 use mono_git::read::RefScope;
 
 use super::chrome::mono_width;
@@ -417,18 +417,24 @@ impl RepoView {
             cols,
             shown,
             selected: m.history.selected.as_deref(),
-            hovered: self.history_hover.as_deref(),
+            hovered: self.pointer.history_hover.as_deref(),
             focused: !m.takes_keys() && m.ask.is_none(),
             generation: m.log.generation(),
-            cards: m.branches.get().map(std::convert::AsRef::as_ref),
-            cards_live: m.branches_live().then(|| m.branches.generation()),
+            cards: m
+                .branch_state
+                .branches
+                .get()
+                .map(std::convert::AsRef::as_ref),
+            cards_live: m
+                .branches_live()
+                .then(|| m.branch_state.branches.generation()),
         };
         let list: Element<'a, Msg> = if m.history_filtering() {
             faint(l, "filtering…")
         } else if n == 0 {
             faint(l, "no commit matches")
         } else {
-            self.history_list.view(
+            self.lists.history.view(
                 n,
                 move |ix| table_row(c, shown.map_or(ix, |rows| rows[ix])),
                 |v| Msg::Scrolled(List::History, v),
@@ -585,7 +591,7 @@ impl RepoView {
         .spacing(GAP)
         .align_y(Vertical::Center);
         let label = kit::section::section_label(l, &format!("{n} {noun}"), Some(trailing.into()));
-        let list = self.detail_list.view(
+        let list = self.lists.detail.view(
             d.rows.len(),
             |ix| file_row(l, d, &d.rows[ix], id, generation),
             |v| Msg::Scrolled(List::HistoryFiles, v),
@@ -615,6 +621,17 @@ impl RepoView {
             menu::Msg::Hover(path) | menu::Msg::Open(path) => model::Msg::MenuHover(path).into(),
             menu::Msg::Dismiss => model::Msg::Escape.into(),
         }))
+    }
+    pub(super) fn history_pointed(&mut self, id: String, on: bool) -> Task<Msg> {
+        if on {
+            let rows = self.history_rows_key();
+            self.pointer.history_hover_at = self.history_slot(&id).map(|s| (s, rows));
+            self.pointer.history_hover = Some(id);
+        } else if self.pointer.history_hover.as_ref() == Some(&id) {
+            self.pointer.history_hover = None;
+            self.pointer.history_hover_at = None;
+        }
+        Task::none()
     }
 }
 

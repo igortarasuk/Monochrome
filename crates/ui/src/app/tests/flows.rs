@@ -152,7 +152,7 @@ impl Flow {
             pool,
             zone: mono_core::zone::LocalZone::utc(),
         });
-        app.runners = Arc::new(|forge: mono_agents::forge::Forge| {
+        app.background.runners = Arc::new(|forge: mono_agents::forge::Forge| {
             Err(mono_agents::forge::Error::MissingTool(forge.tool()))
         });
         let mut flow = Self {

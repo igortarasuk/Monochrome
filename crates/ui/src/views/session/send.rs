@@ -94,13 +94,14 @@ impl SessionView {
         }
         let repo = ctx.repo.clone()?;
         let a = self.model.agent(id).filter(|a| a.sendable())?;
-        let branch = a.work_branch().filter(|b| b != "detached")?;
-        let in_main = a.worktree.is_none();
+        let branch = a.origin.work_branch().filter(|b| b != "detached")?;
+        let in_main = a.origin.worktree.is_none();
         let cwd = a
+            .origin
             .worktree
             .as_ref()
             .map(|w| w.path.clone())
-            .or_else(|| a.cwd.clone())
+            .or_else(|| a.origin.cwd.clone())
             .unwrap_or_else(|| ctx.root.to_owned());
         let id8 = a
             .session
@@ -165,5 +166,69 @@ impl SessionView {
             .map_or_else(String::new, |t| t.title.clone());
         self.set_composer(id, text_editor::Content::new());
         self.start_prompted(ctx, title, &draft)
+    }
+    pub(super) fn cache_resume(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        self.cache_asking = None;
+        if let Some(at) = self.expired_cache(id) {
+            self.state(id).cache_ok = Some(at);
+        }
+        self.guard_send(id, ctx)
+    }
+
+    pub(super) fn leases_lost(&mut self, lost: &[(String, String)], ctx: &Ctx<'_>) -> Task<Msg> {
+        let fx: Vec<_> = lost
+            .iter()
+            .flat_map(|(s, why)| self.model.lose(s, why))
+            .collect();
+        Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)))
+    }
+
+    pub(super) fn send_pressed(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        let empty = self.composer_text(id).is_none_or(|t| t.trim().is_empty())
+            && self.shots_of(id).is_empty();
+        if empty && let Some(fx) = self.model.push_queued(id) {
+            return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
+        }
+        self.guard_send(id, ctx)
+    }
+
+    pub(super) fn branch_checked(
+        &mut self,
+        id: TabId,
+        r: &Result<mono_agents::session_branch::Outcome, String>,
+        ctx: &Ctx<'_>,
+    ) -> Task<Msg> {
+        if let Some(s) = self.states.get_mut(&id) {
+            s.checking = false;
+        }
+        let (lead, fx) = self.model.branch_outcome(id, r);
+        if let Some(l) = lead
+            && self.model.tab(id).is_some()
+        {
+            self.state(id).lead = Some(l);
+        }
+        Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)))
+    }
+
+    pub(super) fn store_guarded(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        let (Some(values), Some(gate)) = (self.guards.store(id), ctx.gate.clone()) else {
+            return Task::none();
+        };
+        let session = self
+            .model
+            .agent(id)
+            .and_then(|a| a.session)
+            .map(|s| s.0.to_string());
+        ctx.pool.task(
+            move || gate.store_composer_secrets(session.as_deref(), &values),
+            move |r| Msg::GuardStored(id, r.unwrap_or_else(|| Err("the job was lost".into()))),
+        )
+    }
+
+    pub(super) fn force_send(&mut self, id: TabId, ctx: &Ctx<'_>) -> Task<Msg> {
+        let fx = self.model.interrupt(id);
+        let mut tasks: Vec<Task<Msg>> = fx.into_iter().map(|e| self.effect(e, ctx)).collect();
+        tasks.push(self.guard_send(id, ctx));
+        Task::batch(tasks)
     }
 }

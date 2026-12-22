@@ -42,7 +42,7 @@ fn run(dir: &Path, argv: &[&str]) {
 }
 
 pub(crate) struct Device {
-    root: tempfile::TempDir,
+    pub(crate) root: tempfile::TempDir,
     pub(crate) store: Store,
     pub(crate) repo: Repo,
     pub(crate) sync: PathBuf,
@@ -50,7 +50,7 @@ pub(crate) struct Device {
 }
 
 impl Device {
-    fn db(&self) -> PathBuf {
+    pub(crate) fn db(&self) -> PathBuf {
         self.root.path().join("monochrome.db")
     }
 
@@ -63,7 +63,7 @@ impl Device {
     }
 }
 
-fn invite(data: &Path, user: &str, tenant: Option<&str>) -> String {
+pub(crate) fn invite(data: &Path, user: &str, tenant: Option<&str>) -> String {
     let now = OffsetDateTime::now_utc();
     let code = crate::cli::new_code();
     State::open(data, now)
@@ -157,7 +157,7 @@ fn session(d: &Device) -> SessionId {
     s.id
 }
 
-fn record(
+pub(crate) fn record(
     d: &Device,
     session: Option<SessionId>,
     kind: Kind,

@@ -204,7 +204,7 @@ pub(super) fn question_card<'a>(
         let rq = rq.clone();
         move |answer: String| Msg::Answer(id, run, rq.clone(), answer)
     };
-    let send = transcript::draw::answer_of(&a.picks, &a.typed).map(&answer_with);
+    let send = transcript::draw::answer_of(&a.asks.picks, &a.asks.typed).map(&answer_with);
     let on = transcript::draw::Answers {
         pick: Box::new(answer_with),
         toggle: Box::new(move |label| Msg::Pick(id, label)),
@@ -217,7 +217,7 @@ pub(super) fn question_card<'a>(
         l,
         q,
         (at + 1, asked.questions.len()),
-        (&a.picks, &a.typed),
+        (&a.asks.picks, &a.asks.typed),
         on,
         edge,
     ))

@@ -20,7 +20,7 @@ use super::explorer_view::{
 use super::model::{
     self, ExplorerDoc, ExplorerId, Layout, LayoutInput, Listing, Mark, TreeDoc, TreeId,
 };
-use super::{List, Msg, RepoView, died, faint, jobs};
+use super::{List, Msg, RepoView, SessionState, died, faint, jobs};
 use crate::icons::{self, ui::Ui};
 use crate::kit;
 use crate::kit::row::{RowState, caret, list_button};
@@ -316,15 +316,15 @@ impl RepoView {
         let tab = match self.model.tabs.active()? {
             Tab::Session => page.active?,
             Tab::Diff(DiffKey::Session(sid)) => page.tab_owning(*sid)?,
-            Tab::Search => self.follow.as_ref()?.target.tab,
+            Tab::Search => self.session_state.follow.as_ref()?.target.tab,
             Tab::File(rel) => {
-                let f = self.follow.as_ref()?;
+                let f = self.session_state.follow.as_ref()?;
                 self.inside_worktree(&f.target.path, rel)?;
                 f.target.tab
             }
             _ => return None,
         };
-        let w = page.agent(tab)?.worktree.as_ref()?;
+        let w = page.agent(tab)?.origin.worktree.as_ref()?;
         Some(Target {
             tab,
             session: w.session,
@@ -346,14 +346,18 @@ impl RepoView {
     pub(super) fn worktree_file(&self, rel: &str) -> Option<(PathBuf, String)> {
         let page = &self.session_page.model;
         page.tabs.iter().find_map(|t| {
-            let w = page.agent(t.id)?.worktree.as_ref()?;
+            let w = page.agent(t.id)?.origin.worktree.as_ref()?;
             let inner = self.inside_worktree(&w.path, rel)?;
             Some((w.path.clone(), inner))
         })
     }
 
     pub(super) fn follow_open(&mut self, inner: &str) -> Task<Msg> {
-        let wt = self.follow.as_ref().map(|f| f.target.path.clone());
+        let wt = self
+            .session_state
+            .follow
+            .as_ref()
+            .map(|f| f.target.path.clone());
         let Some(prefix) = wt.and_then(|w| self.worktree_rel(&w)) else {
             return Task::none();
         };
@@ -362,10 +366,10 @@ impl RepoView {
 
     pub(super) fn follow_sync(&mut self) -> Task<Msg> {
         let want = self.follow_target();
-        if self.follow.as_ref().map(|f| &f.target) == want.as_ref() {
+        if self.session_state.follow.as_ref().map(|f| &f.target) == want.as_ref() {
             return Task::none();
         }
-        let old = self.follow.take();
+        let old = self.session_state.follow.take();
         let mut tasks = Vec::new();
         if let Some(o) = old {
             self.session_page.model.set_changed(o.target.tab, None);
@@ -374,9 +378,9 @@ impl RepoView {
             }
         }
         if let Some(t) = want {
-            self.follow_epoch += 1;
-            let (epoch, path) = (self.follow_epoch, t.path.clone());
-            self.follow = Some(Follow::new(t, epoch));
+            self.session_state.follow_epoch += 1;
+            let (epoch, path) = (self.session_state.follow_epoch, t.path.clone());
+            self.session_state.follow = Some(Follow::new(t, epoch));
             tasks.push(self.jobs().with_session(
                 move |s| jobs::watch(s, &path).map(Arc::new),
                 move |r| Msg::FollowWatched(epoch, r.unwrap_or_else(died)),
@@ -397,6 +401,7 @@ impl RepoView {
         r: Result<Arc<jobs::Watched>, model::ErrorCard>,
     ) -> Task<Msg> {
         let mine = self
+            .session_state
             .follow
             .as_mut()
             .filter(|f| f.epoch == epoch && f.watched.is_none());
@@ -419,7 +424,7 @@ impl RepoView {
     }
 
     fn follow_read(&mut self) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut() else {
+        let Some(f) = self.session_state.follow.as_mut() else {
             return Task::none();
         };
         if f.watched.is_none() {
@@ -433,7 +438,7 @@ impl RepoView {
     }
 
     fn follow_issue(&mut self) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut() else {
+        let Some(f) = self.session_state.follow.as_mut() else {
             return Task::none();
         };
         let Some(w) = &f.watched else {
@@ -460,7 +465,7 @@ impl RepoView {
         seq: u64,
         r: Result<Arc<FollowDoc>, String>,
     ) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut() else {
+        let Some(f) = self.session_state.follow.as_mut() else {
             return Task::none();
         };
         if f.epoch != epoch || f.reading != Some(seq) {
@@ -487,7 +492,11 @@ impl RepoView {
             Err(e) => f.error = Some(e),
         }
         let rescope = Task::batch([card, rescope]);
-        let again = self.follow.as_ref().is_some_and(|f| f.seq != seq);
+        let again = self
+            .session_state
+            .follow
+            .as_ref()
+            .is_some_and(|f| f.seq != seq);
         if again {
             Task::batch([rescope, self.follow_issue()])
         } else {
@@ -500,25 +509,8 @@ impl RepoView {
         self.apply(model::Msg::Search(model::SearchMsg::Rescoped))
     }
 
-    pub(super) fn follow_fold(&mut self, fold: Fold, id: TreeId) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut() else {
-            return Task::none();
-        };
-        let set = match fold {
-            Fold::Open => &mut f.folded.0,
-            Fold::Done => &mut f.folded.1,
-        };
-        if !set.remove(&id) {
-            set.insert(id);
-        }
-        if let Some(d) = &f.doc {
-            f.doc = Some(Arc::new(d.folded(&f.folded.0, &f.folded.1)));
-        }
-        Task::none()
-    }
-
     pub(super) fn follow_toggle(&mut self, dir: String) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut() else {
+        let Some(f) = self.session_state.follow.as_mut() else {
             return Task::none();
         };
         if !f.expanded.remove(&dir) {
@@ -531,7 +523,7 @@ impl RepoView {
         let Event::RepoChanged { repo, .. } = event else {
             return None;
         };
-        let w = self.follow.as_ref()?.watched.as_ref()?;
+        let w = self.session_state.follow.as_ref()?.watched.as_ref()?;
         (w.handle.id() == *repo).then(|| self.follow_read())
     }
 
@@ -612,7 +604,7 @@ impl RepoView {
             Some(d) => {
                 let (rows, generation) = (d.tree.rows.as_slice(), d.generation);
                 let done = d.committed.as_slice();
-                self.follow_tree_list.view(
+                self.lists.follow_tree.view(
                     d.shown(),
                     move |ix| match rows.get(ix) {
                         Some(r) => change_row(l, r, tab, (Some(generation), Fold::Open)),
@@ -629,7 +621,7 @@ impl RepoView {
                 Msg::FollowModel(
                     epoch,
                     model::Msg::OpenMr {
-                        generation: f.model.branches.generation(),
+                        generation: f.model.branch_state.branches.generation(),
                         url: mr.url.clone(),
                     },
                 )
@@ -650,7 +642,7 @@ impl RepoView {
             Some(d) => {
                 let rows = d.files.rows.as_slice();
                 let marks = &d.committed_marks;
-                self.follow_files_list.view(
+                self.lists.follow_files.view(
                     rows.len(),
                     move |ix| file_row(l, &rows[ix], marks),
                     |v| Msg::Scrolled(List::FollowFiles, v),
@@ -662,6 +654,25 @@ impl RepoView {
             .spacing(4)
             .height(Length::Fill)
             .into()
+    }
+}
+
+impl SessionState {
+    pub(super) fn follow_fold(&mut self, fold: Fold, id: TreeId) -> Task<Msg> {
+        let Some(f) = self.follow.as_mut() else {
+            return Task::none();
+        };
+        let set = match fold {
+            Fold::Open => &mut f.folded.0,
+            Fold::Done => &mut f.folded.1,
+        };
+        if !set.remove(&id) {
+            set.insert(id);
+        }
+        if let Some(d) = &f.doc {
+            f.doc = Some(Arc::new(d.folded(&f.folded.0, &f.folded.1)));
+        }
+        Task::none()
     }
 }
 

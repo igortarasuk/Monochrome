@@ -155,12 +155,12 @@ impl App {
         if chord == QUICK_CHORD {
             return self.show_quick(None);
         }
-        if let (Some(open), Some(key)) = (&mut self.strip_menu, menu_key(&chord)) {
+        if let (Some(open), Some(key)) = (&mut self.tab_strip.strip_menu, menu_key(&chord)) {
             let items = strip::items(open.kind);
             return match open.nav.key(key, &items) {
                 menu::Outcome::Act(act) => self.strip_pick(act),
                 menu::Outcome::Close => {
-                    self.strip_menu = None;
+                    self.tab_strip.strip_menu = None;
                     Task::none()
                 }
                 menu::Outcome::Stay => Task::none(),
@@ -207,7 +207,9 @@ impl App {
         }
         if chord == Chord::ctrl(Key::Enter)
             && !self.page_covers()
-            && self.selected().is_some_and(|v| v.model.finder().is_some())
+            && self
+                .selected()
+                .is_some_and(|v| v.model.finding.finder().is_some())
         {
             let pick = repo_model::FinderMsg::PickSelected { pin: true };
             return self.on_selected(|v| v.apply(repo_model::Msg::Finder(pick)));
@@ -215,7 +217,7 @@ impl App {
         if self.overlay.is_none()
             && !self.page_covers()
             && self.selected().is_some_and(|v| {
-                v.model.search_shown()
+                v.model.tabs.search_shown()
                     && (chord.alt || !v.model.explorer_takes_keys())
                     && !v.model.takes_keys()
                     && v.model.ask.is_none()
@@ -227,7 +229,7 @@ impl App {
         if self.overlay.is_none()
             && !self.page_covers()
             && self.selected().is_some_and(|v| {
-                v.model.history_shown() && !v.model.takes_keys() && v.model.ask.is_none()
+                v.model.tabs.history_shown() && !v.model.takes_keys() && v.model.ask.is_none()
             })
             && let Some(key) = history_key(&chord, status)
         {

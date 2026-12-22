@@ -16,7 +16,7 @@ fn open_diff(f: &mut Flow, id: RepoId) {
 }
 
 fn wraps(f: &Flow, id: RepoId) -> bool {
-    f.app.projects[&id].model.wraps()
+    f.app.projects[&id].model.diff_state.wraps()
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn flow_the_toolbar_wrap_button_stores_the_setting_and_every_project_follows() {
     let settings = mono_core::settings::Settings::open_at(&f.fx.db()).unwrap();
     let g = mono_core::settings::GeneralSettings::load(&settings).unwrap();
     assert!(!g.diff_wrap, "the database holds it");
-    assert!(!f.app.diff_wrap, "the app follows it");
+    assert!(!f.app.code_prefs.diff_wrap, "the app follows it");
     assert!(!wraps(&f, second), "the pressed project scrolls sideways");
     assert!(!wraps(&f, first), "the other open project follows");
     f.click(wrap_button());

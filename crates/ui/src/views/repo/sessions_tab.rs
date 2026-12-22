@@ -295,8 +295,8 @@ impl RepoView {
         match running[..] {
             [] => main.map(Counter::lines),
             [one] => {
-                let own = page.agent(one).is_some_and(|a| a.worktree.is_some());
-                let lines = self.session_lines.get(&one).filter(|_| own);
+                let own = page.agent(one).is_some_and(|a| a.origin.worktree.is_some());
+                let lines = self.session_state.session_lines.get(&one).filter(|_| own);
                 lines.copied().or(main).map(Counter::lines)
             }
             _ => Some(Counter {
@@ -309,7 +309,7 @@ impl RepoView {
     pub(super) fn count_lines(&mut self, tab: TabId) -> Task<Msg> {
         let own = self.session_page.model.agent(tab);
         let Some(wt) = own
-            .and_then(|a| a.worktree.as_ref())
+            .and_then(|a| a.origin.worktree.as_ref())
             .map(|w| w.path.clone())
         else {
             return Task::none();
@@ -317,11 +317,11 @@ impl RepoView {
         if self.session.is_none() {
             return Task::none();
         }
-        if let Some(again) = self.lines_reading.get_mut(&tab) {
+        if let Some(again) = self.session_state.lines_reading.get_mut(&tab) {
             *again = true;
             return Task::none();
         }
-        self.lines_reading.insert(tab, false);
+        self.session_state.lines_reading.insert(tab, false);
         let s = self.session.clone();
         let pool = self.pool.clone();
         job(
@@ -332,9 +332,13 @@ impl RepoView {
     }
 
     pub(super) fn lines_counted(&mut self, tab: TabId, lines: Option<(u64, u64)>) -> Task<Msg> {
-        let again = self.lines_reading.remove(&tab).unwrap_or(false);
+        let again = self
+            .session_state
+            .lines_reading
+            .remove(&tab)
+            .unwrap_or(false);
         if let Some(l) = lines {
-            self.session_lines.insert(tab, l);
+            self.session_state.session_lines.insert(tab, l);
         }
         if again {
             self.count_lines(tab)
@@ -364,7 +368,7 @@ impl RepoView {
         file: Option<String>,
     ) -> Task<Msg> {
         let own = self.session_page.model.agent(tab);
-        let Some(w) = own.and_then(|a| a.worktree.clone()) else {
+        let Some(w) = own.and_then(|a| a.origin.worktree.clone()) else {
             return Task::none();
         };
         let open = model::ReviewMsg::Open {

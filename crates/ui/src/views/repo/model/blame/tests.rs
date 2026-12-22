@@ -237,7 +237,7 @@ fn blame_is_asked_on_open_after_a_save_and_when_head_moves() {
     assert_eq!(m.inline_blame_of(group, "a.rs", &LocalZone::utc()), None);
     assert_eq!(kinds(&m.update(Msg::InlineBlame(true))), ["blame"]);
     assert!(m.update(Msg::InlineBlame(true)).is_empty(), "already on");
-    let rels = m.open_files();
+    let rels = m.editors.open_files();
     assert_eq!(rels, ["a.rs"]);
 }
 

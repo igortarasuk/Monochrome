@@ -4,6 +4,7 @@ pub mod client;
 pub mod control;
 pub mod daemon;
 pub mod keys;
+pub mod leave;
 pub mod local;
 pub mod logkey;
 pub mod logsync;

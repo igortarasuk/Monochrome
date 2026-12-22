@@ -10,7 +10,10 @@ use mono_core::diagnostics::{DiagnosticsCache, Snapshot as Lints};
 use mono_core::events::Bus;
 
 use super::bus::BusHandle;
-use super::{App, Message, alerts, refreshers};
+use super::{
+    App, Background, Carried, CodePrefs, Message, ProfileState, Sides, TabStrip, WindowState,
+    alerts, refreshers,
+};
 use crate::hud::Hud;
 use crate::layout::{self, Panes, Splitter};
 use crate::pages::{Env, Msg as PageMsg, Pages};
@@ -95,67 +98,81 @@ impl App {
             ));
         }
         let app = Self {
-            main: Some(main),
-            popup: None,
-            tray: super::tray::Tray::default(),
+            window_state: WindowState {
+                main: Some(main),
+                popup: None,
+                tray: super::tray::Tray::default(),
+                focused: false,
+                modifiers: keyboard::Modifiers::default(),
+                quit: None,
+            },
             bus: BusHandle(config.bus),
-            diag_cache: config
-                .agents
-                .diagnostics
-                .clone()
-                .unwrap_or_else(|| Arc::new(DiagnosticsCache::new())),
+            background: Background {
+                diag_cache: config
+                    .agents
+                    .diagnostics
+                    .clone()
+                    .unwrap_or_else(|| Arc::new(DiagnosticsCache::new())),
+                runners: path_runners(search_path),
+                refresh: None,
+                refresher: Refresher::default(),
+                pipeline_cache: Arc::new(PipelineCache::new()),
+                pipelines: Pipelines::new(),
+                pipeline_refresher: Refresher::default(),
+                lints: Lints::new(),
+                lint_cancel: Arc::new(AtomicBool::new(false)),
+            },
             agents: config.agents,
             pool: config.pool,
             db: config.db,
             pages,
             open: Vec::new(),
             loose: Tabs::default(),
-            panes: Panes::default(),
-            splitter: Splitter::default(),
-            width: layout::Saved::default(),
-            rail_splitter: Splitter::rail(),
-            rail_width: layout::Saved::default(),
-            show_ignored: true,
-            ignored: layout::Saved::default(),
-            window_profile_write: layout::Saved::default(),
-            diff_wrap: true,
-            wrap_top: None,
+            sides: Sides {
+                panes: Panes::default(),
+                splitter: Splitter::default(),
+                width: layout::Saved::default(),
+                rail_splitter: Splitter::rail(),
+                rail_width: layout::Saved::default(),
+            },
+            code_prefs: CodePrefs {
+                show_ignored: true,
+                ignored: layout::Saved::default(),
+                diff_wrap: true,
+                wrap_top: None,
+                trailing: mono_core::settings::TrailingNewline::default(),
+                inline_blame: true,
+                diff_layout: mono_core::settings::DiffLayout::default(),
+                soft_wrap: mono_core::settings::SoftWrap::default().wraps(),
+            },
+            profiles: ProfileState {
+                window_profile_write: layout::Saved::default(),
+                window_profile: None,
+                pages_profile: None,
+                leases_sent: Vec::new(),
+                profile_menu: false,
+            },
             overlay: None,
             palette: Palette::new(),
             hud: Hud::default(),
             rail,
             projects: HashMap::new(),
-            window_profile: None,
             alerts: alerts::Alerts::default(),
-            pages_profile: None,
-            leases_sent: Vec::new(),
-            profile_menu: false,
             settings,
             look: Look::default(),
-            focused: false,
-            trailing: mono_core::settings::TrailingNewline::default(),
-            inline_blame: true,
-            diff_layout: mono_core::settings::DiffLayout::default(),
-            soft_wrap: mono_core::settings::SoftWrap::default().wraps(),
-            modifiers: keyboard::Modifiers::default(),
-            quit: None,
-            tab_hover: None,
+            tab_strip: TabStrip {
+                tab_hover: None,
+                strip_menu: None,
+                strips: HashMap::new(),
+                strip_sig: (Vec::new(), None),
+            },
             quick,
-            reveal: None,
-            handoff: None,
-            mono_handoff: None,
-            runners: path_runners(search_path),
-            refresh: None,
-            refresher: Refresher::default(),
-            pipeline_cache: Arc::new(PipelineCache::new()),
-            pipelines: Pipelines::new(),
-            pipeline_refresher: Refresher::default(),
-            lints: Lints::new(),
-            lint_cancel: Arc::new(AtomicBool::new(false)),
+            carried: Carried {
+                reveal: None,
+                handoff: None,
+                mono_handoff: None,
+            },
             zone: config.zone,
-            strip_menu: None,
-            strips: HashMap::new(),
-            strip_sig: (Vec::new(), None),
         };
         (app, Task::batch(tasks))
     }

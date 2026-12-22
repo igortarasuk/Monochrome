@@ -1,4 +1,4 @@
-use super::{Effect, ErrorCard, RepoModel, SplitAct, Tab};
+use super::{Editors, Effect, ErrorCard, RepoModel, SplitAct, Tab, Tabs};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Closing {
@@ -45,35 +45,11 @@ impl RepoModel {
         out
     }
 
-    fn closing_tabs(&self, closing: &Closing) -> Vec<(u32, Tab)> {
-        match closing {
-            Closing::Tab { group, tab } => vec![(*group, tab.clone())],
-            Closing::Group(g) => self
-                .tabs
-                .layout()
-                .group(*g)
-                .map(|grp| grp.tabs.iter().map(|t| (*g, t.clone())).collect())
-                .unwrap_or_default(),
-            Closing::Others { group, keep } => self
-                .tabs
-                .layout()
-                .group(*group)
-                .map(|grp| {
-                    grp.tabs
-                        .iter()
-                        .filter(|t| *t != keep)
-                        .map(|t| (*group, t.clone()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        }
-    }
-
     pub(super) fn asks(&mut self, closing: Closing) -> bool {
         if self.ask.is_some() {
             return true;
         }
-        let files = self.dirty_left(&self.closing_tabs(&closing));
+        let files = self.dirty_left(&self.tabs.closing_tabs(&closing));
         if files.is_empty() {
             return false;
         }
@@ -83,21 +59,6 @@ impl RepoModel {
             saving: false,
         });
         true
-    }
-
-    pub(super) fn group_of(&self, tab: &Tab) -> u32 {
-        let focus = self.tabs.focus_group();
-        let has = |g: u32| {
-            self.tabs
-                .layout()
-                .group(g)
-                .is_some_and(|grp| grp.tabs.contains(tab))
-        };
-        if has(focus) {
-            focus
-        } else {
-            self.tabs.layout().find(tab).unwrap_or(focus)
-        }
     }
 
     fn close_now(&mut self, closing: Closing) -> Vec<Effect> {
@@ -136,7 +97,7 @@ impl RepoModel {
             return Vec::new();
         };
         if a != Answer::Cancel && !ask.saving {
-            let now = self.dirty_left(&self.closing_tabs(&ask.closing));
+            let now = self.dirty_left(&self.tabs.closing_tabs(&ask.closing));
             if now != ask.files {
                 if now.is_empty() {
                     let Some(ask) = self.ask.take() else {
@@ -214,21 +175,9 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub(crate) fn dirty_files(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .editors
-            .docs
-            .iter()
-            .filter(|(_, d)| matches!(d, super::Doc::Open(m) if m.is_dirty()))
-            .map(|(rel, _)| rel.clone())
-            .collect();
-        out.sort();
-        out
-    }
-
     pub(super) fn save_dirty(&mut self) -> Vec<Effect> {
         let mut fx = Vec::new();
-        for rel in self.dirty_files() {
+        for rel in self.editors.dirty_files() {
             let Some(super::Doc::Open(m)) = self.editors.docs.get_mut(&rel) else {
                 continue;
             };
@@ -239,10 +188,60 @@ impl RepoModel {
         }
         fx
     }
+}
+
+impl Tabs {
+    fn closing_tabs(&self, closing: &Closing) -> Vec<(u32, Tab)> {
+        match closing {
+            Closing::Tab { group, tab } => vec![(*group, tab.clone())],
+            Closing::Group(g) => self
+                .layout()
+                .group(*g)
+                .map(|grp| grp.tabs.iter().map(|t| (*g, t.clone())).collect())
+                .unwrap_or_default(),
+            Closing::Others { group, keep } => self
+                .layout()
+                .group(*group)
+                .map(|grp| {
+                    grp.tabs
+                        .iter()
+                        .filter(|t| *t != keep)
+                        .map(|t| (*group, t.clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn group_of(&self, tab: &Tab) -> u32 {
+        let focus = self.focus_group();
+        let has = |g: u32| {
+            self.layout()
+                .group(g)
+                .is_some_and(|grp| grp.tabs.contains(tab))
+        };
+        if has(focus) {
+            focus
+        } else {
+            self.layout().find(tab).unwrap_or(focus)
+        }
+    }
+}
+
+impl Editors {
+    pub(crate) fn dirty_files(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .docs
+            .iter()
+            .filter(|(_, d)| matches!(d, super::Doc::Open(m) if m.is_dirty()))
+            .map(|(rel, _)| rel.clone())
+            .collect();
+        out.sort();
+        out
+    }
 
     pub(crate) fn saving_any(&self) -> bool {
-        self.editors
-            .docs
+        self.docs
             .values()
             .any(|d| matches!(d, super::Doc::Open(m) if m.saving()))
     }

@@ -109,7 +109,7 @@ fn the_branches_tab_lists_local_then_remote_rows_with_their_tags() {
 #[test]
 fn the_default_branch_is_tagged_default_not_orphan() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     let mut main = doc.cards[0].clone();
     main.name = "main".into();
     main.default = true;
@@ -123,7 +123,7 @@ fn the_default_branch_is_tagged_default_not_orphan() {
 #[test]
 fn a_branch_a_session_holds_is_tagged_session_not_orphan() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     for c in &mut doc.cards {
         c.binding = model::Binding::Session;
         c.name = format!("mc/{}", c.name.replace('/', "-"));
@@ -243,7 +243,7 @@ fn a_query_with_no_branch_and_no_name_says_so() {
     let (v, _rt) = view_with(m);
     assert!(has(layer(&v), "no branches"));
     let mut m = open();
-    m.branches = model::Gen::default();
+    m.branch_state.branches = model::Gen::default();
     let (v, _rt) = view_with(m);
     assert!(has(layer(&v), "reading branches…"));
 }
@@ -486,7 +486,7 @@ fn rows_carry_a_right_press_and_a_dots_cell_for_the_menu() {
 #[test]
 fn a_remote_row_menu_is_asked_for_a_remote() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     doc.cards.clear();
     doc.remotes = vec![remote("origin/topic")];
     m.update(model::Msg::Branches(1, Ok(Arc::new(doc))));
@@ -501,7 +501,7 @@ fn a_remote_row_menu_is_asked_for_a_remote() {
 #[test]
 fn long_lists_scroll_and_report_which_list() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     let card = doc.cards[0].clone();
     doc.cards = (0..60)
         .map(|i| model::Card {
@@ -620,7 +620,7 @@ fn the_card_hangs_at_its_anchor_with_pills_a_box_a_section_and_two_line_rows() {
         "the check is on line one of the current branch"
     );
     assert!(check.x < current.x, "the check leads");
-    let doc = open().branches.get().unwrap().clone();
+    let doc = open().branch_state.branches.get().unwrap().clone();
     let feat = doc.cards.iter().find(|c| c.current).unwrap();
     let meta = meta_line(&[&feat.age, &feat.tracking, &feat.subject]);
     let (_, line_two) = bounds(layer(&v), &meta);
@@ -735,7 +735,7 @@ fn press(v: &RepoView, pick: Pick) -> PopMsg {
 fn the_pool_reads_remote_branches_without_the_head_pointer() {
     let dir = crate::testing::temp_repo();
     let (v, _rt, _) = real(dir.path());
-    let doc = v.model.branches.get().unwrap().clone();
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     let names: Vec<&str> = doc.remotes.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["origin/topic"]);
     assert_eq!(doc.remotes[0].local, "topic");
@@ -753,14 +753,17 @@ fn switching_and_checking_out_a_remote_branch_run_for_real() {
     let msg = press(&v, Pick::Local("feat".into()));
     pop_in(&mut v, msg);
     assert_eq!(git(work, &["branch", "--show-current"]), "feat");
-    assert!(v.model.popover().is_none(), "a switch closes the card");
+    assert!(
+        v.model.branch_state.popover().is_none(),
+        "a switch closes the card"
+    );
     assert!(v.model.latest() > before, "the new snapshot arrived");
     pop_in(&mut v, PopMsg::Toggle);
     let msg = press(&v, Pick::Remote("origin/topic".into()));
     pop_in(&mut v, msg);
     assert_eq!(git(work, &["branch", "--show-current"]), "topic");
     assert_eq!(git(work, &["config", "branch.topic.remote"]), "origin");
-    assert!(v.model.popover().is_none());
+    assert!(v.model.branch_state.popover().is_none());
 }
 
 #[test]
@@ -773,7 +776,7 @@ fn a_new_orphan_and_a_new_branch_for_a_task_run_for_real() {
     let msg = press(&v, Pick::CreateOrphan("loose".into()));
     pop_in(&mut v, msg);
     assert_eq!(git(work, &["branch", "--show-current"]), "loose");
-    let doc = v.model.branches.get().unwrap().clone();
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     let card = doc.cards.iter().find(|c| c.name == "loose");
     assert!(
         card.is_some_and(|c| c.binding == model::Binding::Orphan),
@@ -783,12 +786,12 @@ fn a_new_orphan_and_a_new_branch_for_a_task_run_for_real() {
     pop_in(&mut v, PopMsg::Toggle);
     let msg = press(&v, Pick::CreateTask("owned".into()));
     pop_in(&mut v, msg);
-    assert!(v.model.attach_menu().is_some());
+    assert!(v.model.branch_state.attach_menu().is_some());
     let pick = model::Msg::AttachPick(model::AttachChoice::Task(task));
     pump(&mut v, |v| v.apply(pick));
     assert_eq!(git(work, &["branch", "--show-current"]), "owned");
-    assert!(v.model.popover().is_none());
-    let doc = v.model.branches.get().unwrap().clone();
+    assert!(v.model.branch_state.popover().is_none());
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     let card = doc.cards.iter().find(|c| c.name == "owned").unwrap();
     assert!(
         matches!(&card.binding, model::Binding::Task { title, .. } if title == "Rename the flag"),
@@ -812,8 +815,16 @@ fn a_dirty_work_tree_that_blocks_a_switch_keeps_the_card_with_gits_words() {
     pop_in(&mut v, PopMsg::Toggle);
     let msg = press(&v, Pick::Local("main".into()));
     pop_in(&mut v, msg);
-    assert!(v.model.popover().is_some(), "the card stays");
-    let line = v.model.popover().unwrap().notice.clone().unwrap().text;
+    assert!(v.model.branch_state.popover().is_some(), "the card stays");
+    let line = v
+        .model
+        .branch_state
+        .popover()
+        .unwrap()
+        .notice
+        .clone()
+        .unwrap()
+        .text;
     assert!(line.starts_with("SwitchBranch failed: exit "), "{line}");
     assert_eq!(v.model.errors.len(), 1);
     assert_eq!(git(work, &["branch", "--show-current"]), "other");
@@ -847,11 +858,11 @@ fn stashing_through_the_card_runs_for_real_and_a_conflicting_pop_keeps_it_open()
     let generation = v.model.latest();
     pop_in(&mut v, PopMsg::StashPush { generation });
     assert!(git(work, &["stash", "list"]).contains("wip: flag"));
-    assert_eq!(v.model.stashes().unwrap().rows.len(), 1);
-    assert!(v.model.popover().unwrap().message.is_empty());
-    let oid = v.model.stashes().unwrap().rows[0].oid.clone();
+    assert_eq!(v.model.branch_state.stashes().unwrap().rows.len(), 1);
+    assert!(v.model.branch_state.popover().unwrap().message.is_empty());
+    let oid = v.model.branch_state.stashes().unwrap().rows[0].oid.clone();
     pop_in(&mut v, PopMsg::StashOpen(oid.clone()));
-    let lines = v.model.stash_lines();
+    let lines = v.model.branch_state.stash_lines();
     let stat = |l: &model::StashLine| matches!(l, model::StashLine::Note { text, .. } if text.contains("a.txt"));
     assert!(lines.iter().any(stat), "{lines:?}");
     crate::testing::put(work.join("repo/a.txt"), "main\n");
@@ -863,20 +874,28 @@ fn stashing_through_the_card_runs_for_real_and_a_conflicting_pop_keeps_it_open()
         verb: StashVerb::Pop,
     };
     pop_in(&mut v, act);
-    let line = v.model.popover().unwrap().notice.clone().unwrap().text;
+    let line = v
+        .model
+        .branch_state
+        .popover()
+        .unwrap()
+        .notice
+        .clone()
+        .unwrap()
+        .text;
     assert!(line.contains("conflict"), "{line}");
-    assert_eq!(v.model.stashes().unwrap().rows.len(), 1);
-    assert!(v.model.popover().is_some());
+    assert_eq!(v.model.branch_state.stashes().unwrap().rows.len(), 1);
+    assert!(v.model.branch_state.popover().is_some());
 }
 
 #[test]
 fn rows_built_for_other_cards_draw_as_blank_lines_instead_of_failing() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     doc.cards.truncate(1);
     doc.remotes.clear();
-    m.branches = model::Gen::default();
-    m.branches.offer(1, 1, Arc::new(doc));
+    m.branch_state.branches = model::Gen::default();
+    m.branch_state.branches.offer(1, 1, Arc::new(doc));
     let (v, _rt) = view_with(m);
     assert!(has(layer(&v), "Local branches") && has(layer(&v), "Remote branches"));
     assert!(!has(layer(&v), "origin/old"));
@@ -889,7 +908,7 @@ fn a_merged_branch_is_tagged_but_not_the_current_or_default_one() {
     let (v, _rt) = view_with(open());
     assert!(has(layer(&v), "merged"), "old is merged into main");
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     for c in &mut doc.cards {
         c.merged = true;
         c.default = c.name == "old";
@@ -905,7 +924,7 @@ fn a_merged_branch_is_tagged_but_not_the_current_or_default_one() {
 #[test]
 fn an_unread_remote_list_is_a_line_while_the_local_rows_stay() {
     let mut m = open();
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     doc.remotes.clear();
     doc.remote_error = Some("remote branches not read: boom".into());
     m.update(model::Msg::Branches(1, Ok(Arc::new(doc))));

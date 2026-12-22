@@ -40,8 +40,8 @@ fn first_line(command: &str) -> &str {
 impl SessionModel {
     pub(crate) fn running_command(&self, id: TabId, entry: usize) -> Option<(u32, String)> {
         let a = self.agent(id)?;
-        a.link.as_ref()?;
-        Some((a.pid?, a.transcript.command_at(entry)?))
+        a.wire.link.as_ref()?;
+        Some((a.wire.pid?, a.transcript.command_at(entry)?))
     }
 
     pub(crate) fn command_check(&self, id: TabId, entry: usize) -> Option<CommandCheck> {
@@ -50,10 +50,14 @@ impl SessionModel {
         Some(CommandCheck {
             pid,
             command,
-            cwd: a.cwd.clone()?,
-            conversation: a.resume_id.clone()?,
-            model: a.header.model.clone().or_else(|| a.spawn_model.clone()),
-            config_dir: a.launch_profile.as_ref()?.config_dir.clone(),
+            cwd: a.origin.cwd.clone()?,
+            conversation: a.origin.resume_id.clone()?,
+            model: a
+                .header
+                .model
+                .clone()
+                .or_else(|| a.origin.spawn_model.clone()),
+            config_dir: a.origin.launch_profile.as_ref()?.config_dir.clone(),
         })
     }
 
@@ -61,7 +65,7 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        let Some(link) = a.link.as_ref() else {
+        let Some(link) = a.wire.link.as_ref() else {
             return Vec::new();
         };
         link.send(text.to_owned(), Vec::new());

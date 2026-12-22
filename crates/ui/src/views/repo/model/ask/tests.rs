@@ -89,7 +89,7 @@ fn save_writes_then_closes_and_a_failed_save_asks_again() {
     let fx = m.update(Msg::Answer(Answer::Save));
     assert_eq!(kinds(&fx), ["save"]);
     assert!(m.ask.as_ref().unwrap().saving);
-    assert!(m.saving_any());
+    assert!(m.editors.saving_any());
     assert!(m.update(Msg::Answer(Answer::Save)).is_empty());
     run_saves(&mut m, fx, dir.path());
     assert!(m.ask.is_none());
@@ -162,15 +162,15 @@ fn closing_a_group_asks_once_for_all_its_dirty_files() {
 fn quitting_lists_and_saves_every_dirty_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut m = with_files(&["b.txt", "a.txt"]);
-    assert!(m.dirty_files().is_empty());
+    assert!(m.editors.dirty_files().is_empty());
     type_in(&mut m, 0, "a.txt");
     m.update(Msg::FocusTab(file("b.txt")));
     type_in(&mut m, 0, "b.txt");
-    assert_eq!(m.dirty_files(), ["a.txt", "b.txt"]);
+    assert_eq!(m.editors.dirty_files(), ["a.txt", "b.txt"]);
     let fx = m.update(Msg::SaveAll);
     assert_eq!(kinds(&fx), ["save", "save"]);
     run_saves(&mut m, fx, dir.path());
-    assert!(m.dirty_files().is_empty() && !m.saving_any());
+    assert!(m.editors.dirty_files().is_empty() && !m.editors.saving_any());
     assert!(m.answer(Answer::Save).is_empty());
 }
 

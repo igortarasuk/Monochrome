@@ -296,7 +296,7 @@ pub(crate) fn merge_statuses(old: &[(Tool, ToolStatus)], end: &LintEnd) -> Vec<(
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Lint {
+pub(crate) struct Lint {
     running: bool,
     again: Option<(bool, LintScope)>,
     next: u64,
@@ -331,10 +331,6 @@ impl Lint {
 }
 
 impl RepoModel {
-    pub(crate) fn lint_marks(&self, rel: &str) -> &[LineMark] {
-        self.lint.files.get(rel).map_or(&[], Vec::as_slice)
-    }
-
     pub(crate) fn lint_marks_shown(&self, rel: &str) -> &[LineMark] {
         let dirty = self
             .editors
@@ -344,7 +340,7 @@ impl RepoModel {
         if dirty || stale {
             &[]
         } else {
-            self.lint_marks(rel)
+            self.lint.lint_marks(rel)
         }
     }
 
@@ -353,10 +349,6 @@ impl RepoModel {
         let at = marks.binary_search_by_key(&line, |m| m.line).ok()?;
         let mark = &marks[at];
         Some((mark.severity, mark.text.lines().next().unwrap_or_default()))
-    }
-
-    pub(crate) fn lint_totals(&self) -> LintCounts {
-        self.lint.totals
     }
 
     #[cfg(test)]
@@ -369,115 +361,13 @@ impl RepoModel {
             .map(|(_, s)| s)
     }
 
-    pub(crate) fn problem_rows(&self) -> &[ProblemRow] {
-        &self.lint.rows
-    }
-
-    pub(crate) fn problems_generation(&self) -> u64 {
-        self.lint.found.as_ref().map_or(0, |(g, _)| *g)
-    }
-
-    pub(crate) fn lint_running(&self) -> bool {
-        self.lint.running
-    }
-
-    pub(crate) fn lint_note(&self) -> Option<&'static str> {
-        if !self.lint.rows.is_empty() {
-            return None;
-        }
-        if self.lint.running {
-            return Some(LINTING);
-        }
-        (self.lint.scanned && self.lint.statuses.1.is_empty()).then_some(NO_LINTER)
-    }
-
-    pub(super) fn lint_trigger(&mut self, why: Trigger) -> Vec<Effect> {
-        self.lint_ask(why.vulns(), why.scope())
-    }
-
-    fn lint_ask(&mut self, vulns: bool, scope: LintScope) -> Vec<Effect> {
-        if self.lint.running {
-            self.lint.again = Some(match self.lint.again.take() {
-                Some((v, s)) => (v || vulns, s.join(scope)),
-                None => (vulns, scope),
-            });
-            return Vec::new();
-        }
-        self.lint.running = true;
-        let seq = self.lint.next;
-        self.lint.next += 1;
-        vec![Effect::Lint(LintAsk { vulns, scope, seq })]
-    }
-
-    pub(super) fn lint_saved(&mut self, rel: &str) -> Vec<Effect> {
-        self.lint.stale.insert(rel.to_owned(), self.lint.next);
-        self.lint_ask(false, LintScope::Files(vec![rel.to_owned()]))
-    }
-
-    pub(super) fn lint_reloaded(&mut self, rel: &str) {
-        self.lint.stale.insert(rel.to_owned(), self.lint.next);
-    }
-
-    pub(super) fn lint_snapshot(
-        &mut self,
-        snap: &Snapshot,
-        prev: Option<&Snapshot>,
-    ) -> Vec<Effect> {
-        let Some(prev) = prev else {
-            return Vec::new();
-        };
-        if prev.head != snap.head {
-            self.lint.stale_all = Some(self.lint.next);
-        }
-        self.lint_trigger(Trigger::Snapshot)
-    }
-
-    pub(super) fn lint_done(&mut self, end: Option<Box<LintEnd>>) -> Vec<Effect> {
-        self.lint.running = false;
-        if let Some(end) = end.filter(|e| e.ticket >= self.lint.statuses.0) {
-            self.lint.scanned = true;
-            self.lint.statuses = (end.ticket, merge_statuses(&self.lint.statuses.1, &end));
-            self.lint_fresh(end.seq, end.files.as_deref());
-            self.lint.rebuild();
-        }
-        match self.lint.again.take() {
-            Some((vulns, scope)) => self.lint_ask(vulns, scope),
-            None => Vec::new(),
-        }
-    }
-
-    fn lint_fresh(&mut self, seq: u64, files: Option<&[String]>) {
-        match files {
-            None => {
-                self.lint.stale.retain(|_, since| *since > seq);
-                if self.lint.stale_all.is_some_and(|since| since <= seq) {
-                    self.lint.stale_all = None;
-                }
-            }
-            Some(list) => self
-                .lint
-                .stale
-                .retain(|rel, since| *since > seq || !list.contains(rel)),
-        }
-    }
-
-    pub(super) fn set_diagnostics(&mut self, entry: Option<(u64, Arc<Vec<Diagnostic>>)>) {
-        match entry {
-            Some((g, _)) if self.lint.found.as_ref().is_some_and(|(old, _)| g < *old) => {}
-            other => {
-                self.lint.found = other;
-                self.lint.rebuild();
-            }
-        }
-    }
-
     pub(super) fn open_problem(
         &mut self,
         generation: u64,
         rel: &str,
         (line, col): (u32, Option<u32>),
     ) -> Vec<Effect> {
-        if generation != self.problems_generation() {
+        if generation != self.lint.problems_generation() {
             self.set_notice(STALE);
             return Vec::new();
         }
@@ -493,6 +383,121 @@ impl RepoModel {
             return Vec::new();
         }
         self.open_url(url)
+    }
+}
+
+impl Lint {
+    pub(super) fn lint_snapshot(
+        &mut self,
+        snap: &Snapshot,
+        prev: Option<&Snapshot>,
+    ) -> Vec<Effect> {
+        let Some(prev) = prev else {
+            return Vec::new();
+        };
+        if prev.head != snap.head {
+            self.stale_all = Some(self.next);
+        }
+        self.lint_trigger(Trigger::Snapshot)
+    }
+}
+
+impl Lint {
+    pub(super) fn lint_trigger(&mut self, why: Trigger) -> Vec<Effect> {
+        self.lint_ask(why.vulns(), why.scope())
+    }
+
+    pub(super) fn lint_saved(&mut self, rel: &str) -> Vec<Effect> {
+        self.stale.insert(rel.to_owned(), self.next);
+        self.lint_ask(false, LintScope::Files(vec![rel.to_owned()]))
+    }
+
+    pub(super) fn lint_done(&mut self, end: Option<Box<LintEnd>>) -> Vec<Effect> {
+        self.running = false;
+        if let Some(end) = end.filter(|e| e.ticket >= self.statuses.0) {
+            self.scanned = true;
+            self.statuses = (end.ticket, merge_statuses(&self.statuses.1, &end));
+            self.lint_fresh(end.seq, end.files.as_deref());
+            self.rebuild();
+        }
+        match self.again.take() {
+            Some((vulns, scope)) => self.lint_ask(vulns, scope),
+            None => Vec::new(),
+        }
+    }
+}
+
+impl Lint {
+    pub(crate) fn lint_marks(&self, rel: &str) -> &[LineMark] {
+        self.files.get(rel).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn lint_totals(&self) -> LintCounts {
+        self.totals
+    }
+
+    pub(crate) fn problem_rows(&self) -> &[ProblemRow] {
+        &self.rows
+    }
+
+    pub(crate) fn problems_generation(&self) -> u64 {
+        self.found.as_ref().map_or(0, |(g, _)| *g)
+    }
+
+    pub(crate) fn lint_running(&self) -> bool {
+        self.running
+    }
+
+    pub(crate) fn lint_note(&self) -> Option<&'static str> {
+        if !self.rows.is_empty() {
+            return None;
+        }
+        if self.running {
+            return Some(LINTING);
+        }
+        (self.scanned && self.statuses.1.is_empty()).then_some(NO_LINTER)
+    }
+
+    fn lint_ask(&mut self, vulns: bool, scope: LintScope) -> Vec<Effect> {
+        if self.running {
+            self.again = Some(match self.again.take() {
+                Some((v, s)) => (v || vulns, s.join(scope)),
+                None => (vulns, scope),
+            });
+            return Vec::new();
+        }
+        self.running = true;
+        let seq = self.next;
+        self.next += 1;
+        vec![Effect::Lint(LintAsk { vulns, scope, seq })]
+    }
+
+    pub(super) fn lint_reloaded(&mut self, rel: &str) {
+        self.stale.insert(rel.to_owned(), self.next);
+    }
+
+    fn lint_fresh(&mut self, seq: u64, files: Option<&[String]>) {
+        match files {
+            None => {
+                self.stale.retain(|_, since| *since > seq);
+                if self.stale_all.is_some_and(|since| since <= seq) {
+                    self.stale_all = None;
+                }
+            }
+            Some(list) => self
+                .stale
+                .retain(|rel, since| *since > seq || !list.contains(rel)),
+        }
+    }
+
+    pub(super) fn set_diagnostics(&mut self, entry: Option<(u64, Arc<Vec<Diagnostic>>)>) {
+        match entry {
+            Some((g, _)) if self.found.as_ref().is_some_and(|(old, _)| g < *old) => {}
+            other => {
+                self.found = other;
+                self.rebuild();
+            }
+        }
     }
 }
 

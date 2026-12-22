@@ -61,17 +61,18 @@ impl App {
     pub(super) fn sync_refresher(&mut self) -> Task<Message> {
         let repos = self.rail.model.projects().into_iter().map(|(id, _)| id);
         let key = self
+            .background
             .refresh
             .as_ref()
             .and_then(|period| refresher::wanted(period, self.db.is_some(), repos.collect()));
         let Some(db) = self.db.clone() else {
             return Task::none();
         };
-        let mr = self.refresher.want(key.clone());
-        let ci = self.pipeline_refresher.want(key);
+        let mr = self.background.refresher.want(key.clone());
+        let ci = self.background.pipeline_refresher.want(key);
         let (bus, runners, handle) = (
             self.bus.0.clone(),
-            self.runners.clone(),
+            self.background.runners.clone(),
             self.pool.0.clone(),
         );
         let search = self.agents.launch.search_path();
@@ -89,7 +90,7 @@ impl App {
             ));
         }
         if let Some((seq, key)) = ci {
-            let cache = self.pipeline_cache.clone();
+            let cache = self.background.pipeline_cache.clone();
             tasks.push(Task::perform(
                 self.pool.run(move || {
                     refresher::pipeline::start(&db, &search, &bus, runners, cache, &key, &handle)
@@ -104,28 +105,63 @@ impl App {
     }
 
     pub(super) fn pipelines_found(&mut self, found: Pipelines) -> Task<Message> {
-        self.pipelines = found;
-        let now = self.pipelines.clone();
+        self.background.pipelines = found;
+        let now = self.background.pipelines.clone();
         let alerts = self.ci_alerts(&now);
         let shown = Task::batch(self.projects.iter_mut().map(|(id, v)| {
-            let entry = self.pipelines.get(id).cloned().map(Box::new);
+            let entry = self.background.pipelines.get(id).cloned().map(Box::new);
             keyed(*id, v.apply(repo_model::Msg::Pipeline(entry)))
         }));
         Task::batch([shown, alerts])
     }
 
     pub(super) fn lints_found(&mut self, found: Lints) -> Task<Message> {
-        self.lints = found;
+        self.background.lints = found;
         Task::batch(self.projects.iter_mut().map(|(id, v)| {
-            let entry = self.lints.get(id).cloned().map(Box::new);
+            let entry = self.background.lints.get(id).cloned().map(Box::new);
             keyed(*id, v.apply(repo_model::Msg::Diagnostics(entry)))
         }))
+    }
+    pub(super) fn refresher_started(
+        &mut self,
+        seq: u64,
+        result: Result<refresher::Started, String>,
+    ) -> Task<Message> {
+        match result {
+            Ok(started) => self.background.refresher.started(seq, started),
+            Err(why) => {
+                tracing::warn!("merge request refresher: {why}");
+                self.background.refresher.failed(seq);
+            }
+        }
+        Task::none()
+    }
+
+    pub(super) fn pipeline_refresher_started(
+        &mut self,
+        seq: u64,
+        result: Result<refresher::Started, String>,
+    ) -> Task<Message> {
+        match result {
+            Ok(started) => self.background.pipeline_refresher.started(seq, started),
+            Err(why) => {
+                tracing::warn!("pipeline refresher: {why}");
+                self.background.pipeline_refresher.failed(seq);
+            }
+        }
+        Task::none()
     }
 }
 
 pub(super) fn watches(app: &App) -> Subscription<Message> {
     Subscription::batch([
-        Subscription::run_with(PipelineWatch(app.pipeline_cache.clone()), pipeline_events),
-        Subscription::run_with(DiagnosticsWatch(app.diag_cache.clone()), diagnostics_events),
+        Subscription::run_with(
+            PipelineWatch(app.background.pipeline_cache.clone()),
+            pipeline_events,
+        ),
+        Subscription::run_with(
+            DiagnosticsWatch(app.background.diag_cache.clone()),
+            diagnostics_events,
+        ),
     ])
 }

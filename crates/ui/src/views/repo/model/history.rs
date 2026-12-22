@@ -11,7 +11,7 @@ use super::super::log::LogDoc;
 use super::panels::STALE;
 use super::primary::BUSY;
 use super::words::head_words;
-use super::{Effect, ErrorCard, Msg, RepoModel};
+use super::{Effect, ErrorCard, Msg, RepoModel, Tabs};
 use crate::tabs::Tab;
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
@@ -352,10 +352,6 @@ impl RepoModel {
         menu_items(&s.head, &self.allowed(), (self.pending.is_some(), only))
     }
 
-    pub(crate) fn history_shown(&self) -> bool {
-        self.tabs.active() == Some(&Tab::History)
-    }
-
     pub(super) fn refilter(&mut self) -> Vec<Effect> {
         let h = &mut self.history;
         let query = h.query.trim().to_owned();
@@ -644,7 +640,7 @@ impl RepoModel {
                     return Vec::new();
                 }
                 self.menu = None;
-                self.attach_menu = None;
+                self.branch_state.attach_menu = None;
                 self.explorer.menu = None;
                 self.menu_nav = Nav::default();
                 self.history.menu = Some(HistoryMenu { generation, id, at });
@@ -652,6 +648,12 @@ impl RepoModel {
             }
             HistoryMsg::Pick(act) => self.history_pick(act),
         }
+    }
+}
+
+impl Tabs {
+    pub(crate) fn history_shown(&self) -> bool {
+        self.active() == Some(&Tab::History)
     }
 }
 

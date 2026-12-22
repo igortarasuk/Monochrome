@@ -360,7 +360,7 @@ fn sized_px(heights: &[f32], cap: f32, chrome: f32, least: f32) -> f32 {
 
 impl RepoView {
     pub(crate) fn branch_view(&self, l: Look, at: Point) -> Option<Element<'_, Msg>> {
-        let pop = self.model.popover()?;
+        let pop = self.model.branch_state.popover()?;
         Some(popover::anchored(
             at,
             WIDTH,
@@ -397,7 +397,11 @@ impl RepoView {
     }
 
     fn popover_head<'a>(&'a self, l: Look, pop: &Popover) -> Element<'a, Msg> {
-        let stashes = self.model.stashes().map_or(0, |d| d.rows.len());
+        let stashes = self
+            .model
+            .branch_state
+            .stashes()
+            .map_or(0, |d| d.rows.len());
         let tabs = kit::tabs::pill_tabs(
             l,
             [
@@ -438,7 +442,7 @@ impl RepoView {
             &pop.query,
             |t| msg(PopMsg::Query(t)),
         );
-        let Some(doc) = self.model.branches.get() else {
+        let Some(doc) = self.model.branch_state.branches.get() else {
             let why = if self.model.no_repo() {
                 model::NO_REPO
             } else {
@@ -446,24 +450,24 @@ impl RepoView {
             };
             return column![input, faint(l, why)].spacing(GAP).into();
         };
-        let rows = self.model.pop_rows();
+        let rows = self.model.branch_state.pop_rows();
         let input = match &doc.remote_error {
             Some(why) => {
                 column![input, l.text(why.clone()).color(color(theme::ERROR))].spacing(GAP)
             }
             None => column![input],
         };
-        let cursor = self.model.pop_cursor();
+        let cursor = self.model.branch_state.pop_cursor();
         let live = self
             .model
             .branches_live()
-            .then(|| self.model.branches.generation());
-        let gens = (live, self.model.branches.generation());
+            .then(|| self.model.branch_state.branches.generation());
+        let gens = (live, self.model.branch_state.branches.generation());
         let n = rows.len();
         if n == 0 {
             return column![input, faint(l, "no branches")].spacing(GAP).into();
         }
-        let list = self.branch_list.view(
+        let list = self.lists.branch.view(
             n,
             |ix| branch_row(l, doc, &rows[ix], cursor == Some(ix), gens),
             |v| Msg::Scrolled(List::Branches, v),
@@ -514,7 +518,7 @@ impl RepoView {
             head = head.push(faint(l, &why));
             chrome += l.row_h() + GAP;
         }
-        let Some(doc) = self.model.stashes() else {
+        let Some(doc) = self.model.branch_state.stashes() else {
             let why = if self.model.no_repo() {
                 model::NO_REPO
             } else {
@@ -525,14 +529,14 @@ impl RepoView {
         if doc.rows.is_empty() {
             return column![head, faint(l, "no stashes")].spacing(GAP).into();
         }
-        let lines = self.model.stash_lines();
+        let lines = self.model.branch_state.stash_lines();
         let ctx = StashCtx {
             live: self.model.stashes_live(),
             refusal: self.model.stash_apply_refusal(),
             armed: pop.drop_armed.clone(),
         };
         let heights: Vec<f32> = lines.iter().map(|x| stash_height(l, x)).collect();
-        let list = self.stash_list.view_sized(
+        let list = self.lists.stash.view_sized(
             &heights,
             |ix| {
                 let open = matches!(&lines[ix], StashLine::Row(i) if pop.expanded.contains(&doc.rows[*i].oid));
@@ -547,11 +551,11 @@ impl RepoView {
     }
 
     pub(crate) fn branch_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
-        let open = self.model.popover()?.row_menu.as_ref()?;
+        let open = self.model.branch_state.popover()?.row_menu.as_ref()?;
         let at = Placement::At(Point::new(open.at.0, open.at.1));
         let view = menu::view_plain(
             l,
-            self.model.row_menu_items(),
+            self.model.branch_state.row_menu_items(),
             self.model.menu_nav.clone(),
             at,
         );

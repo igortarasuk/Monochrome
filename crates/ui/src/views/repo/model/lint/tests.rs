@@ -154,12 +154,12 @@ fn findings_become_marks_per_file_and_counts_in_total() {
         4,
         vec![warn("a.tf", 3), error("src/b.go", 8), warn("src/b.go", 9)],
     );
-    assert_eq!(m.lint_marks("a.tf").len(), 1);
-    assert_eq!(m.lint_marks("src/b.go").len(), 2);
-    assert!(m.lint_marks("none.rs").is_empty());
-    let c = m.lint_totals();
+    assert_eq!(m.lint.lint_marks("a.tf").len(), 1);
+    assert_eq!(m.lint.lint_marks("src/b.go").len(), 2);
+    assert!(m.lint.lint_marks("none.rs").is_empty());
+    let c = m.lint.lint_totals();
     assert_eq!((c.errors, c.warnings), (1, 2));
-    assert_eq!(m.problems_generation(), 4);
+    assert_eq!(m.lint.problems_generation(), 4);
 }
 
 #[test]
@@ -167,15 +167,15 @@ fn an_older_generation_is_dropped_and_none_clears() {
     let mut m = loaded();
     delivered(&mut m, 5, vec![warn("a.tf", 1)]);
     delivered(&mut m, 4, vec![error("a.tf", 1), error("a.tf", 2)]);
-    assert_eq!(m.problems_generation(), 5, "the older one is dropped");
-    let c = m.lint_totals();
+    assert_eq!(m.lint.problems_generation(), 5, "the older one is dropped");
+    let c = m.lint.lint_totals();
     assert_eq!((c.errors, c.warnings), (0, 1));
     delivered(&mut m, 5, vec![error("a.tf", 1)]);
-    let c = m.lint_totals();
+    let c = m.lint.lint_totals();
     assert_eq!((c.errors, c.warnings), (1, 0), "an equal one replaces");
     m.update(Msg::Diagnostics(None));
-    assert!(m.lint_marks("a.tf").is_empty());
-    assert_eq!(m.problems_generation(), 0);
+    assert!(m.lint.lint_marks("a.tf").is_empty());
+    assert_eq!(m.lint.problems_generation(), 0);
 }
 
 #[test]
@@ -268,7 +268,12 @@ fn a_scan_end_fills_the_list_and_a_late_one_is_dropped() {
             (Tool::AnsibleLint, ToolStatus::Skipped),
         ],
     ));
-    let labels: Vec<String> = m.problem_rows().iter().map(ProblemRow::label).collect();
+    let labels: Vec<String> = m
+        .lint
+        .problem_rows()
+        .iter()
+        .map(ProblemRow::label)
+        .collect();
     assert_eq!(
         labels,
         [
@@ -281,7 +286,7 @@ fn a_scan_end_fills_the_list_and_a_late_one_is_dropped() {
         7,
         vec![(Tool::Tflint, ToolStatus::Failed("late".into()))],
     ));
-    assert_eq!(m.problem_rows()[0].label(), "tflint · 1 problem");
+    assert_eq!(m.lint.problem_rows()[0].label(), "tflint · 1 problem");
 }
 
 #[test]
@@ -289,14 +294,14 @@ fn a_trigger_starts_one_scan_and_another_waits_for_it() {
     let mut m = loaded();
     let first = m.update(Msg::Lint(Trigger::Snapshot));
     assert_eq!(asks(&first), [false]);
-    assert!(m.lint_running());
+    assert!(m.lint.lint_running());
     assert!(m.update(Msg::Lint(Trigger::Snapshot)).is_empty());
     assert!(m.update(Msg::Lint(Trigger::Palette)).is_empty());
     let again = m.update(end(1, Vec::new()));
     assert_eq!(asks(&again), [false], "dirty: one re-run, not two");
-    assert!(m.lint_running());
+    assert!(m.lint.lint_running());
     let quiet = m.update(end(2, Vec::new()));
-    assert!(quiet.is_empty() && !m.lint_running());
+    assert!(quiet.is_empty() && !m.lint.lint_running());
 }
 
 #[test]
@@ -498,7 +503,7 @@ fn marks_are_not_drawn_while_the_buffer_is_unsaved() {
         input,
     });
     assert!(m.lint_marks_shown("a.txt").is_empty(), "dirty: hidden");
-    assert_eq!(m.lint_marks("a.txt").len(), 1, "the findings are kept");
+    assert_eq!(m.lint.lint_marks("a.txt").len(), 1, "the findings are kept");
     assert!(m.lint_marks_shown("unopened.rs").is_empty());
 }
 
@@ -512,7 +517,10 @@ fn a_save_hides_the_files_marks_until_a_scan_begun_after_it_ends() {
         scopes(&m.update(Msg::Lint(Trigger::Palette))),
         [LintScope::All]
     );
-    assert!(m.lint_saved("a.txt").is_empty(), "joined to the next scan");
+    assert!(
+        m.lint.lint_saved("a.txt").is_empty(),
+        "joined to the next scan"
+    );
     assert!(m.lint_marks_shown("a.txt").is_empty(), "its text is newer");
     assert_eq!(m.lint_marks_shown("b.txt").len(), 1, "another file stays");
     let next = m.update(end_of(0, None));
@@ -533,16 +541,16 @@ fn a_save_hides_the_files_marks_until_a_scan_begun_after_it_ends() {
 fn a_file_scan_shows_only_the_files_it_looked_at() {
     let mut m = loaded();
     delivered(&mut m, 3, vec![warn("a.txt", 1), warn("b.txt", 1)]);
-    let fx = m.lint_saved("a.txt");
+    let fx = m.lint.lint_saved("a.txt");
     assert_eq!(scopes(&fx), [LintScope::Files(vec!["a.txt".into()])]);
-    m.lint_reloaded("b.txt");
+    m.lint.lint_reloaded("b.txt");
     m.update(end_of(0, Some(&["a.txt"])));
     assert_eq!(m.lint_marks_shown("a.txt").len(), 1);
     assert!(
         m.lint_marks_shown("b.txt").is_empty(),
         "b was not looked at"
     );
-    m.lint_trigger(Trigger::Snapshot);
+    m.lint.lint_trigger(Trigger::Snapshot);
     m.update(end_of(1, None));
     assert_eq!(
         m.lint_marks_shown("b.txt").len(),
@@ -620,7 +628,7 @@ fn the_cursor_lines_message_is_its_first_finding_and_only_when_drawn() {
     assert_eq!(severity, Severity::Error);
     assert_eq!(text, "golangci-lint errcheck: unchecked");
     assert!(m.lint_message("a.txt", 0).is_none());
-    m.lint_reloaded("a.txt");
+    m.lint.lint_reloaded("a.txt");
     assert!(m.lint_message("a.txt", 1).is_none(), "not drawn: not said");
 }
 
@@ -631,7 +639,7 @@ fn a_row_press_puts_the_cursor_on_the_findings_column() {
     let mut f = warn("a.txt", 2);
     f.col = Some(3);
     delivered(&mut m, 6, vec![f]);
-    let rows = m.problem_rows().to_vec();
+    let rows = m.lint.problem_rows().to_vec();
     assert_eq!(rows[1].place(), "2:3");
     assert!(
         rows[1].label().starts_with("a.txt:2:3  unused"),
@@ -702,12 +710,12 @@ fn every_outcome_of_a_tool_that_applied_has_a_heading() {
 #[test]
 fn a_running_scan_and_a_scan_where_nothing_applies_say_so() {
     let mut m = loaded();
-    assert_eq!(m.lint_note(), None, "before any scan");
+    assert_eq!(m.lint.lint_note(), None, "before any scan");
     m.update(Msg::Lint(Trigger::Open));
-    assert_eq!(m.lint_note(), Some(LINTING));
+    assert_eq!(m.lint.lint_note(), Some(LINTING));
     m.update(end(1, vec![]));
-    assert_eq!(m.lint_note(), Some(NO_LINTER));
+    assert_eq!(m.lint.lint_note(), Some(NO_LINTER));
     m.update(Msg::Lint(Trigger::Refresh));
     m.update(end(2, vec![(Tool::GolangciLint, ToolStatus::Ran)]));
-    assert_eq!(m.lint_note(), None, "a heading says it");
+    assert_eq!(m.lint.lint_note(), None, "a heading says it");
 }

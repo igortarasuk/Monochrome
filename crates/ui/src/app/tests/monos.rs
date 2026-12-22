@@ -97,6 +97,7 @@ fn a_start_selects_its_project_or_says_why_it_cannot() {
     let _ = app.update(Message::Page(pages::Msg::Monos(PageMsg::Start(h))));
     assert_eq!(app.rail.model.selected(), Some(ids[1]));
     let waiting = app
+        .carried
         .mono_handoff
         .as_ref()
         .map(|h| (h.repo, h.title.as_str()));
@@ -123,11 +124,11 @@ fn a_parked_mono_start_is_dropped_when_another_project_is_shown() {
             run: None,
         }),
     };
-    app.mono_handoff = Some(parked(ids[1]));
+    app.carried.mono_handoff = Some(parked(ids[1]));
     let _ = app.open_project(ids[0]);
-    assert!(app.mono_handoff.is_none(), "another project shown");
+    assert!(app.carried.mono_handoff.is_none(), "another project shown");
     let missing = mono_core::domain::RepoId::new();
-    app.mono_handoff = Some(parked(missing));
+    app.carried.mono_handoff = Some(parked(missing));
     let _ = app.open_project(missing);
-    assert!(app.mono_handoff.is_none(), "the project is gone");
+    assert!(app.carried.mono_handoff.is_none(), "the project is gone");
 }

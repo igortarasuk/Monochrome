@@ -3,7 +3,7 @@ use iced::widget::{column, container, row, space};
 use iced::{Element, Length, Point, Size, Task, keyboard, window};
 
 use super::alerts::{self, CARD_W};
-use super::{App, Message, boot};
+use super::{App, Message, WindowState, boot};
 use crate::kit;
 use crate::kit::avatar::State;
 use crate::notify::Target;
@@ -90,13 +90,13 @@ impl App {
     }
 
     pub(super) fn sync_tray(&mut self) -> Task<Message> {
-        if self.tray.up.is_none() {
-            self.tray.up = Some(NATIVE && tray::start());
+        if self.window_state.tray.up.is_none() {
+            self.window_state.tray.up = Some(NATIVE && tray::start());
         }
-        if self.tray.up == Some(true) {
+        if self.window_state.tray.up == Some(true) {
             let now = self.tray_status();
-            if self.tray.shown != Some(now) {
-                self.tray.shown = Some(now);
+            if self.window_state.tray.shown != Some(now) {
+                self.window_state.tray.shown = Some(now);
                 if NATIVE {
                     tray::show(now);
                 }
@@ -115,13 +115,13 @@ impl App {
     }
 
     pub(super) fn close_to_tray(&mut self) -> Task<Message> {
-        let Some(id) = self.main.take() else {
+        let Some(id) = self.window_state.main.take() else {
             return Task::none();
         };
-        self.tray.closing = Some(id);
-        self.focused = false;
+        self.window_state.tray.closing = Some(id);
+        self.window_state.focused = false;
         self.overlay = None;
-        self.modifiers = keyboard::Modifiers::default();
+        self.window_state.modifiers = keyboard::Modifiers::default();
         let released = Task::batch([self.workspace_released(), self.rail_released()]);
         if NATIVE {
             tray::foreground(false);
@@ -133,31 +133,9 @@ impl App {
         Task::batch([released, measured])
     }
 
-    pub(super) fn placed(&mut self, id: window::Id, now: Placement) -> Task<Message> {
-        if self.tray.closing != Some(id) {
-            return Task::none();
-        }
-        self.tray.closing = None;
-        let size = if now.maximized {
-            self.tray
-                .placed
-                .map_or_else(|| boot::window_settings(false).size, |p| p.size)
-        } else {
-            now.size
-        };
-        self.tray.placed = Some(Placement {
-            size,
-            maximized: now.maximized,
-        });
-        if NATIVE && self.popup.is_none() {
-            tray::hide(true);
-        }
-        window::close(id)
-    }
-
     pub(super) fn main_settings(&self) -> window::Settings {
         let mut settings = boot::window_settings(self.look.glass);
-        if let Some(p) = self.tray.placed {
+        if let Some(p) = self.window_state.tray.placed {
             settings.size = p.size;
             settings.maximized = p.maximized;
         }
@@ -169,14 +147,14 @@ impl App {
     }
 
     pub(super) fn show_main_then(&mut self, then: Task<Message>) -> Task<Message> {
-        match self.main {
+        match self.window_state.main {
             Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id), then]),
             None => self.open_main(then),
         }
     }
 
     pub(super) fn ensure_main(&mut self, then: Task<Message>) -> Task<Message> {
-        if self.main.is_some() {
+        if self.window_state.main.is_some() {
             then
         } else {
             self.open_main(then)
@@ -184,12 +162,12 @@ impl App {
     }
 
     fn open_main(&mut self, then: Task<Message>) -> Task<Message> {
-        self.tray.snoozed.clear();
+        self.window_state.tray.snoozed.clear();
         if NATIVE {
             tray::foreground(true);
         }
-        if let Some(id) = self.tray.closing.take() {
-            self.main = Some(id);
+        if let Some(id) = self.window_state.tray.closing.take() {
+            self.window_state.main = Some(id);
             return Task::batch([
                 window::minimize(id, false),
                 window::gain_focus(id),
@@ -198,19 +176,15 @@ impl App {
             ]);
         }
         let (id, open) = window::open(self.main_settings());
-        self.main = Some(id);
+        self.window_state.main = Some(id);
         let ready = Task::batch([window::gain_focus(id), self.relayout_selected(), then]);
         open.discard().chain(ready)
     }
 
-    pub(super) fn on_main(&self, f: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
-        self.main.map_or_else(Task::none, f)
-    }
-
     pub(super) fn window_closing(&mut self, id: window::Id) -> Task<Message> {
-        if self.main == Some(id) {
+        if self.window_state.main == Some(id) {
             self.close_requested()
-        } else if self.is_popup(id) {
+        } else if self.window_state.is_popup(id) {
             self.dismiss_popup()
         } else {
             Task::none()
@@ -218,16 +192,16 @@ impl App {
     }
 
     fn dismiss_popup(&mut self) -> Task<Message> {
-        self.tray.snoozed = self.toasts().iter().map(snooze_key).collect();
-        self.close_popup()
+        self.window_state.tray.snoozed = self.toasts().iter().map(snooze_key).collect();
+        self.window_state.close_popup()
     }
 
     fn popup_cards(&mut self) -> usize {
-        if self.main.is_some() || !self.tray.is_up() {
+        if self.window_state.main.is_some() || !self.window_state.tray.is_up() {
             return 0;
         }
         let toasts = self.toasts();
-        let snoozed = &mut self.tray.snoozed;
+        let snoozed = &mut self.window_state.tray.snoozed;
         snoozed.retain(|s| toasts.iter().any(|t| snooze_key(t) == *s));
         if toasts.iter().all(|t| snoozed.contains(&snooze_key(t))) {
             0
@@ -238,34 +212,20 @@ impl App {
 
     fn sync_popup(&mut self) -> Task<Message> {
         let cards = self.popup_cards();
-        match self.popup {
+        match self.window_state.popup {
             Some((_, shown)) if shown == cards => Task::none(),
             None if cards == 0 => Task::none(),
-            Some(_) if cards == 0 => self.close_popup(),
+            Some(_) if cards == 0 => self.window_state.close_popup(),
             shown => {
                 let close = shown.map_or_else(Task::none, |(id, _)| window::close(id));
                 if NATIVE {
                     tray::hide(false);
                 }
                 let (id, open) = window::open(popup_settings(self.look, cards));
-                self.popup = Some((id, cards));
+                self.window_state.popup = Some((id, cards));
                 Task::batch([close, open.discard()])
             }
         }
-    }
-
-    fn close_popup(&mut self) -> Task<Message> {
-        let Some((id, _)) = self.popup.take() else {
-            return Task::none();
-        };
-        if NATIVE && self.main.is_none() {
-            tray::hide(true);
-        }
-        window::close(id)
-    }
-
-    pub(super) fn is_popup(&self, id: window::Id) -> bool {
-        self.popup.is_some_and(|(popup, _)| popup == id)
     }
 
     pub(super) fn popup_view(&self, id: window::Id) -> Element<'_, Message> {
@@ -289,10 +249,52 @@ impl App {
     }
 
     pub(super) fn view_of(&self, id: window::Id) -> Element<'_, Message> {
-        if self.is_popup(id) {
+        if self.window_state.is_popup(id) {
             self.popup_view(id)
         } else {
             self.view()
         }
+    }
+}
+
+impl WindowState {
+    pub(super) fn placed(&mut self, id: window::Id, now: Placement) -> Task<Message> {
+        if self.tray.closing != Some(id) {
+            return Task::none();
+        }
+        self.tray.closing = None;
+        let size = if now.maximized {
+            self.tray
+                .placed
+                .map_or_else(|| boot::window_settings(false).size, |p| p.size)
+        } else {
+            now.size
+        };
+        self.tray.placed = Some(Placement {
+            size,
+            maximized: now.maximized,
+        });
+        if NATIVE && self.popup.is_none() {
+            tray::hide(true);
+        }
+        window::close(id)
+    }
+
+    pub(super) fn on_main(&self, f: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
+        self.main.map_or_else(Task::none, f)
+    }
+
+    fn close_popup(&mut self) -> Task<Message> {
+        let Some((id, _)) = self.popup.take() else {
+            return Task::none();
+        };
+        if NATIVE && self.main.is_none() {
+            tray::hide(true);
+        }
+        window::close(id)
+    }
+
+    pub(super) fn is_popup(&self, id: window::Id) -> bool {
+        self.popup.is_some_and(|(popup, _)| popup == id)
     }
 }

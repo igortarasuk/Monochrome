@@ -22,10 +22,10 @@ fn the_sparkle_asks_for_a_message_and_without_a_session_says_why_in_the_card() {
         let _ = v.update(m);
     }
     assert_eq!(
-        v.model.generate_note(model::Generate::Commit),
+        v.model.commit.generate_note(model::Generate::Commit),
         Some(NO_SESSION)
     );
-    assert_eq!(v.model.generating(), None);
+    assert_eq!(v.model.commit.generating(), None);
     assert!(simulator(v.changes(Look::DEFAULT)).find(NO_SESSION).is_ok());
 }
 

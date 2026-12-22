@@ -387,7 +387,7 @@ impl SessionView {
             above = above.push(lost_line(l, line));
         }
         let mut col = column![above];
-        let laid = &a.laid;
+        let laid = &a.page.laid;
         let own = self.list_of(id);
         let list = own.view_sparse(
             laid.rows.len(),
@@ -422,17 +422,18 @@ impl SessionView {
                 .height(Length::Fill),
         );
         let asked = a
+            .asks
             .approval
             .front()
-            .and_then(|c| a.questions.get(&c.request_id).map(|q| (c, q)));
+            .and_then(|c| a.asks.questions.get(&c.request_id).map(|q| (c, q)));
         let card = match asked {
             Some((c, q)) => question_card(l, id, a, c, q),
-            None => approval(l, id, a.approval.front()),
+            None => approval(l, id, a.asks.approval.front()),
         };
         if let Some(card) = card {
             col = col.push(container(card).padding([0.0, theme::MAX_PAD]));
         }
-        if let Some((seq, p)) = &a.waiting {
+        if let Some((seq, p)) = &a.asks.waiting {
             let card = env_card(l, id, *seq, &p.ask);
             col = col.push(container(card).padding([0.0, theme::MAX_PAD]));
         }
@@ -499,7 +500,7 @@ impl SessionView {
         let mut chips = row![].spacing(GAP).align_y(Vertical::Center);
         let project = self.launch.choice();
         for knob in Knob::ALL {
-            let shown = choice::shown(knob, &a.choice, &a.reported, &project);
+            let shown = choice::shown(knob, &a.knobs.choice, &a.knobs.reported, &project);
             let (max, mark) = if shown.own {
                 (KNOB_MARKED_MAX, Some(choice::SESSION_MARK))
             } else {
@@ -606,7 +607,7 @@ pub(super) fn send_tip(a: &AgentTab) -> &'static str {
         a.state,
         RunState::Done(_) | RunState::Stopped | RunState::Failed(_) | RunState::Refused(_)
     );
-    if a.asking() {
+    if a.asks.asking() {
         ASK_TIP
     } else if a.resumable() {
         CONTINUE_TIP
@@ -859,8 +860,8 @@ fn header<'a>(l: Look, (t, a): (&Tab, &AgentTab), face: Face) -> Element<'a, Msg
     let (mark, word) = header_word(a);
     let state = a.avatar_state();
     let stoppable = matches!(a.state, RunState::Running | RunState::Starting);
-    let review = a.worktree.is_some();
-    let fork = a.resume_id.is_some();
+    let review = a.origin.worktree.is_some();
+    let fork = a.origin.resume_id.is_some();
     let audited = a.session.map(|s| s.0.to_string());
     let line = iced::widget::responsive(move |size| {
         let tool = if review {

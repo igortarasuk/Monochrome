@@ -33,7 +33,7 @@ impl RepoView {
         let tab = m.tabs.layout().group(group).and_then(|g| g.active_tab());
         let body = match tab {
             Some(Tab::File(rel)) => self.file_pane(l, group, rel, keys && focused),
-            Some(Tab::Diff(key)) if focused || m.selection.as_ref() == Some(key) => {
+            Some(Tab::Diff(key)) if focused || m.diff_state.selection.as_ref() == Some(key) => {
                 self.diff_tab(l, key)
             }
             Some(Tab::Diff(_)) => faint(l, "press the tab to show this diff"),
@@ -94,7 +94,7 @@ impl RepoView {
 
     pub(super) fn diff_tab(&self, l: Look, key: &DiffKey) -> Element<'_, Msg> {
         let m = &self.model;
-        if m.selection.as_ref() == Some(key) {
+        if m.diff_state.selection.as_ref() == Some(key) {
             return self.diff_pane(l);
         }
         let gone = match key {
@@ -125,8 +125,8 @@ impl RepoView {
     ) -> Element<'a, Msg> {
         let heights = open.heights();
         let seen = crate::widgets::virtual_list::sized_range(
-            self.pdf_list.offset(),
-            self.pdf_list.height(),
+            self.lists.pdf.offset(),
+            self.lists.pdf.height(),
             &heights,
         );
         let zoom = |step: i8| Msg::from(model::Msg::PdfZoom(rel.to_owned(), step));
@@ -151,7 +151,7 @@ impl RepoView {
                     .color(color(theme::ERROR)),
             );
         }
-        let list = self.pdf_list.view_sized(
+        let list = self.lists.pdf.view_sized(
             &heights,
             |ix| pdf_page_row(l, open, ix),
             |p| Msg::Scrolled(List::Pdf, p),
@@ -228,7 +228,7 @@ impl RepoView {
         )
         .matches(matches)
         .wrap(view.wrap, view.sub)
-        .blame(m.inline_blame_of(group, rel, &self.zone))
+        .blame(m.inline_blame_of(group, rel, &self.env.zone))
         .lint(m.lint_marks_shown(rel))
         .scrollbar(!l.minimap)
         .active(keys);
@@ -260,7 +260,7 @@ impl RepoView {
             return col.push(body).into();
         }
         let lint = m.lint_marks_shown(rel);
-        let lint_key = m.problems_generation() * 2 + u64::from(lint.is_empty());
+        let lint_key = m.lint.problems_generation() * 2 + u64::from(lint.is_empty());
         let map = minimap_of(l, (group, rel), model, view, (lint, lint_key));
         col.push(row![body, map]).into()
     }

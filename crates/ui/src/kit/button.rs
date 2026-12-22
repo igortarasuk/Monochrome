@@ -276,6 +276,7 @@ pub(crate) enum Kind {
     Primary,
     Secondary,
     Ghost,
+    Danger,
 }
 
 pub(crate) const TEXT_PAD: f32 = 12.0;
@@ -299,6 +300,7 @@ fn text_style(l: Look, kind: Kind, status: button::Status) -> button::Style {
             Some(l.border_strong()),
         ),
         Kind::Ghost => (hot.then(|| l.raised()), l.ink(), None),
+        Kind::Danger => (Some(theme::REMOVED), l.accent_text(), None),
     };
     let lifted = kind == Kind::Secondary && status != button::Status::Disabled;
     button::Style {
@@ -469,6 +471,14 @@ pub(crate) fn secondary<'a, M: Clone + 'a>(
     press: Option<M>,
 ) -> Element<'a, M> {
     text_button(l, Kind::Secondary, label, press)
+}
+
+pub(crate) fn danger<'a, M: Clone + 'a>(
+    l: Look,
+    label: impl Into<String>,
+    press: Option<M>,
+) -> Element<'a, M> {
+    text_button(l, Kind::Danger, label, press)
 }
 
 pub(crate) fn ghost<'a, M: Clone + 'a>(

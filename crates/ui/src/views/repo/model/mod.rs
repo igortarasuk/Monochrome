@@ -1,17 +1,24 @@
 mod actions;
+mod arrivals;
 mod ask;
 mod bars;
 mod blame;
+mod branch_state;
 mod branches;
 mod changes_acts;
 mod changes_menu;
+mod changes_state;
 mod ci;
 mod comments;
 mod commit_chain;
+mod commit_flow;
+mod diff_state;
 mod diffs;
 mod editors;
 mod error;
+mod escape;
 mod explorer;
+mod find_state;
 mod finder;
 mod found;
 mod generate;
@@ -25,6 +32,7 @@ mod panels;
 mod popover;
 mod preview;
 mod primary;
+mod remote_state;
 mod reveal;
 mod review;
 mod review_comments;
@@ -32,6 +40,7 @@ mod search;
 mod segments;
 mod stash_acts;
 mod stashes;
+mod tab_acts;
 mod tree;
 mod words;
 
@@ -65,13 +74,17 @@ pub(crate) use actions::RepoAction;
 pub(crate) use ask::{Answer, Ask, Closing};
 pub(crate) use bars::{Bar, BarAct, BarKind, Focus};
 pub(crate) use blame::{BlameCard, BlameJob, BlameKey, BlameOut, InlineBlame};
+use branch_state::BranchState;
 pub(crate) use branches::{
     Binding, BranchDoc, Card, CardCtx, OrphanRow, RemoteBranch, RootTask, attach_block, card,
     orphan_row, remote_branch, remotes_or_error, root_tasks,
 };
 pub(crate) use changes_acts::{AllAct, ChangesKey, DiscardAsk, FileAct};
 pub(crate) use changes_menu::{Act as ChangesAct, Open as ChangesOpen, Target as ChangesTarget};
+use changes_state::ChangesState;
 pub(crate) use comments::{CommentCard, Place, line_rows, place};
+use commit_flow::CommitFlow;
+use diff_state::DiffState;
 pub(crate) use diffs::{DiffFind, DiffMsg, DiffTabs, FindAct};
 pub(crate) use editors::{
     Doc, EditorInput, EditorView, Editors, ExternalAct, FoldAct, Handoff, Input, MAX_ZOOM,
@@ -83,6 +96,7 @@ pub(crate) use explorer::{
     PromptKind, change_marks, layout, lines,
 };
 pub(crate) use explorer::{menu as explorer_menu, ops as explorer_ops};
+use find_state::FindState;
 pub(crate) use finder::{Finder, FinderMsg, RankJob, match_positions, rank};
 pub(crate) use generate::{GENERATING, Generate, Generated};
 pub(crate) use generation::Gen;
@@ -130,6 +144,7 @@ pub(crate) use ci::{
     CiRow, chip_text, rows_folded as ci_rows_folded, status_tone, tone as ci_tone,
 };
 use panels::Pending;
+use remote_state::RemoteState;
 #[cfg(test)]
 pub(crate) use {
     comments::hunk_text,
@@ -539,17 +554,13 @@ pub(crate) struct RepoModel {
     pub snapshot: Option<Arc<Snapshot>>,
     pub start_failed: bool,
     store_policy: Option<Policy>,
-    forge: Option<bool>,
+    pub(crate) remote: RemoteState,
     pub tree: Gen<TreeDoc>,
-    pub collapsed: HashSet<TreeId>,
-    pub selection: Option<DiffKey>,
-    pub auto: bool,
-    pub diff: Gen<DiffDoc>,
-    pub diff_tabs: DiffTabs,
+    pub(crate) changes: ChangesState,
+    pub(crate) diff_state: DiffState,
     pub log: Gen<LogDoc>,
-    pub branches: Gen<BranchDoc>,
+    pub(crate) branch_state: BranchState,
     pub errors: Vec<ErrorCard>,
-    diff_error: Option<(DiffKey, ErrorCard)>,
     message: String,
     message_epoch: u32,
     pending: Option<Pending>,
@@ -558,44 +569,18 @@ pub(crate) struct RepoModel {
     pub explorer: Explorer,
     pub tabs: Tabs,
     pub editors: Editors,
-    pub dirty: Gen<(u64, u64)>,
-    pub committed: Gen<Option<mono_git::committed::Committed>>,
-    pub committed_marks: std::collections::HashMap<String, explorer::Mark>,
-    confirm_push: Option<primary::PushAsk>,
     pub(crate) sessions: Vec<crate::views::repo::sessions::SessionRow>,
     pub session_query: String,
     pub ask: Option<Ask>,
     pub menu: Option<Menu>,
     pub(crate) menu_nav: Nav,
-    reveal: Option<String>,
-    found: Option<String>,
-    confirm_mr: Option<MrAsk>,
-    mr_link: Option<MrLink>,
-    attach_menu: Option<AttachMenu>,
-    pub(crate) changes_menu: Option<ChangesOpen>,
-    pub changes_layout: Layout,
-    pub discard_ask: Option<DiscardAsk>,
-    changes_focused: bool,
-    push_after: Option<commit_chain::After>,
-    generating: Option<Generate>,
+    pub(crate) commit: CommitFlow,
     worktree: bool,
-    generate_note: Option<(Generate, String)>,
-    commit_ask: Option<commit_chain::CommitAsk>,
-    orphans_folded: bool,
-    reload: Reload,
     pub(crate) search: Search,
-    finder: Option<Finder>,
+    pub(crate) finding: FindState,
     pub previews: Previews,
-    recent: Vec<String>,
-    pipeline: Option<(u64, Pipeline)>,
-    ci_open: bool,
-    ci_folded: std::collections::HashSet<String>,
-    pop: Option<Popover>,
-    stashes: Gen<StashDoc>,
-    stats: std::collections::HashMap<String, Stat>,
-    then_attach: Option<(String, mono_core::domain::TaskId)>,
     pub history: History,
-    lint: lint::Lint,
+    pub(crate) lint: lint::Lint,
     pub(crate) reviews: Vec<Review>,
 }
 
@@ -608,19 +593,12 @@ struct Reload {
 }
 
 impl RepoModel {
-    pub(crate) fn diff_error(&self) -> Option<&ErrorCard> {
-        self.diff_error
-            .as_ref()
-            .filter(|(k, _)| Some(k) == self.selection.as_ref())
-            .map(|(_, e)| e)
-    }
-
     pub(crate) fn tree_live(&self) -> bool {
         self.tree.live(self.latest()).is_some()
     }
 
     pub(crate) fn diff_live(&self) -> bool {
-        self.diff.live(self.latest()).is_some()
+        self.diff_state.diff.live(self.latest()).is_some()
     }
 
     pub(crate) fn no_repo(&self) -> bool {
@@ -635,26 +613,21 @@ impl RepoModel {
         let Some(snap) = self.snapshot.clone() else {
             return Vec::new();
         };
-        if self.reload.running.is_some() {
-            self.reload.again = true;
+        if self.branch_state.reload.running.is_some() {
+            self.branch_state.reload.again = true;
             return Vec::new();
         }
-        let load = self.load_branches(snap);
-        self.reload.running = Some(self.reload.issued);
+        let load = self.branch_state.load_branches(snap);
+        self.branch_state.reload.running = Some(self.branch_state.reload.issued);
         vec![load]
     }
 
-    pub(super) fn load_branches(&mut self, snap: Arc<Snapshot>) -> Effect {
-        self.reload.issued += 1;
-        Effect::LoadBranches(snap, self.reload.issued)
-    }
-
     fn reload_done(&mut self, read: Option<u64>) -> Vec<Effect> {
-        if read.is_some() && read != self.reload.running {
+        if read.is_some() && read != self.branch_state.reload.running {
             return Vec::new();
         }
-        self.reload.running = None;
-        if std::mem::take(&mut self.reload.again) {
+        self.branch_state.reload.running = None;
+        if std::mem::take(&mut self.branch_state.reload.again) {
             self.tasks_changed()
         } else {
             Vec::new()
@@ -678,7 +651,7 @@ impl RepoModel {
     }
 
     pub(crate) fn policy(&self) -> Policy {
-        if let Some(b) = self.branches.get() {
+        if let Some(b) = self.branch_state.branches.get() {
             return b.policy.clone();
         }
         self.store_policy.clone().unwrap_or_else(|| Policy {
@@ -699,14 +672,14 @@ impl RepoModel {
         if snap.generation <= self.latest() {
             return Vec::new();
         }
-        if let Some(DiffKey::Path { section, path }) = &self.selection
+        if let Some(DiffKey::Path { section, path }) = &self.diff_state.selection
             && !in_snapshot(snap, *section, path)
         {
-            self.selection = None;
-            self.diff.clear();
+            self.diff_state.selection = None;
+            self.diff_state.diff.clear();
         }
         if self.snapshot.as_ref().map(|s| &s.head) != Some(&snap.head) {
-            self.ci_open = false;
+            self.remote.ci_open = false;
         }
         let g = snap.generation;
         if self
@@ -719,17 +692,37 @@ impl RepoModel {
         if self.notice.as_ref().is_some_and(|(at, _)| g > *at) {
             self.notice = None;
         }
-        if self.confirm_push.as_ref().is_some_and(|a| g > a.generation) {
-            self.confirm_push = None;
+        if self
+            .commit
+            .confirm_push
+            .as_ref()
+            .is_some_and(|a| g > a.generation)
+        {
+            self.commit.confirm_push = None;
         }
-        if self.commit_ask.as_ref().is_some_and(|a| g > a.generation) {
-            self.commit_ask = None;
+        if self
+            .commit
+            .commit_ask
+            .as_ref()
+            .is_some_and(|a| g > a.generation)
+        {
+            self.commit.commit_ask = None;
         }
-        if self.discard_ask.as_ref().is_some_and(|a| g > a.generation) {
-            self.discard_ask = None;
+        if self
+            .changes
+            .discard_ask
+            .as_ref()
+            .is_some_and(|a| g > a.generation)
+        {
+            self.changes.discard_ask = None;
         }
-        if self.attach_menu.as_ref().is_some_and(|a| g > a.generation) {
-            self.attach_menu = None;
+        if self
+            .branch_state
+            .attach_menu
+            .as_ref()
+            .is_some_and(|a| g > a.generation)
+        {
+            self.branch_state.attach_menu = None;
             self.menu_nav = Nav::default();
         }
         self.history_snapshot(g);
@@ -743,27 +736,27 @@ impl RepoModel {
         self.follow_mr_ask(snap);
         let mut fx = vec![Effect::LoadTree(
             snap.clone(),
-            self.collapsed.clone(),
-            self.changes_layout,
+            self.changes.collapsed.clone(),
+            self.changes.changes_layout,
         )];
         if snap.tracked() {
             fx.push(Effect::LoadLog(g, self.history.scope()));
-            fx.push(self.load_branches(snap.clone()));
+            fx.push(self.branch_state.load_branches(snap.clone()));
         }
         self.reviews_snapshot(snap);
-        if let Some(k) = self.selection.clone() {
+        if let Some(k) = self.diff_state.selection.clone() {
             fx.extend(self.load_selected(k));
         }
         if is_clean(snap) {
-            self.dirty.offer(g, g, Arc::new((0, 0)));
+            self.changes.dirty.offer(g, g, Arc::new((0, 0)));
         } else {
             fx.push(Effect::Numstat(g));
         }
         fx.extend(self.explorer_snapshot());
         fx.extend(self.pop_snapshot(g));
         fx.extend(self.search_snapshot());
-        fx.extend(self.editors_snapshot(snap, prev.as_deref()));
-        fx.extend(self.lint_snapshot(snap, prev.as_deref()));
+        fx.extend(self.editors.editors_snapshot(snap, prev.as_deref()));
+        fx.extend(self.lint.lint_snapshot(snap, prev.as_deref()));
         if switched {
             fx.extend(self.activated());
         }
@@ -773,7 +766,7 @@ impl RepoModel {
 
     pub(crate) fn diff_shown(&self) -> bool {
         matches!(
-            (self.tabs.active(), &self.selection),
+            (self.tabs.active(), &self.diff_state.selection),
             (Some(Tab::Diff(k)), Some(s)) if k == s
         )
     }
@@ -783,7 +776,7 @@ impl RepoModel {
             Some(Tab::Diff(key)) => self.choose(key),
             Some(Tab::File(rel)) => {
                 self.explorer.selected = Some(rel.clone());
-                self.touch_recent(&rel);
+                self.finding.touch_recent(&rel);
                 self.ensure_doc(&rel)
             }
             Some(Tab::Page(_) | Tab::Search | Tab::Preview(_) | Tab::History | Tab::Session)
@@ -796,7 +789,7 @@ impl RepoModel {
         if is_clean(snap) {
             return None;
         }
-        self.dirty.get().map(|d| **d)
+        self.changes.dirty.get().map(|d| **d)
     }
 
     fn op(&self, req: OpRequest) -> Vec<Effect> {
@@ -832,22 +825,22 @@ impl RepoModel {
         if let Tab::Diff(k) = tab
             && !self.tabs.shows(tab)
         {
-            self.diff_tabs.forget(k);
+            self.diff_state.diff_tabs.forget(k);
             if let DiffKey::Session(id) = k {
                 fx = self.close_review(*id);
             }
         }
         if let Tab::Diff(k) = tab
-            && self.selection.as_ref() == Some(k)
+            && self.diff_state.selection.as_ref() == Some(k)
         {
-            self.selection = None;
-            self.diff.clear();
+            self.diff_state.selection = None;
+            self.diff_state.diff.clear();
         }
         if let Tab::File(rel) | Tab::Preview(rel) = tab {
             let had = self.editors.pdfs.contains_key(rel);
             self.drop_unshown(rel);
             if had && !self.editors.pdfs.contains_key(rel) {
-                fx.push(Effect::KeepPdfs(self.pdf_paths()));
+                fx.push(Effect::KeepPdfs(self.editors.pdf_paths()));
             }
         }
         if self.tabs.active() != before.as_ref() {
@@ -881,11 +874,11 @@ impl RepoModel {
                 gone.extend(self.close_review(*id));
             }
             if let Tab::Diff(k) = t
-                && self.selection.as_ref() == Some(k)
+                && self.diff_state.selection.as_ref() == Some(k)
                 && !self.tabs.shows(t)
             {
-                self.selection = None;
-                self.diff.clear();
+                self.diff_state.selection = None;
+                self.diff_state.diff.clear();
             }
             if let Tab::File(rel) | Tab::Preview(rel) = t {
                 self.drop_unshown(rel);
@@ -927,133 +920,26 @@ impl RepoModel {
                 snapshot,
                 policy,
                 watch_error,
-            } => {
-                if let Some(e) = watch_error {
-                    self.error(ErrorCard::plain("Watcher did not start", e));
-                }
-                self.store_policy = policy;
-                let mut fx = self.on_snapshot(&snapshot);
-                fx.extend(self.found_pending());
-                fx
-            }
-            Msg::PolicyChanged => {
-                if self.snapshot.is_some() {
-                    vec![Effect::ReadPolicy]
-                } else {
-                    Vec::new()
-                }
-            }
+            } => self.opened(&snapshot, policy, watch_error),
+            Msg::PolicyChanged => self.policy_changed(),
             Msg::ForgeRead(ready) => {
-                self.forge = Some(ready);
+                self.remote.forge = Some(ready);
                 Vec::new()
             }
-            Msg::PolicyRead(p) => {
-                if self.store_policy.as_ref() == Some(&p) {
-                    return Vec::new();
-                }
-                self.store_policy = Some(p);
-                match self.snapshot.clone() {
-                    Some(snap) => vec![self.load_branches(snap)],
-                    None => Vec::new(),
-                }
-            }
+            Msg::PolicyRead(p) => self.policy_read(p),
             Msg::OpenFailed(e) => {
                 self.start_failed = true;
                 self.error(e);
                 Vec::new()
             }
             Msg::Changed(s) => self.on_snapshot(&s),
-            Msg::Tree(g, t) => {
-                if self.tree.offer(g, self.latest(), t) {
-                    self.auto_select()
-                } else {
-                    Vec::new()
-                }
-            }
-            Msg::Diff(g, key, r) => {
-                if self.selection.as_ref() != Some(&key) || g < self.latest() {
-                    return Vec::new();
-                }
-                match r {
-                    Ok(d) => {
-                        if self.diff.offer(g, self.latest(), d) {
-                            self.diff_error = None;
-                            return self.diff_changed();
-                        }
-                    }
-                    Err(e) => self.diff_error = Some((key, e)),
-                }
-                Vec::new()
-            }
-            Msg::Log(g, r) => match r {
-                Ok(d) if d.scope != self.history.scope => Vec::new(),
-                Ok(d) => {
-                    if self.log.offer_newer(g, d) {
-                        let mut fx = self.refilter();
-                        fx.extend(self.reveal_pending());
-                        fx.extend(self.auto_select());
-                        fx
-                    } else {
-                        Vec::new()
-                    }
-                }
-                Err(e) => {
-                    if g >= self.latest() {
-                        self.error(e);
-                    }
-                    Vec::new()
-                }
-            },
-            Msg::Branches(g, r) => {
-                let again = self.reload_done(r.as_ref().ok().map(|d| d.read));
-                match r {
-                    Ok(d) if self.store_policy.as_ref().is_some_and(|p| *p != d.policy) => {
-                        let mut fx = again;
-                        fx.push(Effect::ReadPolicy);
-                        return fx;
-                    }
-                    Ok(d) if d.read < self.reload.applied => {}
-                    Ok(d) => {
-                        let read = d.read;
-                        if self.branches.offer_newer(g, d) {
-                            self.reload.applied = read;
-                            self.pop_rebuild();
-                        }
-                    }
-                    Err(e) if g >= self.latest() => self.error(e),
-                    Err(_) => {}
-                }
-                again
-            }
-            Msg::Select(key) => {
-                let known = match &key {
-                    DiffKey::Path { section, path } => self
-                        .snapshot
-                        .as_ref()
-                        .is_some_and(|s| in_snapshot(s, *section, path)),
-                    DiffKey::Commit(_) | DiffKey::CommitFile { .. } => true,
-                    DiffKey::Session(_) => return Vec::new(),
-                    DiffKey::Changes => self.snapshot.is_some(),
-                };
-                if known {
-                    self.tabs.open(Tab::Diff(key.clone()));
-                }
-                self.choose(key)
-            }
-            Msg::Toggle(id) => {
-                if !self.collapsed.remove(&id) {
-                    self.collapsed.insert(id);
-                }
-                match self.tree.get() {
-                    Some(t) => vec![Effect::Refold(
-                        self.tree.generation(),
-                        t.clone(),
-                        self.collapsed.clone(),
-                    )],
-                    None => Vec::new(),
-                }
-            }
-            Msg::Hunk(rev, f, h) => match self.diff.get() {
+            Msg::Tree(g, t) => self.tree_read(g, t),
+            Msg::Diff(g, key, r) => self.diff_read(g, key, r),
+            Msg::Log(g, r) => self.log_read(g, r),
+            Msg::Branches(g, r) => self.branches_read(g, r),
+            Msg::Select(key) => self.select_key(key),
+            Msg::Toggle(id) => self.toggle_tree(id),
+            Msg::Hunk(rev, f, h) => match self.diff_state.diff.get() {
                 Some(d) if d.revision == rev => self.hunk(f, h),
                 _ => Vec::new(),
             },
@@ -1087,7 +973,7 @@ impl RepoModel {
                 Vec::new()
             }
             Msg::IgnoreRules(g, dir, rules) => {
-                self.ignore_rules(g, dir, rules);
+                self.explorer.ignore_rules(g, dir, rules);
                 Vec::new()
             }
             Msg::ShowIgnored(show) => self.set_show_ignored(show),
@@ -1096,7 +982,7 @@ impl RepoModel {
             Msg::PinFile(rel) => self.pin_file(rel),
             Msg::ExplorerKey(key) => self.explorer_key(key),
             Msg::ExplorerMenu { path, at } => self.open_explorer_menu(path, at),
-            Msg::ToggleIgnored => self.toggle_ignored(),
+            Msg::ToggleIgnored => self.explorer.toggle_ignored(),
             Msg::ExplorerPick(act) => self.explorer_pick(act),
             Msg::ChangesMenu { target, at } => self.open_changes_menu(target, at),
             Msg::ChangesLayout => self.toggle_layout(),
@@ -1110,16 +996,16 @@ impl RepoModel {
             Msg::ConfirmDiscard { generation, yes } => self.confirm_discard(generation, yes),
             Msg::ChangesKey(key) => self.changes_key(key),
             Msg::ChangesRow(key) => {
-                self.changes_focused = true;
+                self.changes.changes_focused = true;
                 self.apply(Msg::Select(key))
             }
             Msg::ChangesBlur => {
-                self.changes_focused = false;
+                self.changes.changes_focused = false;
                 Vec::new()
             }
             Msg::ChangesPick(act) => self.changes_pick(act),
             Msg::PromptEdit(text) => {
-                self.prompt_edit(text);
+                self.explorer.prompt_edit(text);
                 Vec::new()
             }
             Msg::PromptSubmit => self.prompt_submit(),
@@ -1136,30 +1022,23 @@ impl RepoModel {
                 generation,
                 rel,
                 line,
-            } => {
-                if generation == self.latest() && self.diff_live() {
-                    self.open_at(&rel, line)
-                } else {
-                    self.set_notice("the diff changed underneath: look again");
-                    Vec::new()
-                }
-            }
+            } => self.open_from_diff(generation, &rel, line),
             Msg::DocLoaded(rel, r) => self.doc_loaded(&rel, r),
             Msg::DocPartial(rel, h) => self.doc_partial(&rel, &h),
-            Msg::DocBinary(rel, b) => self.doc_binary(&rel, b),
-            Msg::PdfOpened(rel, r) => self.pdf_opened(&rel, r),
+            Msg::DocBinary(rel, b) => self.editors.doc_binary(&rel, b),
+            Msg::PdfOpened(rel, r) => self.editors.pdf_opened(&rel, r),
             Msg::PdfDrawn(rel, page, scale, r) => self.pdf_drawn(&rel, page, scale, r),
-            Msg::PdfAllocated(rel, page, id, r) => self.pdf_allocated(&rel, page, id, r),
+            Msg::PdfAllocated(rel, page, id, r) => self.editors.pdf_allocated(&rel, page, id, r),
             Msg::PdfWanted {
                 rel,
                 width,
                 offset,
                 height,
-            } => self.pdf_wanted(&rel, width, offset, height),
-            Msg::PdfZoom(rel, step) => self.pdf_zoom(&rel, step),
+            } => self.editors.pdf_wanted(&rel, width, offset, height),
+            Msg::PdfZoom(rel, step) => self.editors.pdf_zoom(&rel, step),
             Msg::DocPiece(rel, h) => self.doc_piece(&rel, &h),
             Msg::DocStepLost(rel) => {
-                self.doc_step_lost(&rel);
+                self.editors.doc_step_lost(&rel);
                 Vec::new()
             }
             Msg::Base(g, rel, text) => self.base_read(g, &rel, text),
@@ -1171,18 +1050,18 @@ impl RepoModel {
                 seq,
                 now_unix,
                 out,
-            } => self.blamed(&rel, seq, now_unix, out),
-            Msg::InlineBlame(on) => self.set_inline_blame(on),
+            } => self.editors.blamed(&rel, seq, now_unix, out),
+            Msg::InlineBlame(on) => self.editors.set_inline_blame(on),
             Msg::SoftWrap(on) => {
                 self.editors.soft_wrap = on;
                 Vec::new()
             }
             Msg::DiffView(m) => self.diff_msg(m),
             Msg::History(m) => self.history_msg(m),
-            Msg::Lint(why) => self.lint_trigger(why),
-            Msg::LintDone(end) => self.lint_done(end),
+            Msg::Lint(why) => self.lint.lint_trigger(why),
+            Msg::LintDone(end) => self.lint.lint_done(end),
             Msg::Diagnostics(entry) => {
-                self.set_diagnostics(entry.map(|b| *b));
+                self.lint.set_diagnostics(entry.map(|b| *b));
                 Vec::new()
             }
             Msg::OpenProblem {
@@ -1193,64 +1072,17 @@ impl RepoModel {
             } => self.open_problem(generation, &rel, (line, col)),
             Msg::OpenProblemUrl { generation, url } => self.open_problem_url(generation, url),
             Msg::Review(m) => self.review_msg(m),
-            Msg::CommitMessage { oid, text } => self.message_read(&oid, text),
+            Msg::CommitMessage { oid, text } => self.editors.message_read(&oid, text),
             Msg::Saved(rel, d) => self.saved(&rel, d),
             Msg::JobLost(rel) => {
                 self.job_lost(&rel);
                 Vec::new()
             }
             Msg::Edit { group, rel, input } => self.edit(group, &rel, input),
-            Msg::Split(act) => {
-                if matches!(act, SplitAct::Press { .. } | SplitAct::FocusGroup(_)) {
-                    self.explorer.focused = false;
-                }
-                let closing = match act {
-                    SplitAct::Close { group, ix } => self
-                        .tabs
-                        .layout()
-                        .group(group)
-                        .and_then(|g| g.tabs.get(ix))
-                        .map(|tab| Closing::Tab {
-                            group,
-                            tab: tab.clone(),
-                        }),
-                    SplitAct::CloseGroup => Some(Closing::Group(self.tabs.focus_group())),
-                    SplitAct::CloseOthers { group, ix } => self
-                        .tabs
-                        .layout()
-                        .group(group)
-                        .and_then(|g| g.tabs.get(ix))
-                        .map(|keep| Closing::Others {
-                            group,
-                            keep: keep.clone(),
-                        }),
-                    _ => None,
-                };
-                if closing.is_some_and(|c| self.asks(c)) {
-                    return Vec::new();
-                }
-                self.split_act(act)
-            }
+            Msg::Split(act) => self.split_or_ask(act),
             Msg::LayoutLoaded(splits) => self.layout_loaded(splits),
-            Msg::FocusTab(tab) => {
-                if self.tabs.focus(&tab) {
-                    self.activated()
-                } else {
-                    Vec::new()
-                }
-            }
-            Msg::CloseTab(tab) => {
-                if !matches!(tab, Tab::Page(_))
-                    && self.tabs.shows(&tab)
-                    && self.asks(Closing::Tab {
-                        group: self.group_of(&tab),
-                        tab: tab.clone(),
-                    })
-                {
-                    return Vec::new();
-                }
-                self.close_tab(&tab)
-            }
+            Msg::FocusTab(tab) => self.focus_tab(&tab),
+            Msg::CloseTab(tab) => self.close_or_ask(&tab),
             Msg::Bar { group, act } => self.bar(group, act),
             Msg::Found { group, rel, found } => self.found(group, rel, found),
             Msg::FindLost(group) => {
@@ -1278,43 +1110,7 @@ impl RepoModel {
                 Vec::new()
             }
             Msg::SaveAll => self.save_dirty(),
-            Msg::Escape => {
-                if self.ask.is_some() {
-                    return self.answer(Answer::Cancel);
-                }
-                if self.diff_tabs.find.open && self.diff_shown() {
-                    return self.diff_msg(DiffMsg::Find(FindAct::Close));
-                }
-                if self.finder.take().is_some() {
-                    return Vec::new();
-                }
-                if self.explorer_escape() {
-                    return Vec::new();
-                }
-                if self.menu.take().is_some()
-                    || self.attach_menu.take().is_some()
-                    || self.history.menu.take().is_some()
-                    || self.changes_menu.take().is_some()
-                {
-                    self.menu_nav = Nav::default();
-                    return Vec::new();
-                }
-                if self.pop_escape() {
-                    return Vec::new();
-                }
-                if self.confirm_mr.take().is_some() {
-                    return Vec::new();
-                }
-                if self.ci_open() {
-                    self.ci_open = false;
-                    return Vec::new();
-                }
-                let group = self.tabs.focus_group();
-                if self.editors.bars.contains_key(&group) {
-                    return self.bar(group, BarAct::Close);
-                }
-                Vec::new()
-            }
+            Msg::Escape => self.escape(),
             Msg::Primary { generation, act } => self.primary(generation, act),
             Msg::ConfirmPush { generation, yes } => self.confirm(generation, yes),
             Msg::ConfirmCommit { generation, yes } => self.confirm_commit(generation, yes),
@@ -1330,13 +1126,13 @@ impl RepoModel {
             Msg::RevealBranch(name) => self.reveal_branch(name),
             Msg::ShowFound(rel) => self.show_found(rel),
             Msg::MrTitle(text) => {
-                if let Some(ask) = &mut self.confirm_mr {
+                if let Some(ask) = &mut self.remote.confirm_mr {
                     ask.title = text;
                 }
                 Vec::new()
             }
             Msg::MrBase(text) => {
-                if let Some(ask) = &mut self.confirm_mr {
+                if let Some(ask) = &mut self.remote.confirm_mr {
                     ask.base = text;
                 }
                 Vec::new()
@@ -1344,13 +1140,13 @@ impl RepoModel {
             Msg::ConfirmMr { generation, yes } => self.confirm_mr(generation, yes),
             Msg::MrEnd(done) => self.mr_end(*done),
             Msg::DismissMrLink => {
-                self.mr_link = None;
+                self.remote.mr_link = None;
                 Vec::new()
             }
             Msg::OpenLink(url) => self.open_url(url),
             Msg::OpenMr { generation, url } => self.open_mr(generation, url),
             Msg::Pipeline(entry) => {
-                self.set_pipeline(entry.map(|b| *b));
+                self.remote.set_pipeline(entry.map(|b| *b));
                 Vec::new()
             }
             Msg::ToggleCi => {
@@ -1358,7 +1154,7 @@ impl RepoModel {
                 Vec::new()
             }
             Msg::FoldCiStage(stage) => {
-                self.fold_ci_stage(stage);
+                self.remote.fold_ci_stage(stage);
                 Vec::new()
             }
             Msg::OpenCi { generation, url } => self.open_ci(generation, url),
@@ -1370,7 +1166,7 @@ impl RepoModel {
             }
             Msg::TasksChanged => self.tasks_changed(),
             Msg::ToggleOrphans => {
-                self.toggle_orphans();
+                self.branch_state.toggle_orphans();
                 Vec::new()
             }
             Msg::OrphanAttach {
@@ -1385,35 +1181,15 @@ impl RepoModel {
             Msg::Search(m) => self.search_msg(m),
             Msg::Finder(m) => self.finder_msg(m),
             Msg::Preview(m) => self.preview_msg(m),
-            Msg::Committed(g, layer) => {
-                let marks = layer
-                    .as_ref()
-                    .map(explorer::committed_marks)
-                    .unwrap_or_default();
-                if !self.committed.offer_newer(g, Arc::new(layer)) {
-                    return Vec::new();
-                }
-                self.committed_marks = marks;
-                let open: Vec<String> = self.editors.docs.keys().cloned().collect();
-                self.committed_reads(open)
-            }
+            Msg::Committed(g, layer) => self.committed_layer(g, layer),
             Msg::CommittedBase(g, rel, text) => self.committed_read(g, &rel, text),
-            Msg::Dirty(g, counts) => {
-                match counts {
-                    Some(c) => {
-                        self.dirty.offer_newer(g, Arc::new(c));
-                    }
-                    None if g >= self.dirty.generation() => self.dirty.clear(),
-                    None => {}
-                }
-                Vec::new()
-            }
+            Msg::Dirty(g, counts) => self.changes.dirty_read(g, counts),
         }
     }
 
     pub(crate) fn head_text(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
-        let names = self.branches.get().map(|b| &b.names);
+        let names = self.branch_state.branches.get().map(|b| &b.names);
         Some(head_words(&snap.head, |oid| {
             names.and_then(|n| n.get(oid).cloned())
         }))
@@ -1428,7 +1204,7 @@ impl RepoModel {
             };
             return text.into();
         };
-        let names = self.branches.get().map(|b| &b.names);
+        let names = self.branch_state.branches.get().map(|b| &b.names);
         words::branch_words(&snap.head, |oid| names.and_then(|n| n.get(oid).cloned()))
     }
 
@@ -1450,6 +1226,22 @@ impl RepoModel {
 
     pub(crate) fn branch_chip(&self) -> Option<String> {
         self.snapshot.as_ref().map(|s| words::chip_words(&s.head))
+    }
+}
+
+impl DiffState {
+    pub(crate) fn diff_error(&self) -> Option<&ErrorCard> {
+        self.diff_error
+            .as_ref()
+            .filter(|(k, _)| Some(k) == self.selection.as_ref())
+            .map(|(_, e)| e)
+    }
+}
+
+impl BranchState {
+    pub(super) fn load_branches(&mut self, snap: Arc<Snapshot>) -> Effect {
+        self.reload.issued += 1;
+        Effect::LoadBranches(snap, self.reload.issued)
     }
 }
 
@@ -1509,7 +1301,7 @@ mod tests {
                 "tree", "log", "branches", "numstat", "list", "layout", "lint"
             ]
         );
-        assert!(m.selection.is_none() && m.diff.get().is_none());
+        assert!(m.diff_state.selection.is_none() && m.diff_state.diff.get().is_none());
         assert!(m.tabs.list().is_empty(), "its diff tab went with it");
         let mut m = loaded();
         let fx = m.update(Msg::Changed(at(2)));
@@ -1519,7 +1311,7 @@ mod tests {
                 "tree", "log", "branches", "diff", "numstat", "list", "layout", "lint"
             ]
         );
-        assert_eq!(m.selection, Some(unstaged_key()));
+        assert_eq!(m.diff_state.selection, Some(unstaged_key()));
         assert_eq!(m.tabs.active(), Some(&Tab::Diff(unstaged_key())));
     }
 
@@ -1529,8 +1321,8 @@ mod tests {
         let tree = Arc::new(tree_doc(&at(1), &HashSet::new(), Layout::Tree));
         let fx = m.update(Msg::Tree(1, tree.clone()));
         assert_eq!(kinds(&fx), ["scroll", "diff"]);
-        assert!(m.auto);
-        assert_eq!(m.selection, Some(staged_key()));
+        assert!(m.diff_state.auto);
+        assert_eq!(m.diff_state.selection, Some(staged_key()));
         m.update(Msg::Changed(at(2)));
         assert!(m.update(Msg::Tree(1, tree)).is_empty());
     }
@@ -1538,7 +1330,7 @@ mod tests {
     #[test]
     fn msg_diff_is_taken_only_for_the_selection_and_generation() {
         let mut m = loaded();
-        assert!(m.diff.get().is_some());
+        assert!(m.diff_state.diff.get().is_some());
         m.update(Msg::Diff(1, staged_key(), Err(ErrorCard::plain("x", "y"))));
         assert!(m.errors.is_empty());
         m.update(Msg::Changed(at(2)));
@@ -1553,7 +1345,10 @@ mod tests {
             unstaged_key(),
             Err(ErrorCard::plain("new", "y")),
         ));
-        assert_eq!(m.diff_error().map(|e| e.title.as_str()), Some("new"));
+        assert_eq!(
+            m.diff_state.diff_error().map(|e| e.title.as_str()),
+            Some("new")
+        );
         assert!(m.errors.is_empty());
     }
 
@@ -1580,7 +1375,7 @@ mod tests {
         let fx = m.update(Msg::Log(1, Ok(log_doc())));
         assert_eq!(kinds(&fx), ["scroll", "diff"]);
         let head = log_doc().commits[0].id.clone();
-        assert_eq!(m.selection, Some(DiffKey::Commit(head)));
+        assert_eq!(m.diff_state.selection, Some(DiffKey::Commit(head)));
         m.update(Msg::Log(1, Err(ErrorCard::plain("log", "failed"))));
         assert_eq!(m.errors.len(), 1);
         m.update(Msg::Changed(Arc::new(Snapshot {
@@ -1594,7 +1389,7 @@ mod tests {
     fn msg_branches_set_policy_names_and_errors() {
         let (mut m, _) = opened();
         m.update(Msg::Branches(1, Ok(branch_doc(true))));
-        assert_eq!(m.branches.get().unwrap().cards.len(), 1);
+        assert_eq!(m.branch_state.branches.get().unwrap().cards.len(), 1);
         assert_eq!(m.status_branch(), "feat/x");
         assert_eq!(m.status_sync().as_deref(), Some("↑2 ↓1"));
         assert_eq!(m.branch_chip().as_deref(), Some("feat/x"));
@@ -1634,7 +1429,7 @@ mod tests {
         assert!(m.update(Msg::Select(unstaged_key())).is_empty());
         let fx = m.update(Msg::Select(DiffKey::Commit("abc".into())));
         assert_eq!(kinds(&fx), ["scroll", "diff"]);
-        assert!(!m.auto && m.diff.get().is_none());
+        assert!(!m.diff_state.auto && m.diff_state.diff.get().is_none());
         let tree = Arc::new(tree_doc(&at(1), &HashSet::new(), Layout::Tree));
         assert!(m.update(Msg::Tree(1, tree)).is_empty());
     }
@@ -1645,9 +1440,9 @@ mod tests {
         let id = TreeId::Section(Group::Changes);
         let fx = m.update(Msg::Toggle(id.clone()));
         assert_eq!(kinds(&fx), ["refold"]);
-        assert!(m.collapsed.contains(&id));
+        assert!(m.changes.collapsed.contains(&id));
         m.update(Msg::Toggle(id.clone()));
-        assert!(!m.collapsed.contains(&id));
+        assert!(!m.changes.collapsed.contains(&id));
         assert!(RepoModel::default().update(Msg::Toggle(id)).is_empty());
     }
 
@@ -1656,7 +1451,7 @@ mod tests {
         let mut m = loaded();
         assert_eq!(m.current_hunk(0), Some((0, 0)));
         assert_eq!(m.current_hunk(99), Some((0, 0)));
-        m.diff.clear();
+        m.diff_state.diff.clear();
         assert_eq!(m.current_hunk(0), None);
     }
 
@@ -1744,7 +1539,7 @@ mod tests {
             path: "deleted-meanwhile.txt".into(),
         };
         assert!(m.update(Msg::Select(ghost)).is_empty());
-        assert_eq!(m.selection, Some(unstaged_key()));
+        assert_eq!(m.diff_state.selection, Some(unstaged_key()));
     }
 
     #[test]
@@ -1779,9 +1574,12 @@ mod tests {
             staged_key(),
             Err(ErrorCard::plain("Cannot read the diff", "boom")),
         ));
-        assert_eq!(m.diff_error().map(|e| e.detail.as_str()), Some("boom"));
+        assert_eq!(
+            m.diff_state.diff_error().map(|e| e.detail.as_str()),
+            Some("boom")
+        );
         m.update(Msg::Select(unstaged_key()));
-        assert!(m.diff_error().is_none());
+        assert!(m.diff_state.diff_error().is_none());
     }
 
     fn policy(branch: &str, direct: bool) -> Policy {
@@ -1830,7 +1628,7 @@ mod tests {
         let fx = m.update(Msg::Branches(1, Ok(Arc::new(late))));
         assert_eq!(kinds(&fx), ["read-policy"], "settle which policy holds");
         assert!(
-            m.branches.get().unwrap().cards[0].offer_delete,
+            m.branch_state.branches.get().unwrap().cards[0].offer_delete,
             "the late document was not taken"
         );
         m.update(Msg::Branches(1, Ok(doc_under(policy("trunk", true)))));
@@ -1871,7 +1669,7 @@ mod tests {
         m.update(Msg::Select(staged_key()));
         let fx = m.update(Msg::FocusTab(Tab::Diff(unstaged_key())));
         assert_eq!(kinds(&fx), ["scroll", "diff"]);
-        assert_eq!(m.selection, Some(unstaged_key()));
+        assert_eq!(m.diff_state.selection, Some(unstaged_key()));
         assert!(m.update(Msg::FocusTab(Tab::File("x".into()))).is_empty());
         m.tabs.open(Tab::File("README.md".into()));
         m.update(Msg::FocusTab(Tab::Diff(unstaged_key())));
@@ -1930,7 +1728,7 @@ mod tests {
         let fx = m.update(Msg::Changed(Arc::new(clean)));
         assert!(!kinds(&fx).contains(&"numstat"));
         assert_eq!(m.dirty_lines(), None, "clean is not dirty");
-        assert_eq!(m.dirty.get().map(|d| **d), Some((0, 0)));
+        assert_eq!(m.changes.dirty.get().map(|d| **d), Some((0, 0)));
     }
 
     #[test]
@@ -1960,7 +1758,11 @@ mod tests {
         gone.unstaged.clear();
         let fx = m.update(Msg::Changed(Arc::new(gone)));
         assert_eq!(m.tabs.active(), Some(&Tab::Diff(staged_key())));
-        assert_eq!(m.selection, Some(staged_key()), "the shown tab is selected");
+        assert_eq!(
+            m.diff_state.selection,
+            Some(staged_key()),
+            "the shown tab is selected"
+        );
         assert!(kinds(&fx).contains(&"diff"), "and its diff is read");
     }
 
@@ -1997,9 +1799,14 @@ mod tests {
         for g in 2..6 {
             m.update(Msg::Changed(at(g)));
             m.update(Msg::Branches(g - 1, Ok(branch_doc(true))));
-            assert_eq!(m.branches.generation(), g - 1, "the read of {}", g - 1);
+            assert_eq!(
+                m.branch_state.branches.generation(),
+                g - 1,
+                "the read of {}",
+                g - 1
+            );
         }
-        assert!(m.branches.live(m.latest()).is_none());
+        assert!(m.branch_state.branches.live(m.latest()).is_none());
     }
 
     #[test]

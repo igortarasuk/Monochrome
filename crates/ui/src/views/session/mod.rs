@@ -23,6 +23,7 @@ mod tab_state;
 pub(crate) mod term;
 mod term_view;
 pub(crate) mod transcript;
+mod turns;
 pub(crate) mod view;
 
 #[cfg(test)]
@@ -52,7 +53,6 @@ use mono_core::events::Bus;
 use mono_core::settings::Checkout;
 use mono_git::state::Snapshot;
 
-use self::agent::Out;
 use self::grid::Cells;
 use self::model::{Effect, SessionModel, TabId};
 use crate::pool::Pool;
@@ -127,6 +127,7 @@ pub(crate) struct SessionView {
     launch: Launch,
     list: VirtualList,
     split_list: VirtualList,
+    list_names: [&'static str; 2],
     states: HashMap<TabId, tab_state::TabState>,
     guards: guard::Guards,
     choices: Option<Result<ModelChoices, String>>,
@@ -165,6 +166,7 @@ impl SessionView {
             bus,
             launch: Launch::default(),
             list: VirtualList::token(TRANSCRIPT_LIST, transcript::pitch).tracking_width(),
+            list_names: [TRANSCRIPT_LIST, SPLIT_LIST],
             split_list: VirtualList::token(SPLIT_LIST, transcript::pitch).tracking_width(),
             states: HashMap::new(),
             guards: guard::Guards::default(),
@@ -198,9 +200,17 @@ impl SessionView {
     }
 
     pub(super) fn for_terminal(mut self) -> Self {
+        self.list_names = [TERMINAL_LIST, TERMINAL_SPLIT_LIST];
         self.list = VirtualList::token(TERMINAL_LIST, transcript::pitch).tracking_width();
         self.split_list =
             VirtualList::token(TERMINAL_SPLIT_LIST, transcript::pitch).tracking_width();
+        self
+    }
+
+    pub(super) fn for_project(mut self, project: mono_core::domain::RepoId) -> Self {
+        let [own, split] = self.list_names;
+        self.list = self.list.of_project(own, project);
+        self.split_list = self.split_list.of_project(split, project);
         self
     }
 
@@ -271,7 +281,7 @@ impl SessionView {
         let run = run.expect("a new tab is starting");
         let at = Instant::now();
         for (seq, e) in (1..).zip(events) {
-            let mut fx = self.model.agent_out(id, run, seq, at, Out::Event(e));
+            let mut fx = self.model.agent_out(id, run, seq, at, agent::Out::Event(e));
             while let Some(Effect::Layout(j)) = fx.pop() {
                 let laid = transcript::layout(&j.entries, &j.open, j.cols);
                 fx = self.model.laid(id, j.rev, Arc::new(laid));
@@ -339,7 +349,7 @@ impl SessionView {
             .iter()
             .filter_map(|t| match &t.kind {
                 model::Kind::Agent(a) if a.avatar_state().moves() => {
-                    Some((a.profile.clone(), a.avatar_state(), face))
+                    Some((a.origin.profile.clone(), a.avatar_state(), face))
                 }
                 _ => None,
             })
@@ -378,7 +388,7 @@ impl SessionView {
 
     pub(super) fn shows(&self, t: &model::Tab) -> bool {
         match (&t.kind, self.window_profile()) {
-            (model::Kind::Agent(a), Some(w)) => same_profile(a.profile.as_deref(), w),
+            (model::Kind::Agent(a), Some(w)) => same_profile(a.origin.profile.as_deref(), w),
             _ => true,
         }
     }
@@ -387,10 +397,10 @@ impl SessionView {
         let mono_agents::harness::SessionEvent::Started { model, mode, .. } = e else {
             return;
         };
-        let Some(a) = self.model.agent(id).filter(|a| a.run_no() == run) else {
+        let Some(a) = self.model.agent(id).filter(|a| a.wire.run_no() == run) else {
             return;
         };
-        let open = [choice::Knob::Model, choice::Knob::Mode].map(|k| (k, a.unasked(k)));
+        let open = [choice::Knob::Model, choice::Knob::Mode].map(|k| (k, a.knobs.unasked(k)));
         self.wiring.note_model(model);
         for ((k, unasked), v) in open.into_iter().zip([model, mode]) {
             let bypass = k == choice::Knob::Mode && v == BYPASS;
@@ -459,7 +469,7 @@ impl SessionView {
         let a = self.model.agent(o.tab)?;
         let choice::Chip::Knob(knob) = o.chip;
         let project = self.launch.choice();
-        let shown = choice::shown(knob, &a.choice, &a.reported, &project);
+        let shown = choice::shown(knob, &a.knobs.choice, &a.knobs.reported, &project);
         let chosen = shown.value.as_deref();
         let bypass = self.launch.bypass;
         Some(choice::items(knob, chosen, self.choices.as_ref(), bypass))
@@ -576,27 +586,7 @@ impl SessionView {
                 return self.agent_started(id, launch, r, at, ctx);
             }
             Msg::EnvAnswer(id, seq, answer) => self.model.answer(id, seq, answer),
-            Msg::Agent(id, run, seq, at, out) => {
-                if let Out::Event(e) = &out {
-                    self.first_values(id, run, e);
-                }
-                let sent = match &out {
-                    Out::Sent(Ok(())) => Some(true),
-                    Out::Sent(Err(_)) => Some(false),
-                    _ => None,
-                };
-                let fx = self.model.agent_out(id, run, seq, at, out);
-                match sent {
-                    Some(true) => {
-                        if let Some(s) = self.states.get_mut(&id) {
-                            s.unsent = None;
-                        }
-                    }
-                    Some(false) => self.give_back(id),
-                    None => {}
-                }
-                fx
-            }
+            Msg::Agent(id, run, seq, at, out) => self.agent_out(id, run, seq, at, out),
             Msg::Permit(id, run, request_id, allowed) => {
                 let now = Instant::now();
                 self.model.permit(id, run, &request_id, allowed, now)
@@ -620,34 +610,9 @@ impl SessionView {
             Msg::Toggle(id, entry) => self.model.toggle(id, entry),
             Msg::ToggleRun(id, first) => self.model.toggle_run(id, first),
             Msg::Gated(id, ids, found, lookup) => self.model.gated(id, &ids, found, lookup),
-            Msg::Laid(id, rev, laid) => {
-                let old = self.model.agent(id).map(|a| a.laid.clone());
-                let fx = self.model.laid(id, rev, laid);
-                let end = old.map_or_else(Task::none, |old| self.keep_place(id, &old));
-                let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-                return Task::batch([jobs, end]);
-            }
-            Msg::Scrolled(id, v) if self.in_split(id) => {
-                self.split_list.scrolled(v);
-                let cols = view::columns(self.look, v.width);
-                let fx = self.model.cols(id, cols);
-                return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-            }
-            Msg::Scrolled(id, v) => {
-                let shown = self.model.active == Some(id);
-                if shown {
-                    self.follow = self.follows(v);
-                }
-                self.list.scrolled(v);
-                let cols = view::columns(self.look, v.width);
-                let fx = self.model.cols(id, cols);
-                let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-                let half = self.list.row_height() / 2.0;
-                if shown && self.follow && v.offset + v.height < v.content - half {
-                    return Task::batch([jobs, self.show(id, None)]);
-                }
-                return jobs;
-            }
+            Msg::Laid(id, rev, laid) => return self.laid_out(id, rev, laid, ctx),
+            Msg::Scrolled(id, v) if self.in_split(id) => return self.split_scrolled(id, v, ctx),
+            Msg::Scrolled(id, v) => return self.scrolled(id, v, ctx),
             Msg::ToEnd(id) => return self.jump_to_end(id),
             Msg::Composer(id, action) => {
                 self.composer_mut(id).perform(action);
@@ -662,99 +627,30 @@ impl SessionView {
             Msg::DictateTick(id) => return self.dictate_tick(id, ctx),
             Msg::DictateStarted(id, got) => return self.dictate_started(id, got, ctx),
             Msg::Dictated(id, got) => return self.dictated(id, got, ctx),
-            Msg::PasteText(id, text) => {
-                if let Some(text) = text.filter(|t| !t.is_empty()) {
-                    let paste = text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(text)));
-                    self.composer_mut(id).perform(paste);
-                    self.resuggest(id);
-                }
-                Vec::new()
-            }
-            Msg::Unpaste(id) => {
-                if let Some(s) = self.states.get_mut(&id) {
-                    s.shots.clear();
-                }
-                self.asking = self.asking.filter(|t| *t != id);
-                Vec::new()
-            }
-            Msg::UnpasteOne(id, ix) => {
-                let left = self.states.get_mut(&id).map_or(0, |s| {
-                    if ix < s.shots.len() {
-                        s.shots.remove(ix);
-                    }
-                    s.shots.len()
-                });
-                if left == 0 {
-                    self.asking = self.asking.filter(|t| *t != id);
-                }
-                Vec::new()
-            }
+            Msg::PasteText(id, text) => self.paste_text(id, text),
+            Msg::Unpaste(id) => self.unpaste(id),
+            Msg::UnpasteOne(id, ix) => self.unpaste_one(id, ix),
             Msg::Cached(id, c) => {
                 self.model.set_cache(id, c.map(|c| *c));
                 Vec::new()
             }
-            Msg::CacheResume(id) => {
-                self.cache_asking = None;
-                if let Some(at) = self.expired_cache(id) {
-                    self.state(id).cache_ok = Some(at);
-                }
-                return self.guard_send(id, ctx);
-            }
+            Msg::CacheResume(id) => return self.cache_resume(id, ctx),
             Msg::CacheFresh(id) => return self.cache_fresh(id, ctx),
-            Msg::LeasesLost(lost) => {
-                let fx: Vec<_> = lost
-                    .iter()
-                    .flat_map(|(s, why)| self.model.lose(s, why))
-                    .collect();
-                return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-            }
+            Msg::LeasesLost(lost) => return self.leases_lost(&lost, ctx),
             Msg::ShotSend(id) => {
                 self.state(id).warned = true;
                 self.asking = None;
                 return self.guard_send(id, ctx);
             }
-            Msg::Send(id) => {
-                let empty = self.composer_text(id).is_none_or(|t| t.trim().is_empty())
-                    && self.shots_of(id).is_empty();
-                if empty && let Some(fx) = self.model.push_queued(id) {
-                    return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-                }
-                return self.guard_send(id, ctx);
-            }
-            Msg::BranchChecked(id, r) => {
-                if let Some(s) = self.states.get_mut(&id) {
-                    s.checking = false;
-                }
-                let (lead, fx) = self.model.branch_outcome(id, &r);
-                if let Some(l) = lead
-                    && self.model.tab(id).is_some()
-                {
-                    self.state(id).lead = Some(l);
-                }
-                return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
-            }
+            Msg::Send(id) => return self.send_pressed(id, ctx),
+            Msg::BranchChecked(id, r) => return self.branch_checked(id, &r, ctx),
             Msg::Guarded(id, text, s) => match self.guards.scanned(id, &text, s) {
                 Some(clean) if self.composer_text(id).as_deref() == Some(text.as_str()) => {
                     return self.dispatch(id, &clean, ctx);
                 }
                 _ => Vec::new(),
             },
-            Msg::GuardStore(id) => {
-                let (Some(values), Some(gate)) = (self.guards.store(id), ctx.gate.clone()) else {
-                    return Task::none();
-                };
-                let session = self
-                    .model
-                    .agent(id)
-                    .and_then(|a| a.session)
-                    .map(|s| s.0.to_string());
-                return ctx.pool.task(
-                    move || gate.store_composer_secrets(session.as_deref(), &values),
-                    move |r| {
-                        Msg::GuardStored(id, r.unwrap_or_else(|| Err("the job was lost".into())))
-                    },
-                );
-            }
+            Msg::GuardStore(id) => return self.store_guarded(id, ctx),
             Msg::GuardStored(id, names) => match self.guards.stored(id, names) {
                 Some(text) => return self.dispatch(id, &text, ctx),
                 None => Vec::new(),
@@ -773,16 +669,7 @@ impl SessionView {
             }
             Msg::Stop(id) => self.model.stop(id),
             Msg::Interrupt(id) => self.model.interrupt(id),
-            Msg::Escape(id) => {
-                if self.cancel_dictation(id, ctx) {
-                    Vec::new()
-                } else if self.guards.get(id).is_some() {
-                    self.guards.cancel(id);
-                    Vec::new()
-                } else {
-                    self.model.interrupt(id)
-                }
-            }
+            Msg::Escape(id) => self.escape(id, ctx),
             Msg::StopCommand(id, entry) => return self.stop_command(id, entry, None, ctx),
             Msg::CheckCommand(id, entry) => return self.check_command(id, entry, ctx),
             Msg::CommandChecked(id, entry, r) => return self.command_checked(id, entry, r, ctx),
@@ -790,23 +677,8 @@ impl SessionView {
                 Ok(()) => Vec::new(),
                 Err(why) => self.model.note(id, format!("Stop: {why}")),
             },
-            Msg::ForceSend(id) => {
-                let fx = self.model.interrupt(id);
-                let mut tasks: Vec<Task<Msg>> =
-                    fx.into_iter().map(|e| self.effect(e, ctx)).collect();
-                tasks.push(self.guard_send(id, ctx));
-                return Task::batch(tasks);
-            }
-            Msg::Learned(id, r) => {
-                self.ties(ctx).learned();
-                match r {
-                    Ok(pass) => self.model.learned(id, pass),
-                    Err(e) => {
-                        tracing::warn!("memory pass failed: {e}");
-                        Vec::new()
-                    }
-                }
-            }
+            Msg::ForceSend(id) => return self.force_send(id, ctx),
+            Msg::Learned(id, r) => self.pass_learned(id, r, ctx),
             Msg::UndoPass(id, entry) => self.model.undo_pass(id, entry),
             Msg::PassUndone(id, entry, r) => self.model.pass_undone(id, entry, r),
             Msg::Finished(r) => {

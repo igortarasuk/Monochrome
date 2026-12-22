@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mono_git::search::fuzzy_rank;
 
-use super::{Effect, Focus, RepoModel};
+use super::{Effect, FindState, Focus, RepoModel};
 use crate::widgets::menu::Key;
 
 const RECENT: usize = 100;
@@ -124,23 +124,13 @@ pub(crate) fn match_positions(query: &str, path: &str) -> Vec<usize> {
 }
 
 impl RepoModel {
-    pub(crate) fn finder(&self) -> Option<&Finder> {
-        self.finder.as_ref()
-    }
-
-    pub(super) fn touch_recent(&mut self, rel: &str) {
-        self.recent.retain(|r| r != rel);
-        self.recent.insert(0, rel.to_owned());
-        self.recent.truncate(RECENT);
-    }
-
     fn finder_rank(&mut self) -> Vec<Effect> {
         let Some(files) = self.search.files.get().cloned() else {
             return Vec::new();
         };
         let generation = self.search.files.generation();
-        let recent = self.recent.clone();
-        let Some(f) = &mut self.finder else {
+        let recent = self.finding.recent.clone();
+        let Some(f) = &mut self.finding.finder else {
             return Vec::new();
         };
         f.seq += 1;
@@ -153,21 +143,13 @@ impl RepoModel {
         }))]
     }
 
-    pub(super) fn finder_rescoped(&mut self) {
-        if let Some(f) = &mut self.finder {
-            f.seq += 1;
-            f.ranked = None;
-            f.selected = 0;
-        }
-    }
-
     pub(super) fn finder_files(&mut self) -> Vec<Effect> {
         self.finder_rank()
     }
 
     fn finder_open(&mut self) -> Vec<Effect> {
         self.pop_close();
-        self.finder = Some(Finder::default());
+        self.finding.finder = Some(Finder::default());
         let mut fx = vec![Effect::Focus(Focus::Finder)];
         fx.extend(self.ensure_files());
         fx.extend(self.finder_rank());
@@ -178,7 +160,7 @@ impl RepoModel {
         if generation != self.latest() || !super::super::file::inside(path) {
             return Vec::new();
         }
-        self.finder = None;
+        self.finding.finder = None;
         self.show_file(path, pin);
         let mut fx = self.activated();
         fx.push(Effect::Focus(Focus::Editor(self.tabs.focus_group())));
@@ -186,7 +168,7 @@ impl RepoModel {
     }
 
     fn finder_pick_selected(&mut self, pin: bool) -> Vec<Effect> {
-        let Some(f) = &self.finder else {
+        let Some(f) = &self.finding.finder else {
             return Vec::new();
         };
         let (Some(r), Some(path)) = (&f.ranked, f.path(f.selected)) else {
@@ -197,7 +179,7 @@ impl RepoModel {
     }
 
     pub(super) fn finder_key(&mut self, key: Key) -> Vec<Effect> {
-        let Some(f) = &mut self.finder else {
+        let Some(f) = &mut self.finding.finder else {
             return Vec::new();
         };
         match key {
@@ -218,11 +200,11 @@ impl RepoModel {
         match msg {
             FinderMsg::Open => self.finder_open(),
             FinderMsg::Close | FinderMsg::Lost => {
-                self.finder = None;
+                self.finding.finder = None;
                 Vec::new()
             }
             FinderMsg::Query(text) => {
-                let Some(f) = &mut self.finder else {
+                let Some(f) = &mut self.finding.finder else {
                     return Vec::new();
                 };
                 f.query = text;
@@ -235,7 +217,7 @@ impl RepoModel {
                 files,
                 order,
             } => {
-                if let Some(f) = &mut self.finder
+                if let Some(f) = &mut self.finding.finder
                     && f.seq == seq
                 {
                     f.selected = f.selected.min(order.len().saturating_sub(1));
@@ -253,6 +235,26 @@ impl RepoModel {
                 pin,
             } => self.finder_pick(generation, &path, pin),
             FinderMsg::PickSelected { pin } => self.finder_pick_selected(pin),
+        }
+    }
+}
+
+impl FindState {
+    pub(crate) fn finder(&self) -> Option<&Finder> {
+        self.finder.as_ref()
+    }
+
+    pub(super) fn touch_recent(&mut self, rel: &str) {
+        self.recent.retain(|r| r != rel);
+        self.recent.insert(0, rel.to_owned());
+        self.recent.truncate(RECENT);
+    }
+
+    pub(super) fn finder_rescoped(&mut self) {
+        if let Some(f) = &mut self.finder {
+            f.seq += 1;
+            f.ranked = None;
+            f.selected = 0;
         }
     }
 }

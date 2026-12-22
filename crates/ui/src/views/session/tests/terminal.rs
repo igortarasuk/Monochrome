@@ -153,7 +153,7 @@ fn a_code_block_of_an_answer_has_a_send_button_with_its_text() {
         text: "Run this:\n\n```sh\necho acme\nls\n```\n\ndone".into(),
     };
     let (v, id) = seated(vec![answer]);
-    let laid = v.model.agent(id).unwrap().laid.clone();
+    let laid = v.model.agent(id).unwrap().page.laid.clone();
     assert_eq!(laid.blocks.len(), 1);
     assert_eq!(laid.blocks[0].1, "echo acme\nls");
     let sent: Vec<String> = click(&v, &ph(Ui::Terminal))

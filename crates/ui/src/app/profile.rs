@@ -36,12 +36,16 @@ impl App {
     pub(crate) fn window_profile(&self) -> Option<String> {
         let names = self.profile_names();
         let known = |n: &String| names.contains(n);
-        self.window_profile.clone().filter(known).or_else(|| {
-            self.selected()
-                .and_then(|v| v.session_page.default_profile().map(str::to_owned))
-                .filter(known)
-                .or_else(|| names.first().cloned())
-        })
+        self.profiles
+            .window_profile
+            .clone()
+            .filter(known)
+            .or_else(|| {
+                self.selected()
+                    .and_then(|v| v.session_page.default_profile().map(str::to_owned))
+                    .filter(known)
+                    .or_else(|| names.first().cloned())
+            })
     }
 
     pub(super) fn profile_bar(&self) -> Option<projects::profile_bar::Bar> {
@@ -54,16 +58,16 @@ impl App {
         Some(projects::profile_bar::Bar {
             window,
             loads: projects::profile_bar::loads(&self.profile_names(), &live),
-            open: self.profile_menu,
+            open: self.profiles.profile_menu,
         })
     }
 
     pub(crate) fn pick_profile(&mut self, name: String) -> Task<Message> {
-        self.window_profile = Some(name.clone());
+        self.profiles.window_profile = Some(name.clone());
         let Some(db) = self.db.clone() else {
             return Task::none();
         };
-        let (seq, gate) = self.window_profile_write.next();
+        let (seq, gate) = self.profiles.window_profile_write.next();
         self.pool.task(
             move || layout::write_window_profile(&db, &name, seq, &gate),
             |r| Message::WindowProfileSaved(r.unwrap_or(Err("profile writer died".into()))),
@@ -84,7 +88,7 @@ impl App {
     }
 
     pub(super) fn profile_pages(&mut self) -> Task<Message> {
-        self.pages_profile = self.window_profile();
+        self.profiles.pages_profile = self.window_profile();
         let who = self.window_who();
         let step = self.pages.profile(&who, self.front_page());
         self.run_step(step)
@@ -116,10 +120,10 @@ impl App {
             }
         }
         let lost = self.settings.sync.lost();
-        if lost == self.leases_sent {
+        if lost == self.profiles.leases_sent {
             return Task::none();
         }
-        self.leases_sent.clone_from(&lost);
+        self.profiles.leases_sent.clone_from(&lost);
         Task::batch(self.projects.keys().map(|id| {
             let msg = repo::Msg::Session(views::session::Msg::LeasesLost(lost.clone()));
             Task::done(Message::Project(*id, msg))

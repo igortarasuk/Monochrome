@@ -27,10 +27,10 @@ impl SessionModel {
             return Vec::new();
         };
         let live = matches!(a.state, RunState::Running | RunState::Done(_));
-        if run != a.run || seq <= a.seq || !live {
+        if run != a.wire.run || seq <= a.wire.seq || !live {
             return Vec::new();
         }
-        a.seq = seq;
+        a.wire.seq = seq;
         a.header.last = Some(at);
         match out {
             Out::Event(e) => {
@@ -42,29 +42,32 @@ impl SessionModel {
                     a.state = RunState::Running;
                 }
                 if let SessionEvent::PermissionAsked(ask) = &e
-                    && a.approval.iter().all(|c| c.request_id != ask.request_id)
+                    && a.asks
+                        .approval
+                        .iter()
+                        .all(|c| c.request_id != ask.request_id)
                 {
                     let mut card = ApprovalCard::of(run, ask);
-                    card.front_since = a.approval.is_empty().then_some(at);
+                    card.front_since = a.asks.approval.is_empty().then_some(at);
                     if ask.is_question() && !ask.questions().is_empty() {
                         let asked = QuestionAsk {
                             questions: ask.questions(),
                             given: Vec::new(),
                         };
-                        a.questions.insert(ask.request_id.clone(), asked);
+                        a.asks.questions.insert(ask.request_id.clone(), asked);
                     }
-                    a.approval.push_back(card);
+                    a.asks.approval.push_back(card);
                 }
                 let mut fx = Vec::new();
                 if let SessionEvent::Error { message } = &e
                     && message == mono_agents::harness::claude::BYPASS_NOT_LAUNCHED
-                    && let Some(ModeBefore(before)) = a.mode_before.take()
+                    && let Some(ModeBefore(before)) = a.knobs.mode_before.take()
                 {
-                    a.choice.mode.clone_from(&before);
-                    a.asked.mode = before;
-                    fx.extend(a.recorder.as_ref().map(|r| Effect::Record {
+                    a.knobs.choice.mode.clone_from(&before);
+                    a.knobs.asked.mode = before;
+                    fx.extend(a.wire.recorder.as_ref().map(|r| Effect::Record {
                         recorder: r.clone(),
-                        picks: a.asked.picks(),
+                        picks: a.knobs.asked.picks(),
                     }));
                 }
                 let ended = matches!(e, SessionEvent::Done { .. });
@@ -84,7 +87,7 @@ impl SessionModel {
             }
             Out::Sent(Ok(())) | Out::Interrupted(Ok(())) => return Vec::new(),
             Out::Answered(r) => {
-                let Some((card, allowed)) = a.answering.pop_front() else {
+                let Some((card, allowed)) = a.asks.answering.pop_front() else {
                     return Vec::new();
                 };
                 let delivered = r.is_ok();
@@ -101,10 +104,10 @@ impl SessionModel {
                 return fx;
             }
             Out::Asked(Ok(())) => {
-                return match &a.recorder {
+                return match &a.wire.recorder {
                     Some(r) => vec![Effect::Record {
                         recorder: r.clone(),
-                        picks: a.asked.picks(),
+                        picks: a.knobs.asked.picks(),
                     }],
                     None => Vec::new(),
                 };
@@ -122,7 +125,7 @@ impl SessionModel {
                 if a.state == RunState::Running {
                     a.state = RunState::Done(false);
                 }
-                a.link = None;
+                a.wire.link = None;
                 a.transcript.unqueue();
                 let (had, mut lost) = a.drop_asks(id);
                 let mut fx = self.finish(id);
@@ -145,24 +148,33 @@ impl SessionModel {
             RunState::Stopped => "stopped",
             _ => "ended",
         };
-        let Some(recorder) = a.recorder.take() else {
+        let Some(recorder) = a.wire.recorder.take() else {
             return Vec::new();
         };
         let due = std::mem::take(&mut a.learn_due);
-        let learn = a.resume_id.clone().filter(|_| due).map(|conversation| {
-            Effect::Learn(Learn {
-                tab: id,
-                session: recorder.id(),
-                conversation,
-                cwd: a.cwd.clone(),
-                model: a.spawn_model.clone().or_else(|| a.header.model.clone()),
-                profile: a.launch_profile.clone(),
-                then_retire: None,
-            })
-        });
+        let learn = a
+            .origin
+            .resume_id
+            .clone()
+            .filter(|_| due)
+            .map(|conversation| {
+                Effect::Learn(Learn {
+                    tab: id,
+                    session: recorder.id(),
+                    conversation,
+                    cwd: a.origin.cwd.clone(),
+                    model: a
+                        .origin
+                        .spawn_model
+                        .clone()
+                        .or_else(|| a.header.model.clone()),
+                    profile: a.origin.launch_profile.clone(),
+                    then_retire: None,
+                })
+            });
         let finish = Effect::Finish {
             recorder,
-            choice: a.choice.clone(),
+            choice: a.knobs.choice.clone(),
             model: a.header.model.clone(),
             outcome,
         };
@@ -173,22 +185,22 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        a.rev += 1;
-        if a.laying.is_some() {
+        a.page.rev += 1;
+        if a.page.laying.is_some() {
             return Vec::new();
         }
         vec![Self::job(id, a)]
     }
 
     pub(super) fn job(id: TabId, a: &mut AgentTab) -> Effect {
-        a.laying = Some(a.rev);
+        a.page.laying = Some(a.page.rev);
         let (entries, open) = a.transcript.input();
         Effect::Layout(LayoutJob {
             id,
-            rev: a.rev,
+            rev: a.page.rev,
             entries,
             open,
-            cols: a.cols,
+            cols: a.page.cols,
         })
     }
 
@@ -196,14 +208,14 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        if a.laying == Some(rev) {
-            a.laying = None;
+        if a.page.laying == Some(rev) {
+            a.page.laying = None;
         }
-        if rev > a.laid_rev {
-            a.laid_rev = rev;
-            a.laid = laid;
+        if rev > a.page.laid_rev {
+            a.page.laid_rev = rev;
+            a.page.laid = laid;
         }
-        if a.laying.is_none() && a.rev > a.laid_rev {
+        if a.page.laying.is_none() && a.page.rev > a.page.laid_rev {
             vec![Self::job(id, a)]
         } else {
             Vec::new()
@@ -267,8 +279,8 @@ impl SessionModel {
 
     pub(crate) fn cols(&mut self, id: TabId, cols: usize) -> Vec<Effect> {
         match self.agent_mut(id) {
-            Some(a) if a.cols != cols && cols > 0 => {
-                a.cols = cols;
+            Some(a) if a.page.cols != cols && cols > 0 => {
+                a.page.cols = cols;
                 self.relayout(id)
             }
             _ => Vec::new(),

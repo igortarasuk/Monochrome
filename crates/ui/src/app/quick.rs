@@ -22,7 +22,7 @@ impl App {
     pub(super) fn raise_quick(&mut self, text: Option<String>) -> Task<Message> {
         let attention = text.is_some();
         let quick = self.show_quick(text);
-        match self.main {
+        match self.window_state.main {
             Some(id) if attention => {
                 let ask = Some(iced::window::UserAttention::Informational);
                 Task::batch([iced::window::request_user_attention(id, ask), quick])

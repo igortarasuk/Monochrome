@@ -6,7 +6,7 @@ impl RepoModel {
             return Vec::new();
         }
         if self.snapshot.is_none() {
-            self.found = Some(rel);
+            self.finding.found = Some(rel);
             return Vec::new();
         }
         self.show_file(&rel, false);
@@ -16,7 +16,7 @@ impl RepoModel {
     }
 
     pub(super) fn found_pending(&mut self) -> Vec<Effect> {
-        match self.found.take() {
+        match self.finding.found.take() {
             Some(rel) => self.show_found(rel),
             None => Vec::new(),
         }
@@ -56,7 +56,7 @@ mod tests {
         });
         assert_eq!(m.tabs.active(), Some(&Tab::File("src/lib.rs".into())));
         assert!(fx.iter().any(|e| matches!(e, Effect::LoadDoc(_))));
-        assert!(m.found.is_none());
+        assert!(m.finding.found.is_none());
     }
 
     #[test]
@@ -64,7 +64,7 @@ mod tests {
         let (mut m, _) = opened();
         for bad in ["../etc/passwd", "/etc/passwd", ""] {
             assert!(m.update(Msg::ShowFound(bad.into())).is_empty(), "{bad:?}");
-            assert!(m.found.is_none());
+            assert!(m.finding.found.is_none());
         }
         assert_ne!(m.tabs.active(), Some(&Tab::File("../etc/passwd".into())));
     }

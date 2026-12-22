@@ -28,15 +28,15 @@ pub(crate) fn severity_word(s: Severity) -> &'static str {
 impl RepoView {
     pub(crate) fn problems_lead(&self, l: Look) -> Option<Lead> {
         let m = &self.model;
-        let rows = m.problem_rows();
-        if rows.is_empty() && m.lint_note().is_none() {
+        let rows = m.lint.problem_rows();
+        if rows.is_empty() && m.lint.lint_note().is_none() {
             return None;
         }
         let count = rows
             .iter()
             .filter(|r| matches!(r, ProblemRow::Item { .. }))
             .count();
-        let t = m.lint_totals();
+        let t = m.lint.lint_totals();
         let tone = if t.errors > 0 {
             theme::ERROR
         } else if t.warnings > 0 {
@@ -57,10 +57,11 @@ impl RepoView {
 
     pub(super) fn problems_section(&self, l: Look) -> Element<'_, Msg> {
         let m = &self.model;
-        let again = (!m.lint_running()).then(|| model::Msg::Lint(model::Trigger::Refresh).into());
+        let again =
+            (!m.lint.lint_running()).then(|| model::Msg::Lint(model::Trigger::Refresh).into());
         let tools = row![
             container(
-                l.text(m.lint_note().unwrap_or_default())
+                l.text(m.lint.lint_note().unwrap_or_default())
                     .size(l.meta())
                     .color(color(l.ink_muted()))
                     .wrapping(Wrapping::None)
@@ -76,9 +77,9 @@ impl RepoView {
         ]
         .align_y(iced::alignment::Vertical::Center)
         .height(l.row_h());
-        let generation = m.problems_generation();
+        let generation = m.lint.problems_generation();
         let mut list = column![].spacing(GAP);
-        for found in m.problem_rows() {
+        for found in m.lint.problem_rows() {
             list = list.push(problem_row(l, found, generation));
         }
         let body = column![

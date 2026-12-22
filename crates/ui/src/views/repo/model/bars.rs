@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use mono_core::editor::find::{self, Found, Query};
 
-use super::{Effect, RepoModel, Tab};
+use super::{Editors, Effect, RepoModel, Tab, Tabs};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BarKind {
@@ -82,15 +82,8 @@ pub(crate) fn parse_goto(text: &str) -> Option<(usize, usize)> {
 }
 
 impl RepoModel {
-    pub(super) fn group_file(&self, group: u32) -> Option<String> {
-        match self.tabs.layout().group(group)?.active_tab()? {
-            Tab::File(rel) => Some(rel.clone()),
-            _ => None,
-        }
-    }
-
     pub(super) fn search(&mut self, group: u32) -> Vec<Effect> {
-        let Some(rel) = self.group_file(group) else {
+        let Some(rel) = self.tabs.group_file(group) else {
             return Vec::new();
         };
         let Some(doc) = self.editors.model(&rel) else {
@@ -126,7 +119,7 @@ impl RepoModel {
             .bars
             .keys()
             .copied()
-            .filter(|g| self.group_file(*g).as_deref() == Some(rel))
+            .filter(|g| self.tabs.group_file(*g).as_deref() == Some(rel))
             .collect();
         groups.into_iter().flat_map(|g| self.search(g)).collect()
     }
@@ -154,7 +147,7 @@ impl RepoModel {
     }
 
     pub(super) fn bar(&mut self, group: u32, act: BarAct) -> Vec<Effect> {
-        let rel = self.group_file(group);
+        let rel = self.tabs.group_file(group);
         match act {
             BarAct::Open(kind) => {
                 let selected = rel
@@ -199,7 +192,7 @@ impl RepoModel {
             BarAct::ReplaceOne | BarAct::ReplaceAll => {
                 self.replace(group, rel, act == BarAct::ReplaceAll)
             }
-            BarAct::GoTo => self.go_to(group, rel),
+            BarAct::GoTo => self.editors.go_to(group, rel),
         }
     }
 
@@ -271,32 +264,42 @@ impl RepoModel {
         fx.extend(self.searches_of(&rel));
         fx
     }
+}
 
+impl Tabs {
+    pub(super) fn group_file(&self, group: u32) -> Option<String> {
+        match self.layout().group(group)?.active_tab()? {
+            Tab::File(rel) => Some(rel.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl Editors {
     fn go_to(&mut self, group: u32, rel: Option<String>) -> Vec<Effect> {
         let Some(rel) = rel else {
             return Vec::new();
         };
-        let Some(bar) = self.editors.bars.get_mut(&group) else {
+        let Some(bar) = self.bars.get_mut(&group) else {
             return Vec::new();
         };
         let Some((line, col)) = parse_goto(&bar.line) else {
             bar.error = Some("a line number, or line:column".into());
             return Vec::new();
         };
-        let Some(super::Doc::Open(m)) = self.editors.docs.get_mut(&rel) else {
+        let Some(super::Doc::Open(m)) = self.docs.get_mut(&rel) else {
             return Vec::new();
         };
         m.go_to(line, col);
-        self.editors.bars.remove(&group);
-        let wrap = self.editors.soft_wrap;
+        self.bars.remove(&group);
+        let wrap = self.soft_wrap;
         let view = self
-            .editors
             .views
             .entry((group, rel.clone()))
             .or_insert_with(|| super::EditorView::new(wrap));
         view.center(m, line);
         let mut fx = vec![Effect::Focus(Focus::Editor(group))];
-        fx.extend(self.editors.jobs(group, &rel));
+        fx.extend(self.jobs(group, &rel));
         fx
     }
 }

@@ -374,8 +374,7 @@ fn a_pdf_page_stays_drawn_while_the_pointer_crosses_the_workspace_splitter() {
     );
 }
 
-#[derive(Default)]
-struct Transcript(Option<(f32, f32, f32)>);
+struct Transcript(Option<(f32, f32, f32)>, Option<Id>);
 
 impl Operation for Transcript {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
@@ -390,13 +389,17 @@ impl Operation for Transcript {
         at: iced::Vector,
         _: &mut dyn iced::advanced::widget::operation::Scrollable,
     ) {
-        if id == Some(&Id::new(session::TRANSCRIPT_LIST)) {
+        if id.is_some() && id == self.1.as_ref() {
             self.0 = Some((at.y, bounds.height, content.height));
         }
     }
 }
 
 type Scroll = (f32, f32, f32);
+
+fn list_id(app: &App) -> Id {
+    app.selected().unwrap().session_page.transcript_id()
+}
 
 fn settle(
     app: &mut App,
@@ -428,7 +431,7 @@ fn settle_any(
         let mut ui = build(app, r, cache, ops);
         let mut out = Vec::new();
         let (state, _) = ui.update(&[redraw()], cursor, r, null, &mut out);
-        let mut seen = Transcript::default();
+        let mut seen = Transcript(None, Some(list_id(app)));
         ui.operate(r, &mut seen);
         cache = ui.into_cache();
         if out.is_empty() && !relaid(&state) && left.ops.is_empty() {
@@ -498,8 +501,7 @@ fn opening_the_terminal_keeps_a_place_mid_transcript() {
         x: None,
         y: Some(1000.0),
     };
-    left.ops
-        .push(Box::new(scroll_to(Id::new(session::TRANSCRIPT_LIST), mid)));
+    left.ops.push(Box::new(scroll_to(list_id(&app), mid)));
     let ((before, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
     assert!((before - 1000.0).abs() < 1.0, "scrolled: {before}");
     let ((after, ..), _) = settle(&mut app, &mut r, &mut left, cache, vec![ctrl_j()]);
@@ -631,7 +633,7 @@ fn probe_each_frame_after_a_thinking_block_lands() {
             let mut ui = build(&app, &mut r, cache, ops);
             let mut out = Vec::new();
             let _ = ui.update(&[redraw()], cursor, &mut r, null, &mut out);
-            let mut seen = Transcript::default();
+            let mut seen = Transcript(None, Some(list_id(&app)));
             ui.operate(&r, &mut seen);
             cache = ui.into_cache();
             log.push(format!("{seq} frame {frame}: {:?}", seen.0));
@@ -709,8 +711,7 @@ fn a_line_appearing_above_the_transcript_keeps_its_place() {
         x: None,
         y: Some(1000.0),
     };
-    left.ops
-        .push(Box::new(scroll_to(Id::new(session::TRANSCRIPT_LIST), mid)));
+    left.ops.push(Box::new(scroll_to(list_id(&app), mid)));
     let ((before, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
     assert!((before - 1000.0).abs() < 1.0, "scrolled: {before}");
     let lost = session::Msg::LeasesLost(vec![(session.0.to_string(), "taken elsewhere".into())]);
@@ -734,8 +735,7 @@ fn a_notice_appearing_over_the_session_page_keeps_the_transcripts_place() {
         x: None,
         y: Some(1000.0),
     };
-    left.ops
-        .push(Box::new(scroll_to(Id::new(session::TRANSCRIPT_LIST), mid)));
+    left.ops.push(Box::new(scroll_to(list_id(&app), mid)));
     let ((before, ..), cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
     assert!((before - 1000.0).abs() < 1.0, "scrolled: {before}");
     project(&mut app, id)
@@ -750,4 +750,62 @@ fn a_notice_appearing_over_the_session_page_keeps_the_transcripts_place() {
         (shown - before).abs() < 2.0 * row && (closed - before).abs() < 2.0 * row,
         "the same first row: {before} → {shown} → {closed}"
     );
+}
+
+#[test]
+fn an_agent_in_another_project_leaves_the_shown_transcript_in_place() {
+    use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_to};
+    use mono_agents::harness::SessionEvent;
+    let port = crate::widgets::virtual_list::Port {
+        offset: 0.0,
+        height: 400.0,
+        width: 700.0,
+        content: 400.0,
+    };
+    for (lines, start) in [(3, None), (60, None), (60, Some(1000.0))] {
+        let (mut app, rt, ids) = with_projects(&["acme", "beta"]);
+        let (shown, other) = (ids[0], ids[1]);
+        for (id, n) in [(shown, 200), (other, lines)] {
+            let fake = mono_agents::harness::fake::FakeHarness::replay(Vec::new());
+            let pool = Pool::new(rt.handle().clone());
+            let wiring = crate::testing::wiring();
+            let mut v = RepoView::new(
+                id,
+                String::new(),
+                "/".into(),
+                None,
+                pool,
+                Bus::new(),
+                wiring,
+            )
+            .with_search_path("/nonexistent/bin".into())
+            .with_sessions(Arc::new(fake), session::SessionEnv::default());
+            v.model = loaded();
+            let _ = v.new_terminal();
+            let text = |i| SessionEvent::Text {
+                text: format!("line {i} of the answer"),
+            };
+            let events = (0..n).map(text).collect();
+            let header = session::model::Header::default();
+            let _ = v.session_page.seat_agent(header, None, events);
+            app.projects.insert(id, v);
+        }
+        let mut r = renderer();
+        let mut left = Left::default();
+        let tab = project(&mut app, other).session_page.model.active.unwrap();
+        let seen = repo::Msg::Session(session::Msg::Scrolled(tab, port));
+        let seen = Message::Project(other, seen);
+        apply(&mut app, &mut r, &mut left, seen);
+        left.ops.clear();
+        let cache = landed(&mut app, &mut r, &mut left, shown);
+        if start.is_some() {
+            let to = AbsoluteOffset { x: None, y: start };
+            left.ops.push(Box::new(scroll_to(list_id(&app), to)));
+        }
+        let (before, cache) = settle(&mut app, &mut r, &mut left, cache, Vec::new());
+        assert!(before.0 > 0.0, "scrolled: {before:?}");
+        let m = said(&mut app, other, 900, "a new line in the other project");
+        let (after, _) = settle(&mut app, &mut r, &mut left, cache, vec![m]);
+        assert_eq!(before, after, "{lines} lines in the other project");
+    }
 }

@@ -3,6 +3,7 @@ use super::ops::{ClipMode, FsDone, FsError, FsOp, moved, parent, within};
 use super::{Effect, ExplorerId, RepoModel};
 use crate::tabs::Tab;
 use crate::views::repo::model::Doc;
+use crate::views::repo::model::Explorer;
 use crate::views::repo::model::{Focus, WorkspaceTab};
 use crate::widgets::menu::{Key, Nav, Outcome};
 use crate::widgets::tree::Row;
@@ -69,21 +70,6 @@ impl RepoModel {
             && x.confirm_delete.is_none()
     }
 
-    fn shown_rows(&self) -> &[Row<ExplorerId>] {
-        self.explorer.doc.get().map_or(&[], |d| d.rows.as_slice())
-    }
-
-    pub(crate) fn current_dir(&self) -> String {
-        let Some(sel) = &self.explorer.selected else {
-            return String::new();
-        };
-        match self.shown_rows().iter().find(|r| r.id.path == *sel) {
-            Some(r) if r.id.dir => sel.clone(),
-            Some(_) => parent(sel).to_owned(),
-            None => String::new(),
-        }
-    }
-
     pub(in crate::views::repo::model) fn pin_file(&mut self, rel: String) -> Vec<Effect> {
         if self.live_row(&rel).is_none_or(|r| r.id.dir) {
             return Vec::new();
@@ -99,7 +85,7 @@ impl RepoModel {
         if !self.explorer_takes_keys() {
             return Vec::new();
         }
-        let rows = self.shown_rows();
+        let rows = self.explorer.shown_rows();
         let at = self
             .explorer
             .selected
@@ -185,17 +171,8 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub(in crate::views::repo::model) fn toggle_ignored(&mut self) -> Vec<Effect> {
-        vec![Effect::ShowIgnored(!self.explorer.show_ignored)]
-    }
-
-    pub(crate) fn explorer_menu_items(&self) -> Option<Vec<crate::widgets::menu::Item<Act, ()>>> {
-        let open = self.explorer.menu.as_ref()?;
-        Some(menu::items(&open.target, self.explorer.clipboard.is_some()))
-    }
-
     pub(in crate::views::repo::model) fn explorer_menu_key(&mut self, key: Key) -> Vec<Effect> {
-        let Some(items) = self.explorer_menu_items() else {
+        let Some(items) = self.explorer.explorer_menu_items() else {
             return Vec::new();
         };
         match self.menu_nav.key(key, &items) {
@@ -307,14 +284,8 @@ impl RepoModel {
         }
         self.workspace = WorkspaceTab::Explorer;
         self.explorer.notice = None;
-        let dir = self.current_dir();
+        let dir = self.explorer.current_dir();
         self.prompt(PromptKind::NewFile, dir)
-    }
-
-    pub(in crate::views::repo::model) fn prompt_edit(&mut self, text: String) {
-        if let Some(p) = &mut self.explorer.prompt {
-            p.text = text;
-        }
     }
 
     pub(in crate::views::repo::model) fn prompt_submit(&mut self) -> Vec<Effect> {
@@ -380,7 +351,7 @@ impl RepoModel {
                     for (from, to) in targets.iter().take(*moved) {
                         self.retarget(from, to);
                     }
-                    self.spend(op, *moved);
+                    self.explorer.spend(op, *moved);
                 }
                 self.explorer.notice = Some(e.to_string());
                 return fx;
@@ -395,7 +366,7 @@ impl RepoModel {
                 for (from, to) in op.cut_targets() {
                     self.retarget(&from, &to);
                 }
-                self.spend(op, paths.len());
+                self.explorer.spend(op, paths.len());
             }
             FsOp::Rename { from, .. } => {
                 if let Some(to) = &done.made {
@@ -403,7 +374,7 @@ impl RepoModel {
                 }
             }
             FsOp::Trash { path } | FsOp::Delete { path } => {
-                let next = self.neighbour(path);
+                let next = self.explorer.neighbour(path);
                 fx.extend(self.forget(path));
                 let sel = self.explorer.selected.as_deref();
                 if sel.is_none_or(|s| within(s, path)) {
@@ -423,24 +394,6 @@ impl RepoModel {
             self.explorer.selected = Some(made);
         }
         fx
-    }
-
-    fn spend(&mut self, op: &FsOp, n: usize) {
-        let FsOp::Paste {
-            paths,
-            mode: ClipMode::Cut,
-            ..
-        } = op
-        else {
-            return;
-        };
-        if self.explorer.clipboard != Some((ClipMode::Cut, paths.clone())) {
-            return;
-        }
-        self.explorer.clipboard = paths
-            .get(n..)
-            .filter(|rest| !rest.is_empty())
-            .map(|rest| (ClipMode::Cut, rest.to_vec()));
     }
 
     fn retarget(&mut self, from: &str, to: &str) {
@@ -519,6 +472,19 @@ impl RepoModel {
         }
         fx
     }
+}
+
+impl Explorer {
+    pub(crate) fn current_dir(&self) -> String {
+        let Some(sel) = &self.selected else {
+            return String::new();
+        };
+        match self.shown_rows().iter().find(|r| r.id.path == *sel) {
+            Some(r) if r.id.dir => sel.clone(),
+            Some(_) => parent(sel).to_owned(),
+            None => String::new(),
+        }
+    }
 
     fn neighbour(&self, gone: &str) -> Option<String> {
         let rows = self.shown_rows();
@@ -529,6 +495,45 @@ impl RepoModel {
             .find(|r| r.depth <= depth)
             .or_else(|| ix.checked_sub(1).and_then(|i| rows.get(i)))
             .map(|r| r.id.path.clone())
+    }
+}
+
+impl Explorer {
+    fn shown_rows(&self) -> &[Row<ExplorerId>] {
+        self.doc.get().map_or(&[], |d| d.rows.as_slice())
+    }
+
+    pub(in crate::views::repo::model) fn toggle_ignored(&mut self) -> Vec<Effect> {
+        vec![Effect::ShowIgnored(!self.show_ignored)]
+    }
+
+    pub(crate) fn explorer_menu_items(&self) -> Option<Vec<crate::widgets::menu::Item<Act, ()>>> {
+        let open = self.menu.as_ref()?;
+        Some(menu::items(&open.target, self.clipboard.is_some()))
+    }
+
+    pub(in crate::views::repo::model) fn prompt_edit(&mut self, text: String) {
+        if let Some(p) = &mut self.prompt {
+            p.text = text;
+        }
+    }
+
+    fn spend(&mut self, op: &FsOp, n: usize) {
+        let FsOp::Paste {
+            paths,
+            mode: ClipMode::Cut,
+            ..
+        } = op
+        else {
+            return;
+        };
+        if self.clipboard != Some((ClipMode::Cut, paths.clone())) {
+            return;
+        }
+        self.clipboard = paths
+            .get(n..)
+            .filter(|rest| !rest.is_empty())
+            .map(|rest| (ClipMode::Cut, rest.to_vec()));
     }
 }
 
@@ -659,7 +664,7 @@ mod tests {
         open(&mut m, Some("src/a.rs"));
         assert!(m.takes_keys(), "the menu takes the arrows");
         assert_eq!(selected(&m), Some("src/a.rs"));
-        let items = m.explorer_menu_items().unwrap();
+        let items = m.explorer.explorer_menu_items().unwrap();
         assert!(!items.is_empty());
         m.update(Msg::ExplorerPick(Act::Clip(ClipMode::Copy)));
         assert!(m.explorer.menu.is_none(), "a pick closes it");
@@ -739,7 +744,7 @@ mod tests {
     fn the_prompt_makes_entries_in_the_current_folder() {
         let mut m = explored();
         m.explorer.selected = Some("src/a.rs".into());
-        assert_eq!(m.current_dir(), "src");
+        assert_eq!(m.explorer.current_dir(), "src");
         let fx = m.update(Msg::NewFile);
         assert_eq!(kinds(&fx), ["focus"]);
         assert_eq!(m.workspace, WorkspaceTab::Explorer);
@@ -761,7 +766,7 @@ mod tests {
         assert!(m.explorer.expanded.contains("src"));
         m.update(Msg::Escape);
         m.explorer.selected = None;
-        assert_eq!(m.current_dir(), "");
+        assert_eq!(m.explorer.current_dir(), "");
         m.update(Msg::NewFile);
         assert_eq!(m.explorer.prompt.as_ref().map(|p| p.dir.as_str()), Some(""));
         m.explorer.prompt = Some(Prompt {

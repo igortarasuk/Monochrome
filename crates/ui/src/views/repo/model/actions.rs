@@ -3,7 +3,7 @@ use mono_git::state::Op;
 
 use super::{
     DiffKey, EditorInput, Effect, FoldAct, HunkOp, Input, PreviewMsg, RepoModel, Section, Tab,
-    Trigger,
+    Tabs, Trigger,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,15 +88,8 @@ impl RepoAction {
 }
 
 impl RepoModel {
-    fn file_target(&self, top: usize) -> Option<(String, u32)> {
-        match self.tabs.active() {
-            Some(Tab::File(rel)) => Some((rel.clone(), u32::try_from(top + 1).ok()?)),
-            _ => None,
-        }
-    }
-
     fn edit_target(&self, top: usize) -> Option<(String, u32)> {
-        self.file_target(top).or_else(|| self.target(top))
+        self.tabs.file_target(top).or_else(|| self.target(top))
     }
 
     pub(crate) fn available(&self, a: RepoAction, top: usize) -> bool {
@@ -119,7 +112,7 @@ impl RepoModel {
         if a.fold_act().is_some() || on_file.contains(&a) {
             return self.focused_file().is_some();
         }
-        if self.file_target(top).is_some() {
+        if self.tabs.file_target(top).is_some() {
             return a == RepoAction::CopyPath;
         }
         if !self.diff_shown() {
@@ -129,29 +122,32 @@ impl RepoModel {
         let idle = self.pending.is_none();
         match a {
             RepoAction::Stage => {
-                idle && matches!(self.selected_path(), Some((s, _)) if s != Section::Staged)
+                idle && matches!(self.diff_state.selected_path(), Some((s, _)) if s != Section::Staged)
                     && allowed.contains(&Op::Stage)
             }
             RepoAction::Unstage => {
-                idle && matches!(self.selected_path(), Some((Section::Staged, _)))
+                idle && matches!(self.diff_state.selected_path(), Some((Section::Staged, _)))
                     && allowed.contains(&Op::Unstage)
             }
             RepoAction::StageHunk => self
+                .diff_state
                 .diff
                 .get()
                 .is_some_and(|d| self.hunk_allowed(d, HunkOp::Stage)),
             RepoAction::UnstageHunk => self
+                .diff_state
                 .diff
                 .get()
                 .is_some_and(|d| self.hunk_allowed(d, HunkOp::Unstage)),
             RepoAction::CopyPath => self.edit_target(top).is_some(),
             RepoAction::OpenHere => {
-                matches!(self.selection, Some(DiffKey::Path { .. })) && self.target(top).is_some()
+                matches!(self.diff_state.selection, Some(DiffKey::Path { .. }))
+                    && self.target(top).is_some()
             }
-            RepoAction::ToggleDiffMode => self.diff.get().is_some(),
+            RepoAction::ToggleDiffMode => self.diff_state.diff.get().is_some(),
             RepoAction::OpenDiffFile => self
                 .selected_file(top)
-                .is_some_and(|f| self.open_file_refusal(f).is_none()),
+                .is_some_and(|f| self.diff_state.open_file_refusal(f).is_none()),
             RepoAction::ToggleCiJobs
             | RepoAction::FoldAtCursor
             | RepoAction::UnfoldAtCursor
@@ -172,7 +168,7 @@ impl RepoModel {
         }
         match a {
             RepoAction::Stage | RepoAction::Unstage => {
-                let Some((_, path)) = self.selected_path() else {
+                let Some((_, path)) = self.diff_state.selected_path() else {
                     return Vec::new();
                 };
                 let paths = vec![path.to_owned()];
@@ -216,7 +212,7 @@ impl RepoModel {
                 None => Vec::new(),
             },
             RepoAction::SavePreview => self.save_preview(),
-            RepoAction::LintNow => self.lint_trigger(Trigger::Palette),
+            RepoAction::LintNow => self.lint.lint_trigger(Trigger::Palette),
             RepoAction::ToggleTerminal | RepoAction::SendToTerminal => Vec::new(),
             RepoAction::FoldAtCursor
             | RepoAction::UnfoldAtCursor
@@ -238,11 +234,20 @@ impl RepoModel {
                 };
                 self.edit(group, &rel, input)
             }
-            RepoAction::ToggleDiffMode => self.set_layout(self.mode().other(), top),
+            RepoAction::ToggleDiffMode => self.set_layout(self.diff_state.mode().other(), top),
             RepoAction::OpenDiffFile => match self.selected_file(top) {
                 Some(f) => self.open_card(f, top),
                 None => Vec::new(),
             },
+        }
+    }
+}
+
+impl Tabs {
+    fn file_target(&self, top: usize) -> Option<(String, u32)> {
+        match self.active() {
+            Some(Tab::File(rel)) => Some((rel.clone(), u32::try_from(top + 1).ok()?)),
+            _ => None,
         }
     }
 }

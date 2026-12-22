@@ -10,13 +10,13 @@ fn ctx(m: &RepoModel) -> Ctx<'_> {
     Ctx {
         l: Look::DEFAULT,
         m,
-        doc: m.diff.get().unwrap(),
-        mode: m.mode(),
-        generation: m.diff.generation(),
+        doc: m.diff_state.diff.get().unwrap(),
+        mode: m.diff_state.mode(),
+        generation: m.diff_state.diff.generation(),
         action: m.hunk_label(),
         file_act: Some(("Stage file", RepoAction::Stage)),
         marks: None,
-        cols: columns(Look::DEFAULT, None, m.mode()),
+        cols: columns(Look::DEFAULT, None, m.diff_state.mode()),
         width: None,
         review: None,
         wrap: None,
@@ -95,7 +95,7 @@ fn a_paired_line_tints_its_word_span_and_a_match() {
 fn every_row_of_both_layouts_draws() {
     let mut m = gaps();
     for mode in [Mode::Mirror, Mode::Stacked] {
-        m.diff_tabs.default = mode;
+        m.diff_state.diff_tabs.default = mode;
         let c = ctx(&m);
         for r in 0..c.doc.len(mode) {
             let mut ui = simulator(row_view(c, r));
@@ -184,7 +184,7 @@ fn a_card_header_folds_stages_and_opens_its_file() {
 fn a_commits_card_has_its_author_and_open_file_is_greyed() {
     let mut m = loaded();
     let key = DiffKey::Commit("ab".repeat(20));
-    m.selection = Some(key.clone());
+    m.diff_state.selection = Some(key.clone());
     let files = mono_git::parse::diff::parse_diff(GAPS).unwrap();
     let card = CommitCard {
         id: "ab".repeat(20),
@@ -305,7 +305,7 @@ fn the_hunk_action_shows_on_an_excerpts_first_row() {
 fn the_find_bar_counts_steps_and_closes() {
     let mut m = gaps();
     m.update(model::Msg::DiffView(DiffMsg::Find(FindAct::Open)));
-    let find = &m.diff_tabs.find;
+    let find = &m.diff_state.diff_tabs.find;
     let mut ui = simulator(find_bar(Look::DEFAULT, find, Mode::Mirror, 3));
     assert!(ui.find("Find in diff").is_ok());
     let act = |g: Ui| click(find_bar(Look::DEFAULT, find, Mode::Mirror, 3), &ph(g));
@@ -334,7 +334,7 @@ fn the_find_bar_counts_steps_and_closes() {
             .find("searching…")
             .is_ok()
     );
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     f.hits = Some(Arc::new(diff::search(&d, "changed", 1)));
     assert!(
         simulator(find_bar(Look::DEFAULT, &f, Mode::Mirror, 0))
@@ -452,7 +452,7 @@ pub(super) fn view_over(m: RepoModel) -> (RepoView, tokio::runtime::Runtime) {
 fn the_find_box_sends_what_is_typed() {
     let mut m = gaps();
     m.update(model::Msg::DiffView(DiffMsg::Find(FindAct::Open)));
-    let find = &m.diff_tabs.find;
+    let find = &m.diff_state.diff_tabs.find;
     let mut ui = simulator(find_bar(Look::DEFAULT, find, Mode::Mirror, 0));
     ui.click("Find in diff").unwrap();
     ui.typewrite("c");
@@ -470,9 +470,9 @@ fn the_find_box_sends_what_is_typed() {
 fn a_pane_with_find_hits_marks_its_rows_and_the_popup_is_drawn() {
     let mut m = gaps();
     m.update(model::Msg::DiffView(DiffMsg::Find(FindAct::Open)));
-    let d = m.diff.get().unwrap().clone();
-    m.diff_tabs.find.query = "changed".into();
-    m.diff_tabs.find.hits = Some(Arc::new(diff::search(&d, "changed", 1)));
+    let d = m.diff_state.diff.get().unwrap().clone();
+    m.diff_state.diff_tabs.find.query = "changed".into();
+    m.diff_state.diff_tabs.find.hits = Some(Arc::new(diff::search(&d, "changed", 1)));
     let (v, _rt) = view_over(m);
     let mut ui = simulator(v.diff_pane(Look::DEFAULT));
     assert!(ui.find("2 matches").is_ok());
@@ -906,7 +906,7 @@ struct Measured {
 }
 
 fn measure(m: &RepoModel, l: Look, mode: Mode, width: f32, (ix, run): (usize, usize)) -> Measured {
-    let base = m.diff.get().unwrap();
+    let base = m.diff_state.diff.get().unwrap();
     let r = row_of(base, mode, ix);
     let left = matches!(base.rows(mode)[r], Row::Pair { left: Some(c), .. } if c.line == ix);
     let clip = if left { (width - 1.0) / 2.0 } else { width };
@@ -957,7 +957,7 @@ fn measured(raw: &[u8], monos: &[f32], width: f32) -> Vec<(String, Measured)> {
         unstaged_key(),
         Ok(doc(unstaged_key(), raw, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap();
+    let d = m.diff_state.diff.get().unwrap();
     let lines: Vec<(usize, usize)> = (0..d.lines.len())
         .flat_map(|i| (0..d.lines[i].word.len()).map(move |r| (i, r)))
         .collect();
@@ -1078,8 +1078,8 @@ fn a_drag_over_diff_lines_copies_only_their_code() {
     let shown = m.shown().unwrap();
     let geo = || Geo {
         look: l,
-        doc: m.diff.get().unwrap(),
-        mode: m.mode(),
+        doc: m.diff_state.diff.get().unwrap(),
+        mode: m.diff_state.mode(),
         shown: shown.clone(),
         extra: Vec::new(),
         pitch: l.row_h(),

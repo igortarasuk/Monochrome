@@ -137,11 +137,11 @@ fn a_restored_session_opens_its_tab_ready_to_resume_in_its_folder() {
         .expect("a tab for the session");
     let a = v.session_page.model.agent(tab).unwrap();
     assert_eq!(
-        a.resume_id.as_deref(),
+        a.origin.resume_id.as_deref(),
         Some(CONVERSATION),
         "--resume target"
     );
-    assert_eq!(a.cwd.as_deref(), Some(cwd.as_path()));
+    assert_eq!(a.origin.cwd.as_deref(), Some(cwd.as_path()));
     assert_eq!(
         v.session_page.model.tab(tab).map(|t| t.title.as_str()),
         Some("Release notes draft")

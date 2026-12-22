@@ -24,30 +24,44 @@ use crate::views::repo::model::{self as repo_model};
 use crate::views::repo::{self, RepoView};
 use crate::views::settings::SettingsView;
 use crate::wiring::AgentWiring;
+use background::Background;
 use bus::BusHandle;
+use carried::Carried;
+use code_prefs::CodePrefs;
+use profile_state::ProfileState;
+use sides::Sides;
 use strip::StripState;
+use tab_strip::TabStrip;
+use window_state::WindowState;
 
 mod actions;
 mod alerts;
 mod asks;
+mod background;
 mod boot;
 mod bus;
+mod carried;
 mod chords;
+mod code_prefs;
 mod dispatch;
 mod frame;
 mod monos;
 mod profile;
+mod profile_state;
 mod quick;
 mod quit;
 mod rail;
 mod refreshers;
 mod repos;
 mod settings;
+mod sides;
 mod strip;
+mod tab_strip;
 mod titlebar;
 mod tray;
 mod view;
 mod window;
+mod window_state;
 
 pub use boot::run;
 
@@ -124,9 +138,7 @@ enum Overlay {
 }
 
 struct App {
-    main: Option<iced::window::Id>,
-    popup: Option<(iced::window::Id, usize)>,
-    tray: tray::Tray,
+    window_state: WindowState,
     bus: BusHandle,
     agents: AgentWiring,
     pool: Pool,
@@ -134,53 +146,22 @@ struct App {
     pages: Pages,
     open: Vec<Page>,
     loose: Tabs,
-    panes: Panes,
-    splitter: Splitter,
-    width: layout::Saved,
-    rail_splitter: Splitter,
-    rail_width: layout::Saved,
-    show_ignored: bool,
-    ignored: layout::Saved,
-    window_profile_write: layout::Saved,
-    diff_wrap: bool,
-    wrap_top: Option<(RepoId, usize)>,
+    sides: Sides,
+    code_prefs: CodePrefs,
+    profiles: ProfileState,
     overlay: Option<Overlay>,
     palette: Palette,
     hud: Hud,
     rail: ProjectsView,
     projects: HashMap<RepoId, RepoView>,
-    window_profile: Option<String>,
     alerts: alerts::Alerts,
-    pages_profile: Option<String>,
-    leases_sent: Vec<(String, String)>,
-    profile_menu: bool,
     settings: SettingsView,
     quick: views::quick::QuickView,
     look: Look,
-    focused: bool,
-    trailing: mono_core::settings::TrailingNewline,
-    inline_blame: bool,
-    diff_layout: mono_core::settings::DiffLayout,
-    soft_wrap: bool,
-    modifiers: keyboard::Modifiers,
-    quit: Option<bool>,
-    tab_hover: Option<(strip::TabSlot, Tab)>,
-    reveal: Option<(RepoId, String)>,
-    handoff: Option<views::calendar::model::detail::Handoff>,
-    mono_handoff: Option<views::monos::page::Handoff>,
-    runners: RunnerFor,
-    refresh: Option<refresher::Period>,
-    refresher: Refresher,
-    pipeline_cache: Arc<PipelineCache>,
-    pipelines: Pipelines,
-    pipeline_refresher: Refresher,
-    diag_cache: Arc<DiagnosticsCache>,
-    lints: Lints,
-    lint_cancel: Arc<AtomicBool>,
+    tab_strip: TabStrip,
+    carried: Carried,
+    background: Background,
     zone: mono_core::zone::LocalZone,
-    strip_menu: Option<strip::StripMenu>,
-    strips: HashMap<(RepoId, u32), StripState>,
-    strip_sig: strip::StripSig,
 }
 
 fn keyed(id: RepoId, task: Task<repo::Msg>) -> Task<Message> {
@@ -267,8 +248,8 @@ impl App {
             task = Task::batch([task, again]);
         }
         let sig = self.strip_signature();
-        if sig != self.strip_sig {
-            self.strip_sig = sig;
+        if sig != self.tab_strip.strip_sig {
+            self.tab_strip.strip_sig = sig;
             task = Task::batch([task, self.reveal_tabs()]);
         }
         let staged = self
@@ -294,14 +275,14 @@ impl App {
             self.sync_alerts(),
             self.sync_tray(),
         ]);
-        if self.pages_profile != self.window_profile() {
+        if self.profiles.pages_profile != self.window_profile() {
             task = Task::batch([task, self.profile_pages()]);
         }
         task = Task::batch([task, self.sync_place(), self.spread_leases()]);
-        if let Some((slot, tab)) = &self.tab_hover
+        if let Some((slot, tab)) = &self.tab_strip.tab_hover
             && self.tab_at(*slot).as_ref() != Some(tab)
         {
-            self.tab_hover = None;
+            self.tab_strip.tab_hover = None;
         }
         task
     }
@@ -323,7 +304,7 @@ impl App {
         if self.projects.values().any(|v| v.holding().is_some()) {
             subs.push(iced::event::listen_with(dictation_release));
         }
-        if self.splitter.dragging() || self.rail_splitter.dragging() {
+        if self.sides.splitter.dragging() || self.sides.rail_splitter.dragging() {
             subs.push(iced::event::listen_with(window::drag_event));
         }
         Subscription::batch(subs)

@@ -27,7 +27,7 @@ fn yes(m: &mut RepoModel) -> Vec<Effect> {
 fn with(m: &mut RepoModel, snap: Snapshot) {
     let snap = Arc::new(snap);
     m.update(Msg::Changed(snap.clone()));
-    let tree = super::super::tree_doc(&snap, &m.collapsed, m.changes_layout);
+    let tree = super::super::tree_doc(&snap, &m.changes.collapsed, m.changes.changes_layout);
     m.update(Msg::Tree(snap.generation, Arc::new(tree)));
 }
 
@@ -51,7 +51,7 @@ fn each_kind_stages_unstages_or_asks_before_a_discard() {
     m.pending = None;
     assert!(act(&mut m, Section::Untracked, "notes.txt", FileAct::Discard).is_empty());
     assert_eq!(
-        m.discard_ask.as_ref().unwrap().text,
+        m.changes.discard_ask.as_ref().unwrap().text,
         "Delete notes.txt? This cannot be undone"
     );
     let fx = yes(&mut m);
@@ -59,11 +59,11 @@ fn each_kind_stages_unstages_or_asks_before_a_discard() {
         matches!(&fx[..], [Effect::PanelOp(_, _, OpRequest::Discard { paths })] if paths == &["notes.txt"]),
         "{fx:?}"
     );
-    assert!(m.discard_ask.is_none());
+    assert!(m.changes.discard_ask.is_none());
     m.pending = None;
     act(&mut m, Section::Unstaged, "letters.txt", FileAct::Discard);
     assert_eq!(
-        m.discard_ask.as_ref().unwrap().text,
+        m.changes.discard_ask.as_ref().unwrap().text,
         "Discard changes to letters.txt? This cannot be undone"
     );
     let generation = m.latest();
@@ -72,7 +72,7 @@ fn each_kind_stages_unstages_or_asks_before_a_discard() {
         yes: false,
     });
     assert!(
-        no.is_empty() && m.discard_ask.is_none(),
+        no.is_empty() && m.changes.discard_ask.is_none(),
         "a no runs nothing"
     );
     assert_eq!(FileAct::toggle(Section::Staged), FileAct::Unstage);
@@ -91,7 +91,7 @@ fn a_refused_act_says_why_and_runs_nothing() {
     assert!(why(&m, Section::Unstaged, FileAct::Unstage).starts_with("Unstage:"));
     assert!(act(&mut m, Section::Staged, "src/a.rs", FileAct::Discard).is_empty());
     assert!(m.notice().unwrap().contains("unstage it first"));
-    assert!(m.discard_ask.is_none());
+    assert!(m.changes.discard_ask.is_none());
     let mut s = (*at(2)).clone();
     s.conflicted = vec![Conflict {
         path: "c.txt".into(),
@@ -150,7 +150,7 @@ fn a_press_of_an_older_snapshot_or_tree_acts_on_nothing() {
     assert!(m.update(press).is_empty());
     assert_eq!(m.notice(), Some(MOVED));
     assert!(act(&mut m, Section::Unstaged, "letters.txt", FileAct::Stage).is_empty());
-    let tree = super::super::tree_doc(&at(2), &m.collapsed, Layout::Tree);
+    let tree = super::super::tree_doc(&at(2), &m.changes.collapsed, Layout::Tree);
     m.update(Msg::Tree(2, Arc::new(tree)));
     assert!(act(&mut m, Section::Unstaged, "gone.txt", FileAct::Stage).is_empty());
     assert!(!act(&mut m, Section::Unstaged, "letters.txt", FileAct::Stage).is_empty());
@@ -160,15 +160,15 @@ fn a_press_of_an_older_snapshot_or_tree_acts_on_nothing() {
 fn a_discard_question_belongs_to_its_snapshot() {
     let mut m = loaded();
     act(&mut m, Section::Unstaged, "letters.txt", FileAct::Discard);
-    let asked = m.discard_ask.as_ref().unwrap().generation;
+    let asked = m.changes.discard_ask.as_ref().unwrap().generation;
     m.update(Msg::Changed(at(2)));
-    assert!(m.discard_ask.is_none(), "a newer snapshot drops it");
+    assert!(m.changes.discard_ask.is_none(), "a newer snapshot drops it");
     let fx = m.update(Msg::ConfirmDiscard {
         generation: asked,
         yes: true,
     });
     assert!(fx.is_empty());
-    let tree = super::super::tree_doc(&at(2), &m.collapsed, Layout::Tree);
+    let tree = super::super::tree_doc(&at(2), &m.changes.collapsed, Layout::Tree);
     m.update(Msg::Tree(2, Arc::new(tree)));
     act(&mut m, Section::Unstaged, "letters.txt", FileAct::Discard);
     let fx = m.update(Msg::ConfirmDiscard {
@@ -197,7 +197,7 @@ fn stage_all_and_discard_all_take_every_unstaged_and_untracked_file() {
     });
     assert!(fx.is_empty());
     assert_eq!(
-        m.discard_ask.as_ref().unwrap().text,
+        m.changes.discard_ask.as_ref().unwrap().text,
         "Discard 2 changes? This cannot be undone"
     );
     assert!(
@@ -245,10 +245,10 @@ fn the_tree_takes_space_delete_and_enter_once_a_row_was_pressed() {
     m.pending = None;
     m.update(Msg::ChangesKey(ChangesKey::Discard));
     assert!(
-        m.discard_ask.is_some() && !m.changes_takes_keys(),
+        m.changes.discard_ask.is_some() && !m.changes_takes_keys(),
         "the question has them"
     );
-    m.discard_ask = None;
+    m.changes.discard_ask = None;
     m.update(Msg::ChangesKey(ChangesKey::Open));
     assert!(m.tabs.shows(&Tab::Diff(key)));
     m.update(Msg::ChangesBlur);
@@ -269,7 +269,7 @@ fn the_tree_takes_space_delete_and_enter_once_a_row_was_pressed() {
 #[test]
 fn the_layout_flips_between_tree_and_list_and_reads_the_tree_again() {
     let mut m = loaded();
-    assert_eq!(m.changes_layout, Layout::Tree);
+    assert_eq!(m.changes.changes_layout, Layout::Tree);
     let fx = m.update(Msg::ChangesLayout);
     assert!(
         matches!(&fx[..], [Effect::LoadTree(_, _, Layout::List)]),
@@ -303,9 +303,12 @@ fn the_combined_tab_is_drawn_only_for_its_generation() {
             .any(|e| matches!(e, Effect::LoadDiff(2, DiffKey::Changes)))
     );
     m.update(Msg::Diff(1, DiffKey::Changes, Ok(all_doc())));
-    assert!(m.diff.get().is_none(), "generation 1 is never drawn");
+    assert!(
+        m.diff_state.diff.get().is_none(),
+        "generation 1 is never drawn"
+    );
     m.update(Msg::Diff(2, DiffKey::Changes, Ok(all_doc())));
-    assert_eq!(m.diff.generation(), 2);
+    assert_eq!(m.diff_state.diff.generation(), 2);
     assert_eq!(m.file_place(0), Some((1, 1)));
     m.update(Msg::Changed(at(3)));
     let press = Msg::FileAct {
@@ -325,7 +328,7 @@ fn stage_and_discard_hold_the_panel_lock_until_a_snapshot_shows_them() {
     assert!(matches!(&fx[..], [Effect::PanelOp(..)]), "{fx:?}");
     assert!(m.pending.is_some(), "a stage holds index.lock");
     assert!(act(&mut m, Section::Untracked, "notes.txt", FileAct::Discard).is_empty());
-    assert!(m.discard_ask.is_none());
+    assert!(m.changes.discard_ask.is_none());
     assert!(m.notice().is_some_and(|n| n.contains("running")));
     m.update(Msg::PanelEnd(super::super::OpEnd::Done));
     assert!(m.pending.is_some());
@@ -365,7 +368,7 @@ fn an_intent_to_add_file_is_asked_about_as_a_delete() {
     );
     with(&mut m, s);
     act(&mut m, Section::Unstaged, "src/new.rs", FileAct::Discard);
-    let ask = m.discard_ask.as_ref().unwrap();
+    let ask = m.changes.discard_ask.as_ref().unwrap();
     assert_eq!(ask.text, "Delete new.rs? This cannot be undone");
     assert!(!ask.all, "one file keeps its refusals");
     assert!(matches!(
@@ -382,7 +385,7 @@ fn a_discard_all_that_skipped_paths_names_them() {
         generation: g,
         act: AllAct::Discard,
     });
-    assert!(m.discard_ask.as_ref().unwrap().all);
+    assert!(m.changes.discard_ask.as_ref().unwrap().all);
     assert!(!yes(&mut m).is_empty());
     let left: Vec<String> = ["nested/", "vendor", "a/", "b/", "c/"]
         .iter()

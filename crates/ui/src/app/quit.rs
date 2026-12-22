@@ -15,6 +15,7 @@ impl App {
             .flat_map(|v| {
                 let name = v.name().to_owned();
                 v.model
+                    .editors
                     .dirty_files()
                     .into_iter()
                     .map(move |rel| format!("{name}/{rel}"))
@@ -36,9 +37,9 @@ impl App {
 
     pub(super) fn end(&mut self) -> Task<Message> {
         self.pages.quit();
-        self.refresher.stop();
-        self.pipeline_refresher.stop();
-        self.lint_cancel.store(true, Ordering::SeqCst);
+        self.background.refresher.stop();
+        self.background.pipeline_refresher.stop();
+        self.background.lint_cancel.store(true, Ordering::SeqCst);
         let ends: Vec<_> = self
             .projects
             .values()
@@ -56,7 +57,7 @@ impl App {
     }
 
     pub(super) fn close_requested(&mut self) -> Task<Message> {
-        if self.tray.is_up() && self.quit.is_none() {
+        if self.window_state.tray.is_up() && self.window_state.quit.is_none() {
             return self.close_to_tray();
         }
         self.quit_requested()
@@ -66,8 +67,8 @@ impl App {
         if self.dirty_files().is_empty() {
             return self.exit();
         }
-        if self.quit.is_none() {
-            self.quit = Some(false);
+        if self.window_state.quit.is_none() {
+            self.window_state.quit = Some(false);
         }
         self.ensure_main(Task::none())
     }
@@ -75,12 +76,12 @@ impl App {
     pub(super) fn quit_answer(&mut self, a: repo_model::Answer) -> Task<Message> {
         match a {
             repo_model::Answer::Cancel => {
-                self.quit = None;
+                self.window_state.quit = None;
                 Task::none()
             }
             repo_model::Answer::Discard => self.exit(),
             repo_model::Answer::Save => {
-                self.quit = Some(true);
+                self.window_state.quit = Some(true);
                 let saves = Task::batch(self.projects.iter_mut().map(|(id, v)| {
                     let id = *id;
                     v.apply(repo_model::Msg::SaveAll)
@@ -92,14 +93,14 @@ impl App {
     }
 
     pub(super) fn quit_progress(&mut self) -> Task<Message> {
-        if self.quit != Some(true) {
+        if self.window_state.quit != Some(true) {
             return Task::none();
         }
         if self.dirty_files().is_empty() {
             return self.exit();
         }
-        if !self.projects.values().any(|v| v.model.saving_any()) {
-            self.quit = Some(false);
+        if !self.projects.values().any(|v| v.model.editors.saving_any()) {
+            self.window_state.quit = Some(false);
         }
         Task::none()
     }

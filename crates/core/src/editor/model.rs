@@ -20,6 +20,20 @@ use super::wrap::{self, Row, RowCache, Wrap};
 use crate::settings::TrailingNewline;
 use crate::syntax::{self, Comment, FoldRange, Lang, Span, Symbol};
 
+mod base_diff;
+mod disk_state;
+mod save_state;
+mod saving;
+mod syntax_state;
+mod text_format;
+
+use base_diff::BaseDiff;
+use disk_state::DiskState;
+use save_state::SaveState;
+pub use saving::{CheckEnd, CheckJob, Checked, SaveDone, SaveError, SaveJob};
+use syntax_state::SyntaxState;
+use text_format::TextFormat;
+
 static NEXT_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 const MARGIN: usize = 100;
@@ -124,43 +138,17 @@ struct Hunks {
 pub struct EditorModel {
     instance: u64,
     doc: Document,
-    encoding: Encoding,
-    eol: LineEnding,
-    indent: Indent,
-    lang: Option<Lang>,
-    opened: Encoding,
-    disk_format: (Encoding, LineEnding),
-    lossless: bool,
+    text_format: TextFormat,
+    syntax_state: SyntaxState,
     epoch: u64,
-    saved_step: u64,
-    tree: Option<Tree>,
-    tree_version: u64,
-    pending: Vec<(u64, InputEdit)>,
-    parsing: bool,
-    highlights: Option<Highlights>,
-    symbols: Option<Symbols>,
+    save_state: SaveState,
     minimap: Option<Minimap>,
     mapping: bool,
-    base: Option<(u64, Arc<str>)>,
-    committed_base: Option<Arc<str>>,
-    committed_seq: u64,
-    hunks: Option<Hunks>,
-    diffing: bool,
+    base_diff: BaseDiff,
     brackets: Option<(usize, usize)>,
-    disk: Option<DiskStamp>,
-    saving: Option<u64>,
-    save_again: bool,
-    trailing: TrailingNewline,
-    seen: Option<DiskStamp>,
-    unreadable: bool,
-    force: bool,
-    checked_at: u64,
-    external: External,
+    disk_state: DiskState,
     folds: Folds,
     folds_at: Option<u64>,
-    unsaved: Vec<(u64, InputEdit)>,
-    unsaved_lost: bool,
-    save_version: Option<u64>,
     loading: Option<Progress>,
 }
 
@@ -309,16 +297,6 @@ impl HunkJob {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct SaveJob {
-    text: Rope,
-    encoding: Encoding,
-    eol: LineEnding,
-    step: u64,
-    expect: Option<DiskStamp>,
-    force: bool,
-}
-
 #[derive(Debug)]
 pub enum Opened {
     Text {
@@ -335,172 +313,6 @@ pub enum Taken {
     Binary(Binary),
     Failed(LoadError),
     Stale,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum SaveError {
-    #[error("changed on disk since it was opened: not overwritten")]
-    ChangedOnDisk,
-    #[error("{0}")]
-    Failed(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SaveDone {
-    step: u64,
-    format: (Encoding, LineEnding),
-    outcome: Result<DiskStamp, SaveError>,
-}
-
-impl SaveJob {
-    pub fn run(self, path: &Path) -> SaveDone {
-        let outcome = (|| {
-            if let Some(why) = unencodable(&self.text, self.encoding) {
-                return Err(SaveError::Failed(why));
-            }
-            if !self.force {
-                if matches!(stamp_file(path), Err(LoadError::NotRegular)) {
-                    return Err(SaveError::ChangedOnDisk);
-                }
-                let now = stamp_now(path).map_err(SaveError::Failed)?;
-                if now.is_some() && now != self.expect {
-                    return Err(SaveError::ChangedOnDisk);
-                }
-            }
-            let mut stamp = None;
-            write_atomic(path, |out| {
-                let mut w = Stamping::new(out);
-                encode_to(&self.text, self.encoding, self.eol, &mut w)?;
-                stamp = Some(w.stamp.finish());
-                Ok(())
-            })
-            .map_err(|e| SaveError::Failed(format!("{}: {e}", path.display())))?;
-            stamp.ok_or_else(|| SaveError::Failed("nothing was written".into()))
-        })();
-        SaveDone {
-            step: self.step,
-            format: (self.encoding, self.eol),
-            outcome,
-        }
-    }
-
-    pub fn lost(&self) -> SaveDone {
-        SaveDone {
-            step: self.step,
-            format: (self.encoding, self.eol),
-            outcome: Err(SaveError::Failed("the save stopped".into())),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct CheckJob {
-    generation: u64,
-    expect: Option<DiskStamp>,
-    reload: bool,
-    text: Rope,
-    version: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Fresh {
-    format: Format,
-    patch: Option<(Range<usize>, String)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Disk {
-    Gone,
-    Read(DiskStamp, Option<Result<Fresh, LoadError>>),
-    Failed(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CheckEnd {
-    Done,
-    Refused(String),
-    Again { reload: bool },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Checked {
-    generation: u64,
-    reload: bool,
-    version: u64,
-    disk: Disk,
-}
-
-impl CheckJob {
-    pub fn run(self, path: &Path) -> Checked {
-        let gone = |e: &LoadError| matches!(e, LoadError::Io(_)) && !path.exists();
-        let disk = match stamp_file(path) {
-            Ok(stamp) if Some(stamp) == self.expect => Disk::Read(stamp, None),
-            Ok(stamp) => match read_text(path) {
-                Ok((text, format, read)) => Disk::Read(
-                    read,
-                    Some(Ok(Fresh {
-                        patch: reload_patch(&self.text, &text),
-                        format,
-                    })),
-                ),
-                Err(e) if gone(&e) => Disk::Gone,
-                Err(LoadError::Binary) => Disk::Read(stamp, Some(Err(LoadError::Binary))),
-                Err(e) => Disk::Failed(e.to_string()),
-            },
-            Err(e) if gone(&e) => Disk::Gone,
-            Err(e) => Disk::Failed(e.to_string()),
-        };
-        Checked {
-            generation: self.generation,
-            reload: self.reload,
-            version: self.version,
-            disk,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reaction {
-    Ignore,
-    Same,
-    Reload,
-    Ask(External),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Facts {
-    dirty: bool,
-    saving: bool,
-    known: Option<DiskStamp>,
-    now: Option<DiskStamp>,
-    decodable: bool,
-    asked: bool,
-}
-
-fn decide(f: Facts) -> Reaction {
-    if f.saving {
-        Reaction::Ignore
-    } else if f.now == f.known {
-        Reaction::Same
-    } else if f.now.is_none() {
-        Reaction::Ask(External::Deleted)
-    } else if f.decodable && (f.asked || !f.dirty) {
-        Reaction::Reload
-    } else {
-        Reaction::Ask(External::Changed)
-    }
-}
-
-fn trailing_fix(text: &Rope, policy: TrailingNewline) -> Option<(Range<usize>, String)> {
-    let n = text.len_chars();
-    match policy {
-        TrailingNewline::Keep => None,
-        TrailingNewline::Ensure => (n > 0 && text.char(n - 1) != '\n').then(|| (n..n, "\n".into())),
-        TrailingNewline::Strip => {
-            let k = (0..n).rev().take_while(|i| text.char(*i) == '\n').count();
-            (k > 0).then(|| (n - k..n, String::new()))
-        }
-    }
 }
 
 fn encoding_name(e: Encoding) -> String {
@@ -530,7 +342,7 @@ impl EditorModel {
         };
         let progress = rest.as_ref().map(Loader::progress);
         let mut model = Self::from_text(&text, format, rel, progress);
-        model.disk = stamp;
+        model.disk_state.disk = stamp;
         let rest = rest.map(|mut l| {
             l.id = model.instance;
             l
@@ -578,44 +390,54 @@ impl EditorModel {
         let indent = detect_indent(doc.text());
         let mut model = Self {
             instance: NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            lang,
-            encoding: f.encoding,
-            eol: f.eol,
-            opened: f.encoding,
-            disk_format: (f.encoding, f.eol),
-            indent,
-            lossless: f.lossless,
+            syntax_state: SyntaxState {
+                lang,
+                tree: None,
+                tree_version: 0,
+                pending: Vec::new(),
+                parsing: false,
+                highlights: None,
+                symbols: None,
+            },
+            text_format: TextFormat {
+                encoding: f.encoding,
+                eol: f.eol,
+                opened: f.encoding,
+                disk_format: (f.encoding, f.eol),
+                indent,
+                lossless: f.lossless,
+            },
             epoch: 0,
-            saved_step: doc.step_id(),
+            save_state: SaveState {
+                saved_step: doc.step_id(),
+                saving: None,
+                save_again: false,
+                trailing: TrailingNewline::Keep,
+                unsaved: Vec::new(),
+                unsaved_lost: false,
+                save_version: None,
+            },
             doc,
-            tree: None,
-            tree_version: 0,
-            pending: Vec::new(),
-            parsing: false,
-            highlights: None,
-            symbols: None,
             minimap: None,
             mapping: false,
-            base: None,
-            committed_base: None,
-            committed_seq: 0,
-            hunks: None,
-            diffing: false,
+            base_diff: BaseDiff {
+                base: None,
+                committed_base: None,
+                committed_seq: 0,
+                hunks: None,
+                diffing: false,
+            },
             brackets: None,
-            disk: None,
-            saving: None,
-            save_again: false,
-            trailing: TrailingNewline::Keep,
-            seen: None,
-            unreadable: false,
-            force: false,
-            checked_at: 0,
-            external: External::None,
+            disk_state: DiskState {
+                disk: None,
+                seen: None,
+                unreadable: false,
+                force: false,
+                checked_at: 0,
+                external: External::None,
+            },
             folds: Folds::default(),
             folds_at: None,
-            unsaved: Vec::new(),
-            unsaved_lost: false,
-            save_version: None,
             loading,
         };
         if loading.is_none() {
@@ -630,24 +452,29 @@ impl EditorModel {
             return;
         }
         let text = self.doc.text();
-        let tree = self.lang.and_then(|l| syntax::parse(l, text, None));
-        self.folds
-            .set_ranges(syntax::ranges_of(self.lang, tree.as_ref(), text), &[]);
-        self.lang = self.lang.filter(|_| tree.is_some());
-        self.tree = tree;
-        self.tree_version = self.doc.version();
-        self.pending.clear();
+        let tree = self
+            .syntax_state
+            .lang
+            .and_then(|l| syntax::parse(l, text, None));
+        self.folds.set_ranges(
+            syntax::ranges_of(self.syntax_state.lang, tree.as_ref(), text),
+            &[],
+        );
+        self.syntax_state.lang = self.syntax_state.lang.filter(|_| tree.is_some());
+        self.syntax_state.tree = tree;
+        self.syntax_state.tree_version = self.doc.version();
+        self.syntax_state.pending.clear();
         self.folds_at = Some(self.doc.version());
     }
 
     #[cfg(test)]
     pub(crate) fn format_and_disk(&self) -> (Format, Option<DiskStamp>) {
         let f = Format {
-            encoding: self.encoding,
-            eol: self.eol,
-            lossless: self.lossless,
+            encoding: self.text_format.encoding,
+            eol: self.text_format.eol,
+            lossless: self.text_format.lossless,
         };
-        (f, self.disk)
+        (f, self.disk_state.disk)
     }
 
     pub fn loading(&self) -> Option<Progress> {
@@ -667,9 +494,9 @@ impl EditorModel {
             } => {
                 if let Some(encoding) = restart {
                     self.doc.replace_loaded(text);
-                    self.saved_step = self.doc.step_id();
-                    self.encoding = encoding;
-                    self.opened = encoding;
+                    self.save_state.saved_step = self.doc.step_id();
+                    self.text_format.encoding = encoding;
+                    self.text_format.opened = encoding;
                 } else {
                     self.doc.append_loaded(text);
                 }
@@ -678,14 +505,14 @@ impl EditorModel {
                     return Taken::Loading(progress);
                 };
                 self.loading = None;
-                self.encoding = f.encoding;
-                self.opened = f.encoding;
-                self.eol = f.eol;
-                self.disk_format = (f.encoding, f.eol);
-                self.lossless = f.lossless;
-                self.saved_step = self.doc.step_id();
-                self.disk = Some(stamp);
-                self.seen = Some(stamp);
+                self.text_format.encoding = f.encoding;
+                self.text_format.opened = f.encoding;
+                self.text_format.eol = f.eol;
+                self.text_format.disk_format = (f.encoding, f.eol);
+                self.text_format.lossless = f.lossless;
+                self.save_state.saved_step = self.doc.step_id();
+                self.disk_state.disk = Some(stamp);
+                self.disk_state.seen = Some(stamp);
                 Taken::Done
             }
             Body::Binary(b) => {
@@ -701,7 +528,7 @@ impl EditorModel {
 
     fn stop_loading(&mut self) {
         self.loading = None;
-        self.lossless = false;
+        self.text_format.lossless = false;
     }
 
     pub fn doc(&self) -> &Document {
@@ -709,50 +536,47 @@ impl EditorModel {
     }
 
     pub fn indent(&self) -> Indent {
-        self.indent
+        self.text_format.indent
     }
 
     pub fn read_only(&self) -> bool {
-        !self.lossless || self.loading.is_some()
+        !self.text_format.lossless || self.loading.is_some()
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.doc.step_id() != self.saved_step || (self.encoding, self.eol) != self.disk_format
-    }
-
-    pub fn saving(&self) -> bool {
-        self.saving.is_some()
+        self.doc.step_id() != self.save_state.saved_step
+            || (self.text_format.encoding, self.text_format.eol) != self.text_format.disk_format
     }
 
     pub fn lang(&self) -> Option<Lang> {
-        self.lang
+        self.syntax_state.lang
     }
 
     pub fn set_lang(&mut self, lang: Option<Lang>) {
-        if lang == self.lang {
+        if lang == self.syntax_state.lang {
             return;
         }
-        self.lang = lang;
-        self.tree = None;
-        self.pending.clear();
-        self.highlights = None;
-        self.symbols = None;
+        self.syntax_state.lang = lang;
+        self.syntax_state.tree = None;
+        self.syntax_state.pending.clear();
+        self.syntax_state.highlights = None;
+        self.syntax_state.symbols = None;
         self.minimap = None;
         self.mapping = false;
-        self.parsing = false;
+        self.syntax_state.parsing = false;
         self.folds_at = None;
         self.epoch += 1;
     }
 
     pub fn set_indent(&mut self, indent: Indent) {
-        self.indent = indent;
+        self.text_format.indent = indent;
     }
 
     pub fn set_line_ending(&mut self, crlf: bool) -> bool {
         if self.read_only() {
             return false;
         }
-        self.eol = LineEnding { crlf, mixed: false };
+        self.text_format.eol = LineEnding { crlf, mixed: false };
         true
     }
 
@@ -760,24 +584,24 @@ impl EditorModel {
         if self.read_only() {
             return false;
         }
-        self.encoding = match e {
+        self.text_format.encoding = match e {
             SaveEncoding::Utf8 => Encoding::Utf8 { bom: false },
             SaveEncoding::Utf8Bom => Encoding::Utf8 { bom: true },
-            SaveEncoding::AsOpened => self.opened,
+            SaveEncoding::AsOpened => self.text_format.opened,
         };
         true
     }
 
     pub fn encoding_name(&self) -> String {
-        encoding_name(self.encoding)
+        encoding_name(self.text_format.encoding)
     }
 
     pub fn opened_encoding_name(&self) -> String {
-        encoding_name(self.opened)
+        encoding_name(self.text_format.opened)
     }
 
     pub fn line_ending_name(&self) -> &'static str {
-        match (self.eol.mixed, self.eol.crlf) {
+        match (self.text_format.eol.mixed, self.text_format.eol.crlf) {
             (true, _) => "Mixed",
             (false, true) => "CRLF",
             (false, false) => "LF",
@@ -789,8 +613,8 @@ impl EditorModel {
     }
 
     pub fn job_lost(&mut self) {
-        self.parsing = false;
-        self.diffing = false;
+        self.syntax_state.parsing = false;
+        self.base_diff.diffing = false;
         self.mapping = false;
     }
 
@@ -799,7 +623,8 @@ impl EditorModel {
     }
 
     pub fn spans(&self, line: usize) -> &[Span] {
-        self.highlights
+        self.syntax_state
+            .highlights
             .as_ref()
             .filter(|h| h.lines.contains(&line))
             .and_then(|h| h.spans.get(line - h.lines.start))
@@ -809,8 +634,8 @@ impl EditorModel {
     pub fn highlighted(&self, visible: Range<usize>) -> bool {
         let n = self.doc.text().len_lines();
         let want = visible.start.min(n)..visible.end.min(n);
-        self.lang.is_none()
-            || self.highlights.as_ref().is_some_and(|h| {
+        self.syntax_state.lang.is_none()
+            || self.syntax_state.highlights.as_ref().is_some_and(|h| {
                 h.version == self.doc.version()
                     && h.lines.start <= want.start
                     && want.end <= h.lines.end
@@ -818,32 +643,39 @@ impl EditorModel {
     }
 
     pub fn hunks(&self) -> &[Hunk] {
-        self.hunks.as_ref().map_or(&[], |h| h.list.as_slice())
+        self.base_diff
+            .hunks
+            .as_ref()
+            .map_or(&[], |h| h.list.as_slice())
     }
 
     pub fn saved_line(&self, line: usize) -> Option<usize> {
         if !self.is_dirty() {
             return Some(line);
         }
-        if self.unsaved_lost {
+        if self.save_state.unsaved_lost {
             return None;
         }
-        self.unsaved.iter().rev().try_fold(line, |l, (_, e)| {
-            let (start, old, new) = (e.start_position, e.old_end_position, e.new_end_position);
-            if l < start.row {
-                Some(l)
-            } else if l > new.row {
-                Some(l - new.row + old.row)
-            } else if l == new.row
-                && (l > start.row || start.column == 0)
-                && new.column == 0
-                && old.column == 0
-            {
-                Some(old.row)
-            } else {
-                None
-            }
-        })
+        self.save_state
+            .unsaved
+            .iter()
+            .rev()
+            .try_fold(line, |l, (_, e)| {
+                let (start, old, new) = (e.start_position, e.old_end_position, e.new_end_position);
+                if l < start.row {
+                    Some(l)
+                } else if l > new.row {
+                    Some(l - new.row + old.row)
+                } else if l == new.row
+                    && (l > start.row || start.column == 0)
+                    && new.column == 0
+                    && old.column == 0
+                {
+                    Some(old.row)
+                } else {
+                    None
+                }
+            })
     }
 
     pub fn saved_lines(&self) -> Option<usize> {
@@ -851,10 +683,11 @@ impl EditorModel {
         if !self.is_dirty() {
             return Some(now);
         }
-        if self.unsaved_lost {
+        if self.save_state.unsaved_lost {
             return None;
         }
         let grown: i64 = self
+            .save_state
             .unsaved
             .iter()
             .map(|(_, e)| {
@@ -1061,8 +894,8 @@ impl EditorModel {
             Command::Newline => self.doc.newline(),
             Command::Backspace => self.doc.backspace(),
             Command::Delete => self.doc.delete_forward(),
-            Command::Indent => self.doc.indent(self.indent),
-            Command::Outdent => self.doc.outdent(self.indent),
+            Command::Indent => self.doc.indent(self.text_format.indent),
+            Command::Outdent => self.doc.outdent(self.text_format.indent),
             Command::Cut => self.doc.delete_selection(),
             Command::Undo => self.doc.undo(),
             Command::Redo => self.doc.redo(),
@@ -1088,7 +921,7 @@ impl EditorModel {
             }
             Command::ToggleComment => self
                 .doc
-                .toggle_comment(self.lang.map_or(Comment::None, Lang::comment)),
+                .toggle_comment(self.syntax_state.lang.map_or(Comment::None, Lang::comment)),
         };
         let changed = self.record(v0, edits);
         self.reveal_cursor();
@@ -1131,23 +964,24 @@ impl EditorModel {
     fn record(&mut self, v0: u64, edits: Vec<InputEdit>) -> bool {
         let changed = !edits.is_empty();
         if edits.len() > SHIFT_LIMIT {
-            self.highlights = None;
+            self.syntax_state.highlights = None;
         }
         self.folds.shift(&edits, edits.len() <= SHIFT_LIMIT);
         let v = v0 + 1;
-        self.unsaved
+        self.save_state
+            .unsaved
             .extend(edits.iter().enumerate().map(|(i, e)| (v + i as u64, *e)));
-        if self.unsaved.len() > UNSAVED_CAP {
-            self.unsaved.clear();
-            self.unsaved_lost = true;
+        if self.save_state.unsaved.len() > UNSAVED_CAP {
+            self.save_state.unsaved.clear();
+            self.save_state.unsaved_lost = true;
         }
         for (i, e) in edits.into_iter().enumerate() {
-            if let Some(h) = self.highlights.as_mut()
+            if let Some(h) = self.syntax_state.highlights.as_mut()
                 && !h.shift(&e)
             {
-                self.highlights = None;
+                self.syntax_state.highlights = None;
             }
-            self.pending.push((v0 + 1 + i as u64, e));
+            self.syntax_state.pending.push((v0 + 1 + i as u64, e));
         }
         self.brackets = matching_bracket(self.doc.text(), self.doc.selection().head);
         changed
@@ -1227,128 +1061,16 @@ impl EditorModel {
         Some(edits.len())
     }
 
-    pub fn external(&self) -> External {
-        self.external
-    }
-
-    pub fn check_job(&self, generation: u64, reload: bool) -> CheckJob {
-        CheckJob {
-            generation,
-            expect: self.disk,
-            reload,
-            text: self.doc.text().clone(),
-            version: self.doc.version(),
-        }
-    }
-
-    pub fn checked(&mut self, c: Checked) -> CheckEnd {
-        if self.loading.is_some() {
-            return if c.reload {
-                CheckEnd::Refused("the file is still loading".into())
-            } else {
-                CheckEnd::Done
-            };
-        }
-        if !c.reload {
-            if c.generation < self.checked_at {
-                return CheckEnd::Done;
-            }
-            self.checked_at = c.generation;
-        }
-        let (now, text) = match c.disk {
-            Disk::Gone => (None, None),
-            Disk::Read(stamp, text) => (Some(stamp), text),
-            Disk::Failed(why) => {
-                if self.saving.is_some() {
-                    return CheckEnd::Done;
-                }
-                self.unreadable = true;
-                self.external = External::Changed;
-                return if c.reload {
-                    CheckEnd::Refused(why)
-                } else {
-                    CheckEnd::Done
-                };
-            }
-        };
-        self.unreadable = false;
-        if now.is_some() && now != self.disk && text.is_none() {
-            return CheckEnd::Done;
-        }
-        let (decoded, why) = match text {
-            Some(Ok(fresh)) => (Some(fresh), None),
-            Some(Err(e)) => (None, Some(e.to_string())),
-            None => (None, None),
-        };
-        let facts = Facts {
-            dirty: self.is_dirty(),
-            saving: self.saving.is_some(),
-            known: self.disk,
-            now,
-            decodable: decoded.is_some(),
-            asked: c.reload,
-        };
-        match decide(facts) {
-            Reaction::Ignore => CheckEnd::Done,
-            Reaction::Same => {
-                self.external = External::None;
-                CheckEnd::Done
-            }
-            Reaction::Reload => match (now, decoded) {
-                (Some(_), Some(_)) if c.version != self.doc.version() => {
-                    CheckEnd::Again { reload: c.reload }
-                }
-                (Some(stamp), Some(fresh)) => {
-                    self.take_disk(stamp, fresh.format, fresh.patch);
-                    CheckEnd::Done
-                }
-                _ => CheckEnd::Done,
-            },
-            Reaction::Ask(e) => {
-                self.seen = now;
-                self.external = e;
-                match why {
-                    Some(why) if c.reload => CheckEnd::Refused(why),
-                    _ => CheckEnd::Done,
-                }
-            }
-        }
-    }
-
-    fn take_disk(&mut self, stamp: DiskStamp, d: Format, patch: Option<(Range<usize>, String)>) {
-        let v0 = self.doc.version();
-        let edits = self.doc.reload(patch);
-        self.record(v0, edits);
-        self.doc.seal();
-        self.saved_step = self.doc.step_id();
-        self.unsaved.clear();
-        self.unsaved_lost = false;
-        self.encoding = d.encoding;
-        self.opened = d.encoding;
-        self.eol = d.eol;
-        self.disk_format = (d.encoding, d.eol);
-        self.lossless = d.lossless;
-        self.disk = Some(stamp);
-        self.seen = Some(stamp);
-        self.external = External::None;
-    }
-
-    pub fn keep_mine(&mut self) {
-        self.disk = self.seen;
-        self.force = self.unreadable;
-        self.external = External::None;
-    }
-
     pub fn parse_job(&mut self, visible: Range<usize>) -> Option<ParseJob> {
-        if self.parsing || self.loading.is_some() {
+        if self.syntax_state.parsing || self.loading.is_some() {
             return None;
         }
         let version = self.doc.version();
-        let Some(lang) = self.lang else {
+        let Some(lang) = self.syntax_state.lang else {
             if self.folds_at == Some(version) {
                 return None;
             }
-            self.parsing = true;
+            self.syntax_state.parsing = true;
             return Some(ParseJob {
                 lang: None,
                 text: self.doc.text().clone(),
@@ -1363,22 +1085,23 @@ impl EditorModel {
         };
         let n = self.doc.text().len_lines();
         let want = visible.start.min(n)..visible.end.min(n);
-        let current = self.tree.is_some() && self.pending.is_empty();
+        let current = self.syntax_state.tree.is_some() && self.syntax_state.pending.is_empty();
         let highlight = !(current && self.highlighted(want.clone()));
         let head = self.doc.selection().head;
         let symbols_behind = self
+            .syntax_state
             .symbols
             .as_ref()
             .is_none_or(|s| (s.version, s.offset) != (version, head));
         if !highlight && !symbols_behind {
             return None;
         }
-        self.parsing = true;
+        self.syntax_state.parsing = true;
         Some(ParseJob {
             lang: Some(lang),
             text: self.doc.text().clone(),
-            tree: self.tree.clone(),
-            edits: self.pending.iter().map(|(_, e)| *e).collect(),
+            tree: self.syntax_state.tree.clone(),
+            edits: self.syntax_state.pending.iter().map(|(_, e)| *e).collect(),
             version,
             epoch: self.epoch,
             lines: want.start.saturating_sub(MARGIN)..want.end + MARGIN,
@@ -1390,15 +1113,16 @@ impl EditorModel {
     pub fn minimap_job(&mut self) -> Option<MinimapJob> {
         let version = self.doc.version();
         let current = self.minimap.as_ref().is_some_and(|m| m.version == version);
-        let tree_ready = self.lang.is_none() || (self.tree.is_some() && self.pending.is_empty());
+        let tree_ready = self.syntax_state.lang.is_none()
+            || (self.syntax_state.tree.is_some() && self.syntax_state.pending.is_empty());
         if self.mapping || current || !tree_ready || self.loading.is_some() {
             return None;
         }
         self.mapping = true;
         Some(MinimapJob {
-            lang: self.lang,
+            lang: self.syntax_state.lang,
             text: self.doc.text().clone(),
-            tree: self.lang.and(self.tree.clone()),
+            tree: self.syntax_state.lang.and(self.syntax_state.tree.clone()),
             version,
         })
     }
@@ -1415,20 +1139,21 @@ impl EditorModel {
 
     fn takes_symbols(&self, s: &Symbols) -> bool {
         let head = self.doc.selection().head;
-        self.symbols.as_ref().is_none_or(|old| {
+        self.syntax_state.symbols.as_ref().is_none_or(|old| {
             s.version > old.version
                 || (s.version == old.version && (s.offset == head || old.offset != head))
         })
     }
 
     pub fn hunks_key(&self) -> (u64, u64) {
-        self.hunks
+        self.base_diff
+            .hunks
             .as_ref()
             .map_or((0, 0), |h| (h.version, h.generation))
     }
 
     pub fn symbols(&self) -> Option<&Symbols> {
-        self.symbols.as_ref()
+        self.syntax_state.symbols.as_ref()
     }
 
     pub fn minimap(&self) -> Option<&Minimap> {
@@ -1439,18 +1164,22 @@ impl EditorModel {
         if p.epoch != self.epoch {
             return;
         }
-        self.parsing = false;
+        self.syntax_state.parsing = false;
         match p.tree {
-            Some(tree) if self.tree.is_none() || p.version > self.tree_version => {
-                self.tree = Some(tree);
-                self.tree_version = p.version;
-                self.pending.retain(|(v, _)| *v > p.version);
+            Some(tree)
+                if self.syntax_state.tree.is_none()
+                    || p.version > self.syntax_state.tree_version =>
+            {
+                self.syntax_state.tree = Some(tree);
+                self.syntax_state.tree_version = p.version;
+                self.syntax_state.pending.retain(|(v, _)| *v > p.version);
             }
             Some(_) => {}
-            None => self.lang = None,
+            None => self.syntax_state.lang = None,
         }
         let v = p.version;
         let later: Vec<InputEdit> = self
+            .syntax_state
             .pending
             .iter()
             .filter(|(at, _)| *at > v)
@@ -1463,16 +1192,17 @@ impl EditorModel {
             self.folds.set_ranges(folds, &later);
             self.folds_at = Some(v);
         }
-        if self.lang.is_none() {
-            self.pending.retain(|(at, _)| *at > v);
+        if self.syntax_state.lang.is_none() {
+            self.syntax_state.pending.retain(|(at, _)| *at > v);
         }
         if let Some(s) = p.symbols
             && self.takes_symbols(&s)
         {
-            self.symbols = Some(s);
+            self.syntax_state.symbols = Some(s);
         }
         if p.highlight
             && self
+                .syntax_state
                 .highlights
                 .as_ref()
                 .is_none_or(|h| p.version >= h.version)
@@ -1483,56 +1213,69 @@ impl EditorModel {
                 spans: p.spans,
             };
             let mut kept = true;
-            for (_, e) in self.pending.iter().filter(|(v, _)| *v > p.version) {
+            for (_, e) in self
+                .syntax_state
+                .pending
+                .iter()
+                .filter(|(v, _)| *v > p.version)
+            {
                 kept = kept && h.shift(e);
             }
-            self.highlights = kept.then_some(h);
+            self.syntax_state.highlights = kept.then_some(h);
         }
     }
 
     pub fn set_base(&mut self, generation: u64, base: Option<String>) {
-        if self.base.as_ref().is_some_and(|(g, _)| generation < *g) {
+        if self
+            .base_diff
+            .base
+            .as_ref()
+            .is_some_and(|(g, _)| generation < *g)
+        {
             return;
         }
         if let Some(b) = base {
-            self.base = Some((generation, b.into()));
+            self.base_diff.base = Some((generation, b.into()));
         } else {
-            self.base = None;
-            self.hunks = None;
+            self.base_diff.base = None;
+            self.base_diff.hunks = None;
         }
     }
 
     pub fn set_committed_base(&mut self, base: Option<String>) {
-        if self.committed_base.as_deref() == base.as_deref() {
+        if self.base_diff.committed_base.as_deref() == base.as_deref() {
             return;
         }
-        self.committed_base = base.map(Into::into);
-        self.committed_seq += 1;
+        self.base_diff.committed_base = base.map(Into::into);
+        self.base_diff.committed_seq += 1;
     }
 
     pub fn committed_key(&self) -> u64 {
-        self.hunks.as_ref().map_or(0, |h| h.seq)
+        self.base_diff.hunks.as_ref().map_or(0, |h| h.seq)
     }
 
     pub fn committed_hunks(&self) -> &[Hunk] {
-        self.hunks.as_ref().map_or(&[], |h| h.committed.as_slice())
+        self.base_diff
+            .hunks
+            .as_ref()
+            .map_or(&[], |h| h.committed.as_slice())
     }
 
     pub fn hunk_job(&mut self) -> Option<HunkJob> {
-        let (generation, base) = self.base.clone()?;
+        let (generation, base) = self.base_diff.base.clone()?;
         let version = self.doc.version();
-        let seq = self.committed_seq;
-        let current = self
-            .hunks
-            .as_ref()
-            .is_some_and(|h| h.version == version && h.generation == generation && h.seq == seq);
-        if self.diffing || current || self.loading.is_some() {
+        let seq = self.base_diff.committed_seq;
+        let current =
+            self.base_diff.hunks.as_ref().is_some_and(|h| {
+                h.version == version && h.generation == generation && h.seq == seq
+            });
+        if self.base_diff.diffing || current || self.loading.is_some() {
             return None;
         }
-        self.diffing = true;
+        self.base_diff.diffing = true;
         Some(HunkJob {
             base,
-            committed: self.committed_base.clone(),
+            committed: self.base_diff.committed_base.clone(),
             text: self.doc.text().clone(),
             version,
             generation,
@@ -1541,18 +1284,23 @@ impl EditorModel {
     }
 
     pub fn hunks_done(&mut self, d: HunksDone) {
-        self.diffing = false;
+        self.base_diff.diffing = false;
         let newer = self
+            .base_diff
             .hunks
             .as_ref()
             .is_none_or(|h| d.version >= h.version && d.generation >= h.generation);
-        if newer && self.base.is_some() {
-            let committed = if d.seq == self.committed_seq {
+        if newer && self.base_diff.base.is_some() {
+            let committed = if d.seq == self.base_diff.committed_seq {
                 d.committed
             } else {
-                self.hunks.take().map(|h| h.committed).unwrap_or_default()
+                self.base_diff
+                    .hunks
+                    .take()
+                    .map(|h| h.committed)
+                    .unwrap_or_default()
             };
-            self.hunks = Some(Hunks {
+            self.base_diff.hunks = Some(Hunks {
                 version: d.version,
                 generation: d.generation,
                 list: d.list,
@@ -1560,63 +1308,6 @@ impl EditorModel {
                 seq: d.seq,
             });
         }
-    }
-
-    pub fn save_job(&mut self, policy: TrailingNewline) -> Result<Option<SaveJob>, String> {
-        if self.loading.is_some() {
-            return Err("the file is still loading".into());
-        }
-        if self.read_only() {
-            return Err("read-only: the file's bytes would not survive a save".into());
-        }
-        self.trailing = policy;
-        self.doc.seal();
-        if self.saving.is_some() {
-            self.save_again = true;
-            return Ok(None);
-        }
-        if let Some(fix) = trailing_fix(self.doc.text(), policy) {
-            let v0 = self.doc.version();
-            let edits = self.doc.replace_ranges(&[fix]);
-            self.record(v0, edits);
-        }
-        let step = self.doc.step_id();
-        self.saving = Some(step);
-        self.save_version = Some(self.doc.version());
-        Ok(Some(SaveJob {
-            text: self.doc.text().clone(),
-            encoding: self.encoding,
-            eol: self.eol,
-            step,
-            expect: self.disk,
-            force: self.force,
-        }))
-    }
-
-    pub fn saved(&mut self, d: SaveDone) -> Result<Option<SaveJob>, SaveError> {
-        if self.saving != Some(d.step) {
-            return Ok(None);
-        }
-        self.saving = None;
-        let again = std::mem::take(&mut self.save_again);
-        let stamp = d.outcome?;
-        if let Some(sv) = self.save_version.take() {
-            self.unsaved.retain(|(v, _)| *v > sv);
-            if self.doc.version() == sv {
-                self.unsaved_lost = false;
-            }
-        }
-        self.saved_step = d.step;
-        self.disk_format = d.format;
-        self.disk = Some(stamp);
-        self.seen = Some(stamp);
-        self.force = false;
-        self.unreadable = false;
-        self.external = External::None;
-        if again && self.is_dirty() {
-            return Ok(self.save_job(self.trailing).ok().flatten());
-        }
-        Ok(None)
     }
 }
 

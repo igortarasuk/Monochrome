@@ -25,7 +25,7 @@ pub(super) const NO_PROJECT: &str = "No projects yet. Add a working directory wi
 impl App {
     pub(super) fn editor_keys(&self) -> bool {
         self.overlay.is_none()
-            && self.quit.is_none()
+            && self.window_state.quit.is_none()
             && self
                 .selected()
                 .is_none_or(|v| v.model.ask.is_none() && !v.model.takes_keys())
@@ -38,8 +38,8 @@ impl App {
         let mut x = 0.0;
         let working = self.working();
         let switcher = self.profile_bar();
-        if self.panes.is_open(Pane::Rail) {
-            let w = self.rail_splitter.width();
+        if self.sides.panes.is_open(Pane::Rail) {
+            let w = self.sides.rail_splitter.width();
             let rail = self
                 .rail
                 .view_working(
@@ -65,10 +65,10 @@ impl App {
         }
         let selected = self.selected();
         if let Some(v) = selected
-            && self.panes.is_open(Pane::Workspace)
+            && self.sides.panes.is_open(Pane::Workspace)
         {
             let id = v.id();
-            let w = self.splitter.width();
+            let w = self.sides.splitter.width();
             let body = v.workspace(l).map(move |m| Message::Project(id, m));
             middle = middle.push(
                 frame::pane(
@@ -96,7 +96,7 @@ impl App {
                 .height(Length::Fill),
         );
         if let Some(v) = selected
-            && self.panes.is_open(Pane::Detail)
+            && self.sides.panes.is_open(Pane::Detail)
         {
             let id = v.id();
             let body = v.detail(l).map(move |m| Message::Project(id, m));
@@ -135,7 +135,7 @@ impl App {
             title,
             project: selected.map(|v| v.name().to_owned()),
             branch: selected.and_then(repo::RepoView::branch_chip),
-            rail_open: self.panes.is_open(Pane::Rail),
+            rail_open: self.sides.panes.is_open(Pane::Rail),
             bell: (self.alerts.feed.unread(), self.alerts.bell),
         };
         let frame = column![titlebar::view(l, bar), frame];
@@ -168,10 +168,10 @@ impl App {
         }
         if let Some(b) = switcher
             .as_ref()
-            .filter(|b| b.open && zoomed.is_none() && self.panes.is_open(Pane::Rail))
+            .filter(|b| b.open && zoomed.is_none() && self.sides.panes.is_open(Pane::Rail))
         {
             let origin = iced::Point::new(kit::block::GAP, titlebar::height(l) + kit::block::GAP);
-            let w = self.rail_splitter.width();
+            let w = self.sides.rail_splitter.width();
             let menu = projects::profile_menu(l, b, origin, w);
             layers.push(opaque(menu.map(Message::Rail)));
         }
@@ -216,7 +216,7 @@ impl App {
         if let Some(layer) = self.rail.overlay(l) {
             layers.push(opaque(layer.map(Message::Rail)));
         }
-        if let Some(open) = &self.strip_menu {
+        if let Some(open) = &self.tab_strip.strip_menu {
             layers.push(opaque(strip::menu_view(l, open)));
         }
         if self.overlay.is_none()
@@ -227,7 +227,7 @@ impl App {
         if let Some(bell) = self.bell_view(l) {
             layers.push(opaque(bell));
         }
-        if let Some(saving) = self.quit {
+        if let Some(saving) = self.window_state.quit {
             let files = self.dirty_files();
             layers.push(opaque(repo::chrome::ask(
                 l,
@@ -272,7 +272,7 @@ impl App {
         let backdrop = views::repo::empty::Backdrop {
             picture: self.rail.model.background(),
             projects: &names,
-            focused: self.focused,
+            focused: self.window_state.focused,
         };
         let group_view = |g: &mono_core::layout::splits::Group<Tab>| -> Element<'_, Message> {
             let focused = g.id == focus;
@@ -286,7 +286,10 @@ impl App {
                     &items,
                     Some(id),
                     Some((strip::strip_id(id, gid), scroll)),
-                    self.strips.get(&(id, gid)).map_or(0.0, |s| s.offset),
+                    self.tab_strip
+                        .strips
+                        .get(&(id, gid))
+                        .map_or(0.0, |s| s.offset),
                     Some(strip::buttons(l, id, gid, zoomed == Some(gid))),
                 )
             });
@@ -428,7 +431,7 @@ fn grip_offset() -> f32 {
 fn with_terminal<'a>(l: Look, v: &'a RepoView, main: Element<'a, Message>) -> Element<'a, Message> {
     let id = v.id();
     let resize = move |_, first, total| Message::Project(id, repo::Msg::TermResize(first, total));
-    if !v.terminal_open() {
+    if !v.term.terminal_open() {
         return splits::Splits::new(splits::Shape::Leaf(0), vec![main], resize)
             .look(l)
             .into();
@@ -436,7 +439,7 @@ fn with_terminal<'a>(l: Look, v: &'a RepoView, main: Element<'a, Message>) -> El
     let shape = splits::Shape::Split {
         id: 0,
         axis: Axis::Column,
-        ratio: v.terminal_ratio(),
+        ratio: v.term.terminal_ratio(),
         first: Box::new(splits::Shape::Leaf(0)),
         second: Box::new(splits::Shape::Leaf(1)),
     };

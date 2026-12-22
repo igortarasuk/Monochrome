@@ -135,7 +135,7 @@ fn on_turns_as(
 
 fn list_width(app: &App, size: Size) -> f32 {
     let mut ui = iced_test::Simulator::with_size(crate::testing::settings(), size, app.view());
-    ui.find(iced::widget::Id::new(session::TRANSCRIPT_LIST))
+    ui.find(app.selected().unwrap().session_page.transcript_id())
         .unwrap()
         .bounds()
         .width
@@ -1187,7 +1187,7 @@ fn the_profile_menu_floats_under_the_switcher_and_moves_nothing() {
             kit::block::GAP,
             titlebar::height(app.look) + kit::block::GAP,
         ),
-        app.rail_splitter.width(),
+        app.sides.rail_splitter.width(),
     );
     assert!(at.y > switch.y + switch.height && at.y < line.y, "{at:?}");
     assert!(
@@ -1220,6 +1220,10 @@ fn mem_frames() {
     shot(&mem_pass_share(), "mem-pass-share");
     shot_at(&mem_sync(), "mem-sync", tall);
     shot_at(&mem_sync_pass(), "mem-sync-pass", tall);
+    let mut unlink = mem_sync();
+    let ask = crate::views::settings::sync::Msg::UnlinkAsk(true);
+    let _ = unlink.settings.sync.update(ask);
+    shot_at(&unlink, "mem-sync-unlink", tall);
     shot(&mem_embed(), "mem-embed");
     shot_at(&mem_sync_ca(true), "mem-sync-ca", tall);
     shot_at(&mem_sync_ca(false), "mem-sync-ca-bad", tall);

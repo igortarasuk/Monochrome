@@ -47,8 +47,8 @@ fn configure(app: &mut App, cfg: Cfg) {
     } else {
         (layout::PROJECTS_W, layout::WORKSPACE_W)
     };
-    app.rail_splitter.restore(rail);
-    app.splitter.restore(workspace);
+    app.sides.rail_splitter.restore(rail);
+    app.sides.splitter.restore(workspace);
 }
 
 #[derive(Clone, Debug)]
@@ -137,18 +137,18 @@ fn frame(app: &App) -> Frame {
     let body_h = bar_top - hair - top;
     let mut x = 0.0;
     let mut rail = None;
-    if app.panes.is_open(Pane::Rail) {
-        let w = app.rail_splitter.width() + gap;
+    if app.sides.panes.is_open(Pane::Rail) {
+        let w = app.sides.rail_splitter.width() + gap;
         rail = Some(rect(0.0, top, w, body_h));
         x = w;
     }
     let mut workspace = None;
-    if app.selected().is_some() && app.panes.is_open(Pane::Workspace) {
-        let w = app.splitter.width() + gap;
+    if app.selected().is_some() && app.sides.panes.is_open(Pane::Workspace) {
+        let w = app.sides.splitter.width() + gap;
         workspace = Some(rect(x, top, w, body_h));
         x += w;
     }
-    let detail = if app.selected().is_some() && app.panes.is_open(Pane::Detail) {
+    let detail = if app.selected().is_some() && app.sides.panes.is_open(Pane::Detail) {
         layout::DETAIL_W + gap
     } else {
         0.0
@@ -482,7 +482,7 @@ fn the_projects_scene_elides_the_long_name_and_keeps_the_rows_in_order() {
             "{cfg:?}: Settings is the title bar's gear"
         );
         if cfg.narrow {
-            assert!((app.rail_splitter.width() - layout::RAIL_MIN).abs() < f32::EPSILON);
+            assert!((app.sides.rail_splitter.width() - layout::RAIL_MIN).abs() < f32::EPSILON);
         }
     });
 }
@@ -639,7 +639,7 @@ fn explorer_presses_and_keys_move_the_selection_and_the_tree() {
         project(&mut app, id).model.explorer.selected.as_deref(),
         Some("target")
     );
-    assert!(app.show_ignored);
+    assert!(app.code_prefs.show_ignored);
     let picked = clicked(&app, &ph(Ui::Eye));
     let asked: Vec<Message> = picked
         .into_iter()
@@ -653,7 +653,7 @@ fn explorer_presses_and_keys_move_the_selection_and_the_tree() {
         .collect();
     assert_eq!(asked.len(), 1, "the press asks the app once");
     apply(&mut app, asked);
-    assert!(!app.show_ignored, "the app's choice flipped");
+    assert!(!app.code_prefs.show_ignored, "the app's choice flipped");
     let m = &project(&mut app, id).model;
     assert!(!m.explorer.show_ignored);
 }
@@ -984,10 +984,10 @@ fn a_press_on_a_workspace_tab_and_its_chord_show_that_tab() {
 
 fn diff_in(mode: diff::Mode) -> (App, tokio::runtime::Runtime, RepoId) {
     let (mut app, rt, id) = loaded_on(WorkspaceTab::Changes);
-    if project(&mut app, id).model.mode() != mode {
+    if project(&mut app, id).model.diff_state.mode() != mode {
         let _ = app.update(Message::Run(Action::Repo(RepoAction::ToggleDiffMode)));
     }
-    assert_eq!(project(&mut app, id).model.mode(), mode);
+    assert_eq!(project(&mut app, id).model.diff_state.mode(), mode);
     (app, rt, id)
 }
 
@@ -1163,10 +1163,16 @@ fn the_icons_of_the_strip_and_the_diff_toolbar_draw_at_the_icon_size_in_control_
 fn the_diff_toggle_flips_the_mode_and_back() {
     let (mut app, _rt, id) = diff_in(diff::Mode::Mirror);
     let _ = app.update(Message::Run(Action::Repo(RepoAction::ToggleDiffMode)));
-    assert_eq!(project(&mut app, id).model.mode(), diff::Mode::Stacked);
+    assert_eq!(
+        project(&mut app, id).model.diff_state.mode(),
+        diff::Mode::Stacked
+    );
     assert!(found(&app, "-") && found(&app, "+"));
     let _ = app.update(Message::Run(Action::Repo(RepoAction::ToggleDiffMode)));
-    assert_eq!(project(&mut app, id).model.mode(), diff::Mode::Mirror);
+    assert_eq!(
+        project(&mut app, id).model.diff_state.mode(),
+        diff::Mode::Mirror
+    );
 }
 
 const SEGMENTS: [&str; 5] = ["Markdown", "LF", "UTF-8", "Spaces: 4", "Ln 1, Col 1"];
@@ -2649,7 +2655,10 @@ fn the_branches_scene_opens_a_popover_whose_rows_and_buttons_stay_inside_it() {
         let over = overlay_of(&mut app, |a| {
             let _ = a.update(Message::Run(Action::Branches));
         });
-        assert!(project(&mut app, id).model.popover().is_some(), "{cfg:?}");
+        assert!(
+            project(&mut app, id).model.branch_state.popover().is_some(),
+            "{cfg:?}"
+        );
         overlay_sane(&over, "branches");
         let chip = bounds_of(&app, super::super::titlebar::chip_id()).expect("the chip");
         let card = bounds_of(&app, iced::widget::Id::new(crate::views::repo::POPOVER_ID))
@@ -2720,11 +2729,16 @@ fn the_stashes_tab_and_escape_work_in_the_branches_scene() {
     let msgs = clicked(&app, "Stashes (0)");
     apply(&mut app, msgs);
     assert_eq!(
-        project(&mut app, id).model.popover().unwrap().tab,
+        project(&mut app, id)
+            .model
+            .branch_state
+            .popover()
+            .unwrap()
+            .tab,
         PopTab::Stashes
     );
     chord(&mut app, Chord::plain(Key::Escape));
-    assert!(project(&mut app, id).model.popover().is_none());
+    assert!(project(&mut app, id).model.branch_state.popover().is_none());
 }
 
 fn finding() -> (App, tokio::runtime::Runtime, RepoId) {
@@ -4233,7 +4247,7 @@ fn the_frame_lays_its_panes_as_blocks_a_gap_apart_over_a_status_bar_tall() {
         || loaded_on(WorkspaceTab::Changes),
         |app, _, cfg| {
             for detail in [false, true] {
-                if app.panes.is_open(Pane::Detail) != detail {
+                if app.sides.panes.is_open(Pane::Detail) != detail {
                     let _ = app.update(Message::Run(Action::TogglePane(Pane::Detail)));
                 }
                 let f = frame(app);
@@ -4257,7 +4271,7 @@ fn the_frame_lays_its_panes_as_blocks_a_gap_apart_over_a_status_bar_tall() {
                 let rail = f.rail.unwrap();
                 let ws = f.workspace.unwrap();
                 assert!(
-                    (rail.width - (app.rail_splitter.width() + gap)).abs() < 0.5,
+                    (rail.width - (app.sides.rail_splitter.width() + gap)).abs() < 0.5,
                     "{cfg:?}: the rail block and its gap"
                 );
                 assert!(
@@ -4322,12 +4336,12 @@ fn a_press_in_the_middle_of_a_gap_grips_it_and_a_drag_resizes_the_pane() {
         !sent.iter().any(|m| matches!(m, Message::SplitterPressed)),
         "off the grip: {sent:?}"
     );
-    let before = app.splitter.width();
+    let before = app.sides.splitter.width();
     let _ = app.update(Message::SplitterPressed);
     let _ = app.update(Message::SplitterMoved(line));
     let _ = app.update(Message::SplitterMoved(line + 10.0));
     let _ = app.update(Message::SplitterReleased);
-    assert!((app.splitter.width() - (before + 10.0).min(layout::WORKSPACE_MAX)).abs() < 0.5);
+    assert!((app.sides.splitter.width() - (before + 10.0).min(layout::WORKSPACE_MAX)).abs() < 0.5);
 }
 
 fn bounds_of(app: &App, id: iced::widget::Id) -> Option<Rectangle> {
@@ -4598,7 +4612,7 @@ fn the_rail_toggle_lives_in_the_title_bar_and_survives_a_collapsed_rail() {
     );
     let msgs = clicked(&app, &glyph);
     apply(&mut app, msgs);
-    assert!(!app.panes.is_open(Pane::Rail));
+    assert!(!app.sides.panes.is_open(Pane::Rail));
     let f = frame(&app);
     let drawn: Vec<&Seen> = f.seen.iter().filter(|s| s.text == glyph).collect();
     assert_eq!(drawn.len(), 1, "still there with the rail collapsed");
@@ -4606,7 +4620,7 @@ fn the_rail_toggle_lives_in_the_title_bar_and_survives_a_collapsed_rail() {
     let msgs = clicked(&app, &glyph);
     apply(&mut app, msgs);
     assert!(
-        app.panes.is_open(Pane::Rail),
+        app.sides.panes.is_open(Pane::Rail),
         "a press shows the rail again"
     );
 }

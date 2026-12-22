@@ -67,7 +67,7 @@ fn stacked(
         top: 0,
     }));
     v.follow(l);
-    v.diff_list.scrolled(Port {
+    v.lists.diff.scrolled(Port {
         offset: 0.0,
         height: 500.0,
         width,
@@ -109,7 +109,7 @@ fn scene_a_card_sits_under_its_row_in_the_code_column_and_rows_below_shift() {
                 "{ui}: {r:?} in the code column"
             );
         }
-        let h = v.cards.laid[0].height;
+        let h = v.diff_pane.cards.laid[0].height;
         let shift = four - three - l.row_h();
         assert!(
             (shift - h).abs() < 1.0,
@@ -130,7 +130,7 @@ fn scene_a_side_by_side_card_sits_under_its_row_in_its_half() {
             top: 0,
         }));
         v.follow(l);
-        v.diff_list.scrolled(Port {
+        v.lists.diff.scrolled(Port {
             offset: 0.0,
             height: 500.0,
             width,
@@ -167,7 +167,7 @@ fn scene_a_side_by_side_card_sits_under_its_row_in_its_half() {
         for r in [meta, body] {
             assert!(r.x >= left && r.x + r.width <= left + w, "{ui}: {r:?}");
         }
-        let h = v.cards.laid[0].height;
+        let h = v.diff_pane.cards.laid[0].height;
         assert!(
             (four - three[0] - l.row_h() - h).abs() < 1.0,
             "{ui}: shift {h}"
@@ -201,13 +201,13 @@ fn scene_the_toolbar_keeps_sync_rightmost_with_the_comment_tools() {
         let (mut v, _rt) =
             view_with(reviewing(vec![comment(1, CommentSide::New, 3, "C"), gone.clone()]).0);
         v.follow(l);
-        v.diff_list.scrolled(Port {
+        v.lists.diff.scrolled(Port {
             offset: 0.0,
             height: 400.0,
             width: MAIN_MIN,
             content: 0.0,
         });
-        let Some(DiffKey::Session(id)) = v.model.selection else {
+        let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
             unreachable!("the review is shown")
         };
         let seen = texts(v.review_pane(l, id), Size::new(MAIN_MIN, 600.0));
@@ -247,7 +247,7 @@ fn a_wide_toolbar_counts_the_outdated_comments() {
     gone.path = "gone.txt".into();
     let l = Look::DEFAULT;
     let (mut v, _rt) = view_with(reviewing(vec![gone]).0);
-    let Some(DiffKey::Session(id)) = v.model.selection else {
+    let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
     let port = |width| Port {
@@ -256,7 +256,7 @@ fn a_wide_toolbar_counts_the_outdated_comments() {
         width,
         content: 0.0,
     };
-    v.diff_list.scrolled(port(800.0));
+    v.lists.diff.scrolled(port(800.0));
     let seen = texts(v.review_pane(l, id), Size::new(800.0, 400.0));
     assert!(seen.iter().any(|(t, _)| t == "1 · 1 outdated"), "{seen:?}");
 }
@@ -283,16 +283,16 @@ fn a_line_number_press_asks_for_a_card_at_the_pair_it_was_drawn_at() {
 fn the_editing_card_opens_under_its_row_and_holds_the_draft() {
     let l = Look::DEFAULT;
     let (mut v, _rt) = stacked(Vec::new(), l, 600.0);
-    v.diff_list.scrolled(Port {
+    v.lists.diff.scrolled(Port {
         offset: 0.0,
         height: 2.0 * l.row_h(),
         width: 600.0,
         content: 0.0,
     });
-    let Some(DiffKey::Session(id)) = v.model.selection else {
+    let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
-    let doc = v.model.diff.get().unwrap().clone();
+    let doc = v.model.diff_state.diff.get().unwrap().clone();
     let row = (0..doc.len(Mode::Stacked))
         .rfind(|r| model::cell_of(&doc, Mode::Stacked, *r, CommentSide::New).is_some())
         .unwrap();
@@ -303,17 +303,17 @@ fn the_editing_card_opens_under_its_row_and_holds_the_draft() {
         side: CommentSide::New,
     };
     let _ = v.apply(model::Msg::Review(press));
-    assert_eq!(v.box_seq, Some(1), "the box follows the draft");
+    assert_eq!(v.diff_pane.box_seq, Some(1), "the box follows the draft");
     let n = doc.len(Mode::Stacked);
     let shown = v.model.shown().unwrap();
     assert_eq!(shown.count(), n + 1);
     let pos = shown.extras().next().unwrap().0;
     let extra = v.diff_extras(&shown);
     assert!(
-        v.diff_list.visible_sparse(n + 1, &extra).contains(&pos),
+        v.lists.diff.visible_sparse(n + 1, &extra).contains(&pos),
         "revealed"
     );
-    assert!((v.cards.laid[0].height - editing_height(l)).abs() < 0.01);
+    assert!((v.diff_pane.cards.laid[0].height - editing_height(l)).abs() < 0.01);
     let _ = v.update(Msg::CommentBox(text_editor::Action::Edit(
         text_editor::Edit::Insert('x'),
     )));
@@ -386,7 +386,7 @@ fn next_comment_puts_the_next_card_at_the_top() {
         comment(2, CommentSide::New, 6, "f"),
     ];
     let (mut v, _rt) = stacked(comments, l, 600.0);
-    v.diff_list.scrolled(Port {
+    v.lists.diff.scrolled(Port {
         offset: 0.0,
         height: 60.0,
         width: 600.0,
@@ -398,9 +398,9 @@ fn next_comment_puts_the_next_card_at_the_top() {
     let extra = v.diff_extras(&shown);
     let n = shown.count();
     let _ = v.update(Msg::NextComment);
-    assert_eq!(v.diff_list.visible_sparse(n, &extra).start, cards[0]);
+    assert_eq!(v.lists.diff.visible_sparse(n, &extra).start, cards[0]);
     let _ = v.update(Msg::NextComment);
-    assert_eq!(v.diff_list.visible_sparse(n, &extra).start, cards[1]);
+    assert_eq!(v.lists.diff.visible_sparse(n, &extra).start, cards[1]);
 }
 
 #[test]
@@ -523,7 +523,7 @@ fn an_outdated_card_shows_its_tag_and_line_and_a_gone_file_its_note() {
 fn editing_a_card_opens_its_body_in_its_place() {
     let l = Look::DEFAULT;
     let (mut v, _rt) = stacked(vec![comment(1, CommentSide::New, 3, "C")], l, 600.0);
-    let Some(DiffKey::Session(session)) = v.model.selection else {
+    let Some(DiffKey::Session(session)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
     let doc = v.model.review(session).unwrap().doc.clone().unwrap();
@@ -551,7 +551,7 @@ fn a_card_is_drawn_before_the_list_has_a_width() {
         top: 0,
     }));
     v.follow(l);
-    assert!(v.diff_list.width().is_none(), "no width yet");
+    assert!(v.lists.diff.width().is_none(), "no width yet");
     v.refresh_cards();
     let c = v.diff_frame(l).unwrap();
     let seen = texts(v.diff_rows(c), Size::new(600.0, 500.0));
@@ -562,16 +562,16 @@ fn a_card_is_drawn_before_the_list_has_a_width() {
 fn typing_in_the_editing_card_reaches_the_comment_box() {
     let l = Look::DEFAULT;
     let (mut v, _rt) = stacked(Vec::new(), l, 600.0);
-    v.diff_list.scrolled(Port {
+    v.lists.diff.scrolled(Port {
         offset: 0.0,
         height: 2.0 * l.row_h(),
         width: 600.0,
         content: 0.0,
     });
-    let Some(DiffKey::Session(id)) = v.model.selection else {
+    let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
-    let doc = v.model.diff.get().unwrap().clone();
+    let doc = v.model.diff_state.diff.get().unwrap().clone();
     let row = (0..doc.len(Mode::Stacked))
         .rfind(|r| model::cell_of(&doc, Mode::Stacked, *r, CommentSide::New).is_some())
         .unwrap();

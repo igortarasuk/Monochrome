@@ -34,13 +34,13 @@ impl App {
     }
 
     pub(super) fn workspace_released(&mut self) -> Task<Message> {
-        let Some(width) = self.splitter.release() else {
+        let Some(width) = self.sides.splitter.release() else {
             return Task::none();
         };
         let relayout = self.relayout_selected();
         match self.db.clone() {
             Some(db) => {
-                let (seq, gate) = self.width.next();
+                let (seq, gate) = self.sides.width.next();
                 Task::batch([
                     relayout,
                     self.pool.task(
@@ -54,13 +54,13 @@ impl App {
     }
 
     pub(super) fn rail_released(&mut self) -> Task<Message> {
-        let Some(width) = self.rail_splitter.release() else {
+        let Some(width) = self.sides.rail_splitter.release() else {
             return Task::none();
         };
         let relayout = self.relayout_selected();
         match self.db.clone() {
             Some(db) => {
-                let (seq, gate) = self.rail_width.next();
+                let (seq, gate) = self.sides.rail_width.next();
                 Task::batch([
                     relayout,
                     self.pool.task(

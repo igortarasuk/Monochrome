@@ -549,7 +549,7 @@ fn a_hovered_changes_row_keeps_its_name_and_mark_where_unhovered() {
 fn the_explorer_row_under_the_pointer_stays_hovered_moving_down_or_up() {
     let names = four();
     let mut lp = Loop::new(explorer_of(&names));
-    lp.probe = |v| format!("{:?}", v.explorer_hover);
+    lp.probe = |v| format!("{:?}", v.pointer.explorer_hover);
     let texts = lp.point(AWAY).texts;
     let ys: Vec<f32> = names.iter().map(|n| find(&texts, n).center_y()).collect();
     let x = PANE - 100.0;
@@ -579,17 +579,21 @@ fn rows_shifted_under_a_still_pointer_leave_no_hover_once_it_leaves() {
     let y = find(&lp.point(AWAY).texts, "c.txt").center_y();
     let at = Point::new(PANE - 100.0, y);
     let _ = lp.point(at);
-    assert_eq!(lp.v.explorer_hover.as_deref(), Some("c.txt"));
+    assert_eq!(lp.v.pointer.explorer_hover.as_deref(), Some("c.txt"));
     names.pop();
     names.insert(2, "b.txt".into());
     relist(&mut lp.v.model, &names);
     let s = lp.still(at);
     assert!(s.sent.is_empty(), "the slot keeps its state: {:?}", s.sent);
     assert!((find(&s.texts, "b.txt").center_y() - y).abs() < 1.0);
-    assert_eq!(lp.v.explorer_hover.as_deref(), Some("c.txt"), "stale");
+    assert_eq!(
+        lp.v.pointer.explorer_hover.as_deref(),
+        Some("c.txt"),
+        "stale"
+    );
     let out = lp.point(Point::new(PANE + 100.0, y));
     assert_eq!(
-        lp.v.explorer_hover, None,
+        lp.v.pointer.explorer_hover, None,
         "the pane was left: {:?}",
         out.sent
     );
@@ -600,10 +604,10 @@ fn leaving_a_pane_clears_its_row_hover() {
     let (mut v, _rt) = view_with(loaded());
     let _ = v.update(Msg::Hover("c.txt".into(), true));
     let _ = v.update(Msg::InExplorer(false));
-    assert_eq!(v.explorer_hover, None);
+    assert_eq!(v.pointer.explorer_hover, None);
     let _ = v.update(Msg::ChangesHover(Section::Staged, "a.rs".into(), true));
     let _ = v.update(Msg::InChanges(false));
-    assert_eq!(v.changes_hover, None);
+    assert_eq!(v.pointer.changes_hover, None);
 }
 
 fn pixel(pixels: &[u8], p: Point) -> [u8; 4] {

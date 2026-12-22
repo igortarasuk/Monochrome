@@ -74,11 +74,11 @@ impl App {
 
     fn general_changed(&mut self, g: &mono_core::settings::GeneralSettings) -> Task<Message> {
         self.set_look(Look::of(g));
-        self.trailing = g.trailing_newline;
+        self.code_prefs.trailing = g.trailing_newline;
         let policy = g.trailing_newline;
-        self.inline_blame = g.inline_blame;
-        self.diff_layout = g.diff_layout;
-        self.soft_wrap = g.soft_wrap.wraps();
+        self.code_prefs.inline_blame = g.inline_blame;
+        self.code_prefs.diff_layout = g.diff_layout;
+        self.code_prefs.soft_wrap = g.soft_wrap.wraps();
         let mut blame = Vec::new();
         for (id, v) in &mut self.projects {
             let _ = v.apply(repo_model::Msg::Trailing(policy));

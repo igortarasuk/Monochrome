@@ -167,7 +167,7 @@ fn the_status_count_opens_the_problems_tab_and_changes_has_no_section() {
     );
     drop(ui);
     let _ = v.update(Msg::ShowProblems);
-    assert!(v.terminal_open() && v.problems_shown());
+    assert!(v.term.terminal_open() && v.problems_shown());
     let mut ui = simulator(v.terminal_pane(L));
     assert!(ui.find(PROBLEMS).is_ok(), "the tab");
     assert!(ui.find("b.tf:8").is_ok() && ui.find("message 8").is_ok());
@@ -212,7 +212,7 @@ fn the_problems_tab_closes_and_the_hide_button_folds_the_whole_panel() {
     let _ = v.update(Msg::Term(crate::views::session::Msg::LeadClose));
     assert!(!v.problems_shown());
     assert!(
-        !v.terminal_open(),
+        !v.term.terminal_open(),
         "no shell open: the panel folds with the list"
     );
     let _ = v.update(Msg::ShowProblems);
@@ -223,7 +223,7 @@ fn the_problems_tab_closes_and_the_hide_button_folds_the_whole_panel() {
         "{sent:?}"
     );
     let _ = v.update(Msg::Term(crate::views::session::Msg::HideDock));
-    assert!(!v.terminal_open() && !v.problems_shown());
+    assert!(!v.term.terminal_open() && !v.problems_shown());
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn the_terminal_opens_without_problems_and_a_closed_problems_tab_leaves_the_shel
     let fake = mono_agents::harness::fake::FakeHarness::replay(Vec::new());
     let mut v = v.with_sessions(Arc::new(fake), crate::views::session::SessionEnv::default());
     let _ = v.update(Msg::ToggleTerminal);
-    assert!(v.terminal_open());
+    assert!(v.term.terminal_open());
     let mut ui = simulator(v.terminal_pane(L));
     assert!(
         ui.find(PROBLEMS).is_err(),
@@ -242,7 +242,7 @@ fn the_terminal_opens_without_problems_and_a_closed_problems_tab_leaves_the_shel
     let _ = v.update(Msg::ShowProblems);
     assert!(v.problems_shown());
     let _ = v.update(Msg::Term(crate::views::session::Msg::LeadClose));
-    assert!(v.terminal_open(), "the shell keeps the panel open");
+    assert!(v.term.terminal_open(), "the shell keeps the panel open");
     assert!(!v.problems_shown());
     let mut ui = simulator(v.terminal_pane(L));
     assert!(
@@ -302,7 +302,7 @@ fn opening_a_project_scans_it_once_through_the_runner() {
         .filter(|m| matches!(m, Msg::Model(model::Msg::LintDone(Some(_)))))
         .count();
     assert_eq!(done, 1);
-    assert!(!v.model.lint_running());
+    assert!(!v.model.lint.lint_running());
     let (generation, list) = cache.latest(v.id()).expect("findings cached");
     assert!(list.iter().any(|d| d.path.ends_with("variables.tf")));
     pump(&mut v, |v| {
@@ -310,9 +310,9 @@ fn opening_a_project_scans_it_once_through_the_runner() {
         v.apply(model::Msg::Diagnostics(entry))
     });
     let rel = "environments/reference/04-secrets/variables.tf";
-    assert!(!v.model.lint_marks(rel).is_empty());
-    assert!(v.model.lint_totals().any());
-    let rows = v.model.problem_rows();
+    assert!(!v.model.lint.lint_marks(rel).is_empty());
+    assert!(v.model.lint.lint_totals().any());
+    let rows = v.model.lint.problem_rows();
     assert!(rows[0].label().starts_with("tflint · "), "{:?}", rows[0]);
 }
 
@@ -331,9 +331,9 @@ fn the_palette_action_and_a_settings_change_scan_again() {
 fn a_view_without_the_app_wiring_ends_its_scan_at_once() {
     let dir = crate::testing::temp_repo();
     let (mut v, _rt) = super::super::tests::real_view(dir.path());
-    assert!(!v.model.lint_running(), "the open scan ended unwired");
+    assert!(!v.model.lint.lint_running(), "the open scan ended unwired");
     pump(&mut v, |v| v.apply(model::Msg::Lint(Trigger::Palette)));
-    assert!(!v.model.lint_running());
+    assert!(!v.model.lint.lint_running());
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn a_session_less_view_ends_the_scan_instead_of_waiting() {
     let cache = Arc::new(DiagnosticsCache::new());
     v = v.with_lint(cache, Arc::new(AtomicBool::new(false)));
     pump(&mut v, |v| v.apply(model::Msg::Lint(Trigger::Snapshot)));
-    assert!(!v.model.lint_running());
+    assert!(!v.model.lint.lint_running());
 }
 
 #[test]
@@ -364,6 +364,7 @@ fn a_commit_scan_adds_the_vulnerability_status_and_a_refresh_keeps_it() {
     );
     let labels: Vec<String> = v
         .model
+        .lint
         .problem_rows()
         .iter()
         .map(model::ProblemRow::label)
@@ -483,7 +484,7 @@ fn a_save_lints_only_the_saved_file() {
         [("ansible-lint".to_owned(), ROLE.to_owned())],
         "one run of the tool that reads YAML, on the saved file only"
     );
-    assert!(!v.model.lint_running());
+    assert!(!v.model.lint.lint_running());
 }
 
 #[test]
@@ -533,7 +534,7 @@ fn a_branch_change_lints_the_files_it_changed() {
         1,
         "no lint file changed"
     );
-    assert!(!v.model.lint_running());
+    assert!(!v.model.lint.lint_running());
 }
 
 #[test]
@@ -584,7 +585,7 @@ fn the_rescan_takes_its_own_press() {
     );
     let mut m = model_with(two_findings());
     m.update(model::Msg::Lint(Trigger::Refresh));
-    assert!(m.lint_running(), "the case this guards");
+    assert!(m.lint.lint_running(), "the case this guards");
     let (v, _rt) = view_with(m);
     let sent = click(v.problems_section(L), &rescan);
     assert!(sent.is_empty(), "a refused rescan sends nothing: {sent:?}");

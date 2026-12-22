@@ -68,11 +68,11 @@ impl RepoView {
             .padding([0.0, HEADER_PAD]);
         let body = match current {
             WorkspaceTab::Sessions => self.sessions(l),
-            WorkspaceTab::Explorer => match &self.follow {
+            WorkspaceTab::Explorer => match &self.session_state.follow {
                 Some(f) => self.follow_files(l, f),
                 None => self.explorer_view(l),
             },
-            WorkspaceTab::Changes => match &self.follow {
+            WorkspaceTab::Changes => match &self.session_state.follow {
                 Some(f) => self.follow_changes(l, f),
                 None => self.changes(l),
             },
@@ -153,7 +153,7 @@ impl RepoView {
         let tail = (!others.rows.is_empty()).then(|| (n, remote::height(l, &others, picks)));
         iced::widget::responsive(move |size| {
             let extra: Vec<(usize, f32)> = tail.into_iter().collect();
-            self.session_list.view_sparse(
+            self.lists.session.view_sparse(
                 n + extra.len(),
                 &extra,
                 |ix, _| {

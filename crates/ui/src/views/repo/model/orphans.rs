@@ -4,7 +4,7 @@ use mono_git::ops::OpRequest;
 use super::branches::BranchDoc;
 use super::panels::STALE;
 use super::primary::BUSY;
-use super::{Effect, ErrorCard, RepoModel};
+use super::{BranchState, Effect, ErrorCard, RepoModel};
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +33,123 @@ pub(crate) fn attach_refusal(doc: &BranchDoc) -> Option<&'static str> {
 }
 
 impl RepoModel {
+    pub(super) fn orphan_attach(
+        &mut self,
+        generation: u64,
+        branch: String,
+        at: Option<(f32, f32)>,
+    ) -> Vec<Effect> {
+        let latest = self.latest();
+        let doc = self.branch_state.branches.live(latest).cloned();
+        let Some(doc) =
+            doc.filter(|d| generation == latest && d.orphans.iter().any(|o| o.branch == branch))
+        else {
+            self.set_notice(STALE);
+            return Vec::new();
+        };
+        if let Some(why) = attach_refusal(&doc) {
+            self.set_notice(why);
+            return Vec::new();
+        }
+        self.menu = None;
+        self.menu_nav = Nav::default();
+        self.branch_state.attach_menu = Some(AttachMenu {
+            generation,
+            branch,
+            at,
+            create: false,
+            from: None,
+        });
+        Vec::new()
+    }
+
+    pub(super) fn attach_pick(&mut self, choice: AttachChoice) -> Vec<Effect> {
+        let Some(menu) = self.branch_state.attach_menu.take() else {
+            return Vec::new();
+        };
+        self.menu_nav = Nav::default();
+        let AttachChoice::Task(task) = choice else {
+            return Vec::new();
+        };
+        if menu.create {
+            return self.create_for_task(menu.generation, (menu.branch, menu.from), task);
+        }
+        let latest = self.latest();
+        let still = self.branch_state.branches.live(latest).is_some_and(|d| {
+            menu.generation == latest && d.orphans.iter().any(|o| o.branch == menu.branch)
+        });
+        if !still {
+            self.set_notice(STALE);
+            return Vec::new();
+        }
+        vec![Effect::Attach {
+            branch: menu.branch,
+            task,
+        }]
+    }
+
+    pub(super) fn attach_key(&mut self, key: Key) -> Vec<Effect> {
+        let items = self.branch_state.attach_items();
+        match self.menu_nav.key(key, &items) {
+            Outcome::Act(choice) => self.attach_pick(choice),
+            Outcome::Close => {
+                self.branch_state.attach_menu = None;
+                self.menu_nav = Nav::default();
+                Vec::new()
+            }
+            Outcome::Stay => Vec::new(),
+        }
+    }
+
+    pub(super) fn attached(&mut self, r: Result<(), ErrorCard>) -> Vec<Effect> {
+        match r {
+            Ok(()) => match self.snapshot.clone() {
+                Some(snap) => vec![self.branch_state.load_branches(snap)],
+                None => Vec::new(),
+            },
+            Err(card) => {
+                self.error(card);
+                Vec::new()
+            }
+        }
+    }
+
+    pub(super) fn orphan_delete(&mut self, generation: u64, branch: String) -> Vec<Effect> {
+        let latest = self.latest();
+        let doc = self.branch_state.branches.live(latest).cloned();
+        let row = doc
+            .filter(|_| generation == latest)
+            .and_then(|d| d.orphans.iter().find(|o| o.branch == branch).cloned());
+        let Some(row) = row else {
+            self.set_notice(STALE);
+            return Vec::new();
+        };
+        if let Some(why) = &row.delete_blocked {
+            self.set_notice(format!("{branch}: {why}"));
+            return Vec::new();
+        }
+        if self.pending.is_some() {
+            self.set_notice(BUSY);
+            return Vec::new();
+        }
+        self.op(OpRequest::DeleteMergedBranch {
+            name: branch,
+            oid: row.oid,
+        })
+    }
+
+    pub(crate) fn takes_keys(&self) -> bool {
+        self.menu.is_some()
+            || self.branch_state.attach_menu.is_some()
+            || self.explorer.menu.is_some()
+            || self.history.menu.is_some()
+            || self.changes.changes_menu.is_some()
+            || self.branch_state.pop.is_some()
+            || self.finding.finder.is_some()
+    }
+}
+
+impl BranchState {
     pub(crate) fn attach_menu(&self) -> Option<&AttachMenu> {
         self.attach_menu.as_ref()
     }
@@ -65,121 +182,6 @@ impl RepoModel {
     pub(super) fn toggle_orphans(&mut self) {
         self.orphans_folded = !self.orphans_folded;
     }
-
-    pub(super) fn orphan_attach(
-        &mut self,
-        generation: u64,
-        branch: String,
-        at: Option<(f32, f32)>,
-    ) -> Vec<Effect> {
-        let latest = self.latest();
-        let doc = self.branches.live(latest).cloned();
-        let Some(doc) =
-            doc.filter(|d| generation == latest && d.orphans.iter().any(|o| o.branch == branch))
-        else {
-            self.set_notice(STALE);
-            return Vec::new();
-        };
-        if let Some(why) = attach_refusal(&doc) {
-            self.set_notice(why);
-            return Vec::new();
-        }
-        self.menu = None;
-        self.menu_nav = Nav::default();
-        self.attach_menu = Some(AttachMenu {
-            generation,
-            branch,
-            at,
-            create: false,
-            from: None,
-        });
-        Vec::new()
-    }
-
-    pub(super) fn attach_pick(&mut self, choice: AttachChoice) -> Vec<Effect> {
-        let Some(menu) = self.attach_menu.take() else {
-            return Vec::new();
-        };
-        self.menu_nav = Nav::default();
-        let AttachChoice::Task(task) = choice else {
-            return Vec::new();
-        };
-        if menu.create {
-            return self.create_for_task(menu.generation, (menu.branch, menu.from), task);
-        }
-        let latest = self.latest();
-        let still = self.branches.live(latest).is_some_and(|d| {
-            menu.generation == latest && d.orphans.iter().any(|o| o.branch == menu.branch)
-        });
-        if !still {
-            self.set_notice(STALE);
-            return Vec::new();
-        }
-        vec![Effect::Attach {
-            branch: menu.branch,
-            task,
-        }]
-    }
-
-    pub(super) fn attach_key(&mut self, key: Key) -> Vec<Effect> {
-        let items = self.attach_items();
-        match self.menu_nav.key(key, &items) {
-            Outcome::Act(choice) => self.attach_pick(choice),
-            Outcome::Close => {
-                self.attach_menu = None;
-                self.menu_nav = Nav::default();
-                Vec::new()
-            }
-            Outcome::Stay => Vec::new(),
-        }
-    }
-
-    pub(super) fn attached(&mut self, r: Result<(), ErrorCard>) -> Vec<Effect> {
-        match r {
-            Ok(()) => match self.snapshot.clone() {
-                Some(snap) => vec![self.load_branches(snap)],
-                None => Vec::new(),
-            },
-            Err(card) => {
-                self.error(card);
-                Vec::new()
-            }
-        }
-    }
-
-    pub(super) fn orphan_delete(&mut self, generation: u64, branch: String) -> Vec<Effect> {
-        let latest = self.latest();
-        let doc = self.branches.live(latest).cloned();
-        let row = doc
-            .filter(|_| generation == latest)
-            .and_then(|d| d.orphans.iter().find(|o| o.branch == branch).cloned());
-        let Some(row) = row else {
-            self.set_notice(STALE);
-            return Vec::new();
-        };
-        if let Some(why) = &row.delete_blocked {
-            self.set_notice(format!("{branch}: {why}"));
-            return Vec::new();
-        }
-        if self.pending.is_some() {
-            self.set_notice(BUSY);
-            return Vec::new();
-        }
-        self.op(OpRequest::DeleteMergedBranch {
-            name: branch,
-            oid: row.oid,
-        })
-    }
-
-    pub(crate) fn takes_keys(&self) -> bool {
-        self.menu.is_some()
-            || self.attach_menu.is_some()
-            || self.explorer.menu.is_some()
-            || self.history.menu.is_some()
-            || self.changes_menu.is_some()
-            || self.pop.is_some()
-            || self.finder.is_some()
-    }
 }
 
 #[cfg(test)]
@@ -205,31 +207,31 @@ mod tests {
     }
 
     fn root_id(m: &RepoModel) -> TaskId {
-        m.branches.get().unwrap().roots[0].id
+        m.branch_state.branches.get().unwrap().roots[0].id
     }
 
     fn with_doc(m: &mut RepoModel, f: impl FnOnce(&mut BranchDoc)) {
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         f(&mut doc);
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(Msg::Branches(m.latest(), Ok(Arc::new(doc))));
     }
 
     #[test]
     fn the_section_folds_and_unfolds() {
         let mut m = model();
-        assert!(m.orphans_open());
+        assert!(m.branch_state.orphans_open());
         assert!(m.update(Msg::ToggleOrphans).is_empty());
-        assert!(!m.orphans_open());
+        assert!(!m.branch_state.orphans_open());
         m.update(Msg::ToggleOrphans);
-        assert!(m.orphans_open());
+        assert!(m.branch_state.orphans_open());
     }
 
     #[test]
     fn attach_opens_the_menu_at_the_press() {
         let mut m = model();
         open_menu(&mut m, "old");
-        let menu = m.attach_menu().unwrap();
+        let menu = m.branch_state.attach_menu().unwrap();
         assert_eq!((menu.generation, menu.branch.as_str()), (1, "old"));
         assert_eq!(menu.at, Some((30.0, 40.0)));
         assert!(m.takes_keys());
@@ -244,11 +246,11 @@ mod tests {
             branch: "old".into(),
             at: (0.0, 0.0),
         });
-        assert!(stale.is_empty() && m.attach_menu().is_none());
+        assert!(stale.is_empty() && m.branch_state.attach_menu().is_none());
         assert_eq!(m.notice(), Some(STALE));
         let mut m = model();
         open_menu(&mut m, "gone");
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         assert_eq!(m.notice(), Some(STALE));
         for (no_store, registered, why) in [
             (true, true, "no task store"),
@@ -260,7 +262,7 @@ mod tests {
                 d.registered = registered;
             });
             open_menu(&mut m, "old");
-            assert!(m.attach_menu().is_none());
+            assert!(m.branch_state.attach_menu().is_none());
             assert!(m.notice().unwrap().contains(why), "{:?}", m.notice());
         }
     }
@@ -268,7 +270,7 @@ mod tests {
     #[test]
     fn the_menu_lists_root_tasks_and_says_when_there_are_none_or_more() {
         let mut m = model();
-        let items = m.attach_items();
+        let items = m.branch_state.attach_items();
         assert_eq!(items.len(), 1);
         assert!(matches!(
             &items[0],
@@ -278,7 +280,7 @@ mod tests {
             d.roots.clear();
             d.roots_more = 4;
         });
-        let items = m.attach_items();
+        let items = m.branch_state.attach_items();
         assert_eq!(items.len(), 2);
         for (item, label, hint) in [
             (&items[0], "no root tasks", "create one on the Board"),
@@ -290,8 +292,8 @@ mod tests {
                     if l == label && h == hint
             ));
         }
-        m.branches = Gen::default();
-        assert!(m.attach_items().is_empty());
+        m.branch_state.branches = Gen::default();
+        assert!(m.branch_state.attach_items().is_empty());
     }
 
     #[test]
@@ -300,7 +302,7 @@ mod tests {
         let task = root_id(&m);
         open_menu(&mut m, "old");
         let fx = m.update(Msg::AttachPick(AttachChoice::Task(task)));
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         assert_eq!(kinds(&fx), ["attach"]);
         assert!(matches!(
             &fx[0],
@@ -313,7 +315,7 @@ mod tests {
         let mut m = model();
         open_menu(&mut m, "old");
         assert!(m.update(Msg::AttachPick(AttachChoice::Note)).is_empty());
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         let task = root_id(&m);
         assert!(
             m.update(Msg::AttachPick(AttachChoice::Task(task)))
@@ -340,7 +342,7 @@ mod tests {
         let mut m = model();
         open_menu(&mut m, "old");
         m.update(Msg::Changed(Arc::new((*at(2)).clone())));
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         assert!(!m.takes_keys());
     }
 
@@ -355,11 +357,11 @@ mod tests {
         assert!(matches!(fx.as_slice(), [Effect::Attach { task: t, .. }] if *t == task));
         open_menu(&mut m, "old");
         assert!(m.update(Msg::MenuKey(Key::Esc)).is_empty());
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         open_menu(&mut m, "old");
         m.update(Msg::MenuHover(vec![0]));
         assert!(m.update(Msg::Escape).is_empty());
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
     }
 
     #[test]
@@ -372,7 +374,7 @@ mod tests {
             at: None,
         });
         open_menu(&mut m, "old");
-        assert!(m.menu.is_none() && m.attach_menu().is_some());
+        assert!(m.menu.is_none() && m.branch_state.attach_menu().is_some());
     }
 
     #[test]
@@ -469,7 +471,7 @@ mod tests {
     }
 
     fn doc_read(m: &RepoModel, read: u64) -> Arc<BranchDoc> {
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.read = read;
         Arc::new(doc)
     }
@@ -511,7 +513,7 @@ mod tests {
         newer.orphans.clear();
         m.update(Msg::Branches(1, Ok(Arc::new(newer))));
         m.update(Msg::Branches(1, Ok(doc_read(&m, 3))));
-        let shown = m.branches.get().unwrap();
+        let shown = m.branch_state.branches.get().unwrap();
         assert_eq!(shown.read, 7);
         assert!(shown.orphans.is_empty(), "the older read was dropped");
     }

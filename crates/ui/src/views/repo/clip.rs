@@ -1,6 +1,6 @@
 use iced::{Element, Point, Task};
 
-use super::{Msg, RepoView, model};
+use super::{DiffPane, Msg, RepoView, model};
 use crate::theme::Look;
 use crate::views::repo::model::{EditorInput, Input};
 use crate::widgets::clip::{self, Act, Open, Surface};
@@ -54,11 +54,26 @@ impl RepoView {
     }
 
     pub(crate) fn close_clip(&mut self) -> bool {
-        let editor = self.clip.take().is_some() | self.diff_clip.take().is_some();
+        let editor = self.clip.take().is_some() | self.diff_pane.diff_clip.take().is_some();
         let shells = self.term_page.close_clip();
         editor | shells | self.session_page.close_clip()
     }
 
+    pub(crate) fn clip_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
+        if let Some(o) = &self.clip {
+            return Some(o.view(l).map(Msg::EditorClip));
+        }
+        if let Some(o) = &self.diff_pane.diff_clip {
+            return Some(o.view(l).map(Msg::DiffClip));
+        }
+        if let Some(e) = self.term_page.clip_view(l) {
+            return Some(e.map(Msg::Term));
+        }
+        self.session_page.clip_view(l).map(|e| e.map(Msg::Session))
+    }
+}
+
+impl DiffPane {
     pub(crate) fn diff_clip_act(&mut self, m: menu::Msg<Act>) -> Task<Msg> {
         match clip::step(&mut self.diff_clip, m) {
             Some((Some(text), Act::Copy)) => iced::clipboard::write(text),
@@ -70,17 +85,15 @@ impl RepoView {
         }
     }
 
-    pub(crate) fn clip_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
-        if let Some(o) = &self.clip {
-            return Some(o.view(l).map(Msg::EditorClip));
-        }
-        if let Some(o) = &self.diff_clip {
-            return Some(o.view(l).map(Msg::DiffClip));
-        }
-        if let Some(e) = self.term_page.clip_view(l) {
-            return Some(e.map(Msg::Term));
-        }
-        self.session_page.clip_view(l).map(|e| e.map(Msg::Session))
+    pub(super) fn diff_menu(&mut self, at: Point, text: Option<String>) -> Task<Msg> {
+        let selected = text.is_some();
+        self.diff_clip = Some(crate::widgets::clip::Open::new(
+            text,
+            crate::widgets::clip::Surface::Text,
+            at,
+            selected,
+        ));
+        Task::none()
     }
 }
 

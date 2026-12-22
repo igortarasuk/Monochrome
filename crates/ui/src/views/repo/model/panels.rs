@@ -366,7 +366,11 @@ impl RepoModel {
     pub(crate) fn panel(&self) -> Option<PanelState> {
         let snap = self.snapshot.as_ref()?;
         let empty = HashMap::new();
-        let names = self.branches.get().map_or(&empty, |b| &b.names);
+        let names = self
+            .branch_state
+            .branches
+            .get()
+            .map_or(&empty, |b| &b.names);
         let mut p = panel_state(snap, &self.policy(), names);
         for b in &mut p.buttons {
             b.blocked = self.block_reason(b.op);
@@ -447,7 +451,7 @@ impl RepoModel {
             OpRequest::Commit { message } | OpRequest::Amend { message } => Some(message.clone()),
             _ => None,
         };
-        self.push_after = after;
+        self.commit.push_after = after;
         self.pending = Some(Pending {
             op: req.op(),
             sent,
@@ -464,12 +468,12 @@ impl RepoModel {
         let mut fx = self.branch_end(&p, &end);
         match end {
             OpEnd::Failed(card) => {
-                self.push_after = None;
+                self.commit.push_after = None;
                 self.error(card);
                 return fx;
             }
             OpEnd::Stale => {
-                self.push_after = None;
+                self.commit.push_after = None;
                 self.set_notice(STALE);
             }
             OpEnd::Conflicted(n) => {
@@ -485,7 +489,7 @@ impl RepoModel {
                     self.message_epoch = self.message_epoch.wrapping_add(1);
                 }
                 if matches!(p.op, Op::Commit | Op::Amend) {
-                    fx.extend(self.lint_trigger(Trigger::Commit));
+                    fx.extend(self.lint.lint_trigger(Trigger::Commit));
                 }
             }
         }

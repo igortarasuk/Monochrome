@@ -8,7 +8,7 @@ use super::super::diff::{DiffDoc, DiffHits, DiffKey, HunkOp, Mode, Shown, Side};
 use super::bars::Focus;
 use super::error::ErrorCard;
 use super::tree::{Section, first_file, in_snapshot};
-use super::{Effect, RepoModel};
+use super::{DiffState, Effect, RepoModel, Tab};
 
 #[derive(Clone, Debug)]
 pub(crate) enum DiffMsg {
@@ -86,13 +86,13 @@ static NONE_FOLDED: BTreeSet<usize> = BTreeSet::new();
 
 impl RepoModel {
     pub(super) fn auto_select(&mut self) -> Vec<Effect> {
-        if self.selection.is_some() && !self.auto {
+        if self.diff_state.selection.is_some() && !self.diff_state.auto {
             return Vec::new();
         }
         match self.default_key() {
-            Some(k) if Some(&k) != self.selection.as_ref() => {
+            Some(k) if Some(&k) != self.diff_state.selection.as_ref() => {
                 let fx = self.choose(k);
-                self.auto = true;
+                self.diff_state.auto = true;
                 fx
             }
             _ => Vec::new(),
@@ -120,14 +120,14 @@ impl RepoModel {
         {
             return Vec::new();
         }
-        self.auto = false;
-        if self.selection.as_ref() == Some(&key) {
+        self.diff_state.auto = false;
+        if self.diff_state.selection.as_ref() == Some(&key) {
             return Vec::new();
         }
-        self.selection = Some(key.clone());
-        self.diff.clear();
-        self.diff_tabs.find.hits = None;
-        self.diff_tabs.find.seq += 1;
+        self.diff_state.selection = Some(key.clone());
+        self.diff_state.diff.clear();
+        self.diff_state.diff_tabs.find.hits = None;
+        self.diff_state.diff_tabs.find.seq += 1;
         let mut fx = vec![Effect::ScrollDiff(0, 0)];
         fx.extend(self.load_selected(key));
         fx
@@ -140,33 +140,13 @@ impl RepoModel {
         }
     }
 
-    pub(crate) fn mode(&self) -> Mode {
-        let tabs = &self.diff_tabs;
-        self.selection
-            .as_ref()
-            .and_then(|k| tabs.layouts.get(k))
-            .copied()
-            .unwrap_or(tabs.default)
-    }
-
-    pub(crate) fn wraps(&self) -> bool {
-        !self.diff_tabs.unwrapped
-    }
-
-    pub(crate) fn folded(&self) -> &BTreeSet<usize> {
-        self.selection
-            .as_ref()
-            .and_then(|k| self.diff_tabs.folds.get(k))
-            .unwrap_or(&NONE_FOLDED)
-    }
-
     pub(crate) fn shown(&self) -> Option<Shown> {
-        let doc = self.diff.get()?;
-        Some(self.shown_in(doc, self.mode()))
+        let doc = self.diff_state.diff.get()?;
+        Some(self.shown_in(doc, self.diff_state.mode()))
     }
 
     fn shown_in(&self, doc: &DiffDoc, mode: Mode) -> Shown {
-        Shown::new(doc, mode, self.folded()).with_cards(&self.card_ats(mode))
+        Shown::new(doc, mode, self.diff_state.folded()).with_cards(&self.card_ats(mode))
     }
 
     pub(crate) fn diff_rows(&self) -> usize {
@@ -178,52 +158,41 @@ impl RepoModel {
     }
 
     pub(crate) fn current_hunk(&self, top: usize) -> Option<(usize, usize)> {
-        let doc = self.diff.get()?;
-        doc.hunk_at(self.mode(), self.doc_row(top)).or_else(|| {
-            let f = doc.files.iter().position(|f| !f.hunks.is_empty())?;
-            Some((f, 0))
-        })
+        let doc = self.diff_state.diff.get()?;
+        doc.hunk_at(self.diff_state.mode(), self.doc_row(top))
+            .or_else(|| {
+                let f = doc.files.iter().position(|f| !f.hunks.is_empty())?;
+                Some((f, 0))
+            })
     }
 
     pub(crate) fn target(&self, top: usize) -> Option<(String, u32)> {
-        let doc = self.diff.get()?;
-        let (mode, row) = (self.mode(), self.doc_row(top));
+        let doc = self.diff_state.diff.get()?;
+        let (mode, row) = (self.diff_state.mode(), self.doc_row(top));
         let file = doc.file_at(mode, row)?;
         let rel = doc.files.get(file)?.path();
         (!rel.is_empty()).then(|| (rel.to_owned(), doc.line_at(mode, row)))
     }
 
     pub(crate) fn selected_file(&self, top: usize) -> Option<usize> {
-        self.diff.get()?.file_at(self.mode(), self.doc_row(top))
-    }
-
-    pub(crate) fn open_file_refusal(&self, file: usize) -> Option<&'static str> {
-        let doc = self.diff.get()?;
-        if matches!(doc.key, DiffKey::Commit(_)) {
-            return Some("a commit's file has no read-only tab yet");
-        }
-        if matches!(doc.key, DiffKey::Session(_)) {
-            return Some("the file lives in the session's worktree");
-        }
-        match doc.files.get(file) {
-            Some(f) if f.new_path.is_some() => None,
-            Some(_) => Some("the file was deleted"),
-            None => Some("no such file"),
-        }
+        self.diff_state
+            .diff
+            .get()?
+            .file_at(self.diff_state.mode(), self.doc_row(top))
     }
 
     pub(super) fn open_card(&mut self, file: usize, top: usize) -> Vec<Effect> {
-        if self.open_file_refusal(file).is_some() {
+        if self.diff_state.open_file_refusal(file).is_some() {
             return Vec::new();
         }
         if !self.diff_live() {
             self.set_notice("the diff changed underneath: look again");
             return Vec::new();
         }
-        let Some(doc) = self.diff.get() else {
+        let Some(doc) = self.diff_state.diff.get() else {
             return Vec::new();
         };
-        let (mode, row) = (self.mode(), self.doc_row(top));
+        let (mode, row) = (self.diff_state.mode(), self.doc_row(top));
         let line = if doc.file_at(mode, row) == Some(file) {
             doc.line_at(mode, row)
         } else {
@@ -234,13 +203,6 @@ impl RepoModel {
         };
         let rel = doc.files[file].path().to_owned();
         self.open_at(&rel, line)
-    }
-
-    pub(super) fn selected_path(&self) -> Option<(Section, &str)> {
-        match &self.selection {
-            Some(DiffKey::Path { section, path }) => Some((*section, path.as_str())),
-            _ => None,
-        }
     }
 
     pub(super) fn hunk_allowed(&self, doc: &DiffDoc, op: HunkOp) -> bool {
@@ -260,7 +222,7 @@ impl RepoModel {
     }
 
     pub(crate) fn hunk_label_for(&self, op: HunkOp) -> Option<&'static str> {
-        let doc = self.diff.get()?;
+        let doc = self.diff_state.diff.get()?;
         let label = match op {
             HunkOp::Stage => "Stage hunk",
             HunkOp::Unstage => "Unstage hunk",
@@ -270,7 +232,7 @@ impl RepoModel {
     }
 
     pub(crate) fn hunk_label(&self) -> Option<&'static str> {
-        let doc = self.diff.get()?;
+        let doc = self.diff_state.diff.get()?;
         if self.hunk_allowed(doc, HunkOp::Stage) {
             Some("Stage hunk")
         } else if self.hunk_allowed(doc, HunkOp::Unstage) {
@@ -281,7 +243,7 @@ impl RepoModel {
     }
 
     pub(super) fn hunk(&mut self, file: usize, hunk: usize) -> Vec<Effect> {
-        let (Some(doc), Some(snap)) = (self.diff.get(), &self.snapshot) else {
+        let (Some(doc), Some(snap)) = (self.diff_state.diff.get(), &self.snapshot) else {
             return Vec::new();
         };
         if let DiffKey::Session(id) = doc.key
@@ -308,13 +270,16 @@ impl RepoModel {
     }
 
     pub(super) fn jump_pending(&mut self) -> Vec<Effect> {
-        let (Some(key), Some(doc)) = (self.selection.clone(), self.diff.get().cloned()) else {
+        let (Some(key), Some(doc)) = (
+            self.diff_state.selection.clone(),
+            self.diff_state.diff.get().cloned(),
+        ) else {
             return Vec::new();
         };
         if doc.key != key {
             return Vec::new();
         }
-        let Some(path) = self.diff_tabs.jump.take() else {
+        let Some(path) = self.diff_state.diff_tabs.jump.take() else {
             return Vec::new();
         };
         let named = |p: &Option<String>| p.as_deref() == Some(path.as_str());
@@ -325,10 +290,10 @@ impl RepoModel {
         else {
             return Vec::new();
         };
-        if let Some(folds) = self.diff_tabs.folds.get_mut(&key) {
+        if let Some(folds) = self.diff_state.diff_tabs.folds.get_mut(&key) {
             folds.remove(&f);
         }
-        let mode = self.mode();
+        let mode = self.diff_state.mode();
         let shown = self.shown_in(&doc, mode);
         let row = doc
             .header_row(mode, f)
@@ -338,14 +303,14 @@ impl RepoModel {
     }
 
     fn step_file(&self, top: usize, down: bool) -> Vec<Effect> {
-        let Some(doc) = self.diff.get() else {
+        let Some(doc) = self.diff_state.diff.get() else {
             return Vec::new();
         };
         let n = doc.files.len();
         if n == 0 {
             return Vec::new();
         }
-        let mode = self.mode();
+        let mode = self.diff_state.mode();
         let shown = self.shown_in(doc, mode);
         let next = match (doc.file_at(mode, self.doc_row(top)), down) {
             (None, _) => 0,
@@ -360,22 +325,27 @@ impl RepoModel {
     }
 
     pub(crate) fn file_place(&self, top: usize) -> Option<(usize, usize)> {
-        let doc = self.diff.get()?;
-        let f = doc.file_at(self.mode(), self.doc_row(top)).unwrap_or(0);
+        let doc = self.diff_state.diff.get()?;
+        let f = doc
+            .file_at(self.diff_state.mode(), self.doc_row(top))
+            .unwrap_or(0);
         Some((f + 1, doc.files.len()))
     }
 
     pub(super) fn set_layout(&mut self, mode: Mode, top: usize) -> Vec<Effect> {
-        let (Some(key), Some(doc)) = (self.selection.clone(), self.diff.get().cloned()) else {
+        let (Some(key), Some(doc)) = (
+            self.diff_state.selection.clone(),
+            self.diff_state.diff.get().cloned(),
+        ) else {
             return Vec::new();
         };
-        let old = self.mode();
+        let old = self.diff_state.mode();
         if old == mode {
             return Vec::new();
         }
         let file = doc.file_at(old, self.doc_row(top));
-        self.diff_tabs.layouts.insert(key, mode);
-        self.diff_tabs.find.at = None;
+        self.diff_state.diff_tabs.layouts.insert(key, mode);
+        self.diff_state.diff_tabs.find.at = None;
         let shown = self.shown_in(&doc, mode);
         let row = file
             .and_then(|f| doc.header_row(mode, f))
@@ -385,7 +355,7 @@ impl RepoModel {
     }
 
     fn folded_drafts(&mut self) {
-        if let Some(DiffKey::Session(id)) = self.selection {
+        if let Some(DiffKey::Session(id)) = self.diff_state.selection {
             self.close_lost_draft(id);
         }
     }
@@ -394,15 +364,22 @@ impl RepoModel {
         match msg {
             DiffMsg::Layout { mode, top } => self.set_layout(mode, top),
             DiffMsg::Default(layout) => {
-                self.diff_tabs.default = Mode::of(layout);
+                self.diff_state.diff_tabs.default = Mode::of(layout);
                 Vec::new()
             }
             DiffMsg::FoldFile(file) => {
-                let (Some(key), Some(doc)) = (&self.selection, self.diff.get()) else {
+                let (Some(key), Some(doc)) =
+                    (&self.diff_state.selection, self.diff_state.diff.get())
+                else {
                     return Vec::new();
                 };
                 if file < doc.files.len() {
-                    let folds = self.diff_tabs.folds.entry(key.clone()).or_default();
+                    let folds = self
+                        .diff_state
+                        .diff_tabs
+                        .folds
+                        .entry(key.clone())
+                        .or_default();
                     if !folds.remove(&file) {
                         folds.insert(file);
                     }
@@ -412,11 +389,18 @@ impl RepoModel {
             }
             DiffMsg::StepFile { top, down } => self.step_file(top, down),
             DiffMsg::FoldAll => {
-                let (Some(key), Some(doc)) = (&self.selection, self.diff.get()) else {
+                let (Some(key), Some(doc)) =
+                    (&self.diff_state.selection, self.diff_state.diff.get())
+                else {
                     return Vec::new();
                 };
                 let n = doc.files.len();
-                let folds = self.diff_tabs.folds.entry(key.clone()).or_default();
+                let folds = self
+                    .diff_state
+                    .diff_tabs
+                    .folds
+                    .entry(key.clone())
+                    .or_default();
                 if folds.len() < n {
                     folds.extend(0..n);
                 } else {
@@ -442,19 +426,19 @@ impl RepoModel {
             }
             DiffMsg::Find(act) => self.find_act(act),
             DiffMsg::Found(hits) => {
-                if hits.seq == self.diff_tabs.find.seq {
-                    self.diff_tabs.find.hits = Some(hits);
-                    self.diff_tabs.find.at = None;
+                if hits.seq == self.diff_state.diff_tabs.find.seq {
+                    self.diff_state.diff_tabs.find.hits = Some(hits);
+                    self.diff_state.diff_tabs.find.at = None;
                 }
                 Vec::new()
             }
-            DiffMsg::CopyId => match self.diff.get().and_then(|d| d.card.as_ref()) {
+            DiffMsg::CopyId => match self.diff_state.diff.get().and_then(|d| d.card.as_ref()) {
                 Some(card) => vec![Effect::CopyText(card.id.clone())],
                 None => Vec::new(),
             },
             DiffMsg::Wrap { on, top } => {
-                let was = self.wraps();
-                self.diff_tabs.unwrapped = !on;
+                let was = self.diff_state.wraps();
+                self.diff_state.diff_tabs.unwrapped = !on;
                 let n = self.diff_rows();
                 match top {
                     Some(top) if was != on && n > 0 => vec![Effect::ScrollDiff(top.min(n - 1), n)],
@@ -471,19 +455,19 @@ impl RepoModel {
         hunk: usize,
         side: Side,
     ) -> Vec<Effect> {
-        let Some(doc) = self.diff.live(self.latest()) else {
+        let Some(doc) = self.diff_state.diff.live(self.latest()) else {
             return Vec::new();
         };
         let fits = doc.files.get(file).is_some_and(|f| hunk < f.hunks.len());
-        if generation != self.diff.generation()
+        if generation != self.diff_state.diff.generation()
             || revision != doc.revision
             || !fits
             || !self.diff_shown()
-            || self.diff_tabs.expanding
+            || self.diff_state.diff_tabs.expanding
         {
             return Vec::new();
         }
-        self.diff_tabs.expanding = true;
+        self.diff_state.diff_tabs.expanding = true;
         vec![Effect::Expand {
             doc: doc.clone(),
             file,
@@ -497,8 +481,9 @@ impl RepoModel {
         base: &Arc<DiffDoc>,
         out: Result<Arc<DiffDoc>, ErrorCard>,
     ) -> Vec<Effect> {
-        self.diff_tabs.expanding = false;
+        self.diff_state.diff_tabs.expanding = false;
         let live = self
+            .diff_state
             .diff
             .live(self.latest())
             .is_some_and(|d| Arc::ptr_eq(d, base));
@@ -507,9 +492,9 @@ impl RepoModel {
         }
         match out {
             Ok(doc) => {
-                let g = self.diff.generation();
-                self.diff.offer(g, self.latest(), doc);
-                self.diff_changed()
+                let g = self.diff_state.diff.generation();
+                self.diff_state.diff.offer(g, self.latest(), doc);
+                self.diff_state.diff_changed()
             }
             Err(e) => {
                 self.error(e);
@@ -518,6 +503,94 @@ impl RepoModel {
         }
     }
 
+    fn find_act(&mut self, act: FindAct) -> Vec<Effect> {
+        match act {
+            FindAct::Open => {
+                self.diff_state.diff_tabs.find.open = true;
+                vec![Effect::Focus(Focus::DiffFind)]
+            }
+            FindAct::Close => {
+                self.diff_state.diff_tabs.find = DiffFind {
+                    seq: self.diff_state.diff_tabs.find.seq + 1,
+                    ..DiffFind::default()
+                };
+                Vec::new()
+            }
+            FindAct::Query(q) => {
+                let find = &mut self.diff_state.diff_tabs.find;
+                find.query = q;
+                find.hits = None;
+                find.at = None;
+                if find.query.is_empty() {
+                    find.seq += 1;
+                    return Vec::new();
+                }
+                self.diff_state.search_diff()
+            }
+            FindAct::Step { back, top } => self.step_find(back, top),
+        }
+    }
+
+    fn step_find(&mut self, back: bool, top: usize) -> Vec<Effect> {
+        let mode = self.diff_state.mode();
+        let (Some(doc), Some(hits)) = (
+            self.diff_state.diff.get().cloned(),
+            self.diff_state.diff_tabs.find.hits.clone(),
+        ) else {
+            return Vec::new();
+        };
+        let rows = &hits.rows[mode.ix()];
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        let from = self.doc_row(top);
+        let at = match (self.diff_state.diff_tabs.find.at, back) {
+            (Some(i), false) => (i + 1) % rows.len(),
+            (Some(i), true) => i.checked_sub(1).unwrap_or(rows.len() - 1),
+            (None, false) => rows.partition_point(|r| *r < from) % rows.len(),
+            (None, true) => rows
+                .partition_point(|r| *r < from)
+                .checked_sub(1)
+                .unwrap_or(rows.len() - 1),
+        };
+        self.diff_state.diff_tabs.find.at = Some(at);
+        let row = rows[at];
+        if let (Some(f), Some(key)) = (doc.file_at(mode, row), &self.diff_state.selection)
+            && let Some(folds) = self.diff_state.diff_tabs.folds.get_mut(key)
+        {
+            folds.remove(&f);
+        }
+        let shown = self.shown_in(&doc, mode);
+        let pos = shown.position(row).unwrap_or(0);
+        vec![Effect::ScrollDiff(pos, shown.count())]
+    }
+    pub(super) fn select_key(&mut self, key: DiffKey) -> Vec<Effect> {
+        let known = match &key {
+            DiffKey::Path { section, path } => self
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| in_snapshot(s, *section, path)),
+            DiffKey::Commit(_) | DiffKey::CommitFile { .. } => true,
+            DiffKey::Session(_) => return Vec::new(),
+            DiffKey::Changes => self.snapshot.is_some(),
+        };
+        if known {
+            self.tabs.open(Tab::Diff(key.clone()));
+        }
+        self.choose(key)
+    }
+
+    pub(super) fn open_from_diff(&mut self, generation: u64, rel: &str, line: u32) -> Vec<Effect> {
+        if generation == self.latest() && self.diff_live() {
+            self.open_at(rel, line)
+        } else {
+            self.set_notice("the diff changed underneath: look again");
+            Vec::new()
+        }
+    }
+}
+
+impl DiffState {
     pub(super) fn diff_changed(&mut self) -> Vec<Effect> {
         let find = &mut self.diff_tabs.find;
         find.hits = None;
@@ -526,6 +599,50 @@ impl RepoModel {
             return Vec::new();
         }
         self.search_diff()
+    }
+}
+
+impl DiffState {
+    pub(crate) fn mode(&self) -> Mode {
+        let tabs = &self.diff_tabs;
+        self.selection
+            .as_ref()
+            .and_then(|k| tabs.layouts.get(k))
+            .copied()
+            .unwrap_or(tabs.default)
+    }
+
+    pub(crate) fn wraps(&self) -> bool {
+        !self.diff_tabs.unwrapped
+    }
+
+    pub(crate) fn folded(&self) -> &BTreeSet<usize> {
+        self.selection
+            .as_ref()
+            .and_then(|k| self.diff_tabs.folds.get(k))
+            .unwrap_or(&NONE_FOLDED)
+    }
+
+    pub(crate) fn open_file_refusal(&self, file: usize) -> Option<&'static str> {
+        let doc = self.diff.get()?;
+        if matches!(doc.key, DiffKey::Commit(_)) {
+            return Some("a commit's file has no read-only tab yet");
+        }
+        if matches!(doc.key, DiffKey::Session(_)) {
+            return Some("the file lives in the session's worktree");
+        }
+        match doc.files.get(file) {
+            Some(f) if f.new_path.is_some() => None,
+            Some(_) => Some("the file was deleted"),
+            None => Some("no such file"),
+        }
+    }
+
+    pub(super) fn selected_path(&self) -> Option<(Section, &str)> {
+        match &self.selection {
+            Some(DiffKey::Path { section, path }) => Some((*section, path.as_str())),
+            _ => None,
+        }
     }
 
     fn search_diff(&mut self) -> Vec<Effect> {
@@ -539,66 +656,6 @@ impl RepoModel {
             query: find.query.clone(),
             seq: find.seq,
         }]
-    }
-
-    fn find_act(&mut self, act: FindAct) -> Vec<Effect> {
-        match act {
-            FindAct::Open => {
-                self.diff_tabs.find.open = true;
-                vec![Effect::Focus(Focus::DiffFind)]
-            }
-            FindAct::Close => {
-                self.diff_tabs.find = DiffFind {
-                    seq: self.diff_tabs.find.seq + 1,
-                    ..DiffFind::default()
-                };
-                Vec::new()
-            }
-            FindAct::Query(q) => {
-                let find = &mut self.diff_tabs.find;
-                find.query = q;
-                find.hits = None;
-                find.at = None;
-                if find.query.is_empty() {
-                    find.seq += 1;
-                    return Vec::new();
-                }
-                self.search_diff()
-            }
-            FindAct::Step { back, top } => self.step_find(back, top),
-        }
-    }
-
-    fn step_find(&mut self, back: bool, top: usize) -> Vec<Effect> {
-        let mode = self.mode();
-        let (Some(doc), Some(hits)) = (self.diff.get().cloned(), self.diff_tabs.find.hits.clone())
-        else {
-            return Vec::new();
-        };
-        let rows = &hits.rows[mode.ix()];
-        if rows.is_empty() {
-            return Vec::new();
-        }
-        let from = self.doc_row(top);
-        let at = match (self.diff_tabs.find.at, back) {
-            (Some(i), false) => (i + 1) % rows.len(),
-            (Some(i), true) => i.checked_sub(1).unwrap_or(rows.len() - 1),
-            (None, false) => rows.partition_point(|r| *r < from) % rows.len(),
-            (None, true) => rows
-                .partition_point(|r| *r < from)
-                .checked_sub(1)
-                .unwrap_or(rows.len() - 1),
-        };
-        self.diff_tabs.find.at = Some(at);
-        let row = rows[at];
-        if let (Some(f), Some(key)) = (doc.file_at(mode, row), &self.selection)
-            && let Some(folds) = self.diff_tabs.folds.get_mut(key)
-        {
-            folds.remove(&f);
-        }
-        let shown = self.shown_in(&doc, mode);
-        let pos = shown.position(row).unwrap_or(0);
-        vec![Effect::ScrollDiff(pos, shown.count())]
     }
 }
 

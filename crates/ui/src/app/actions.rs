@@ -13,7 +13,7 @@ use crate::views::repo::model::{self as repo_model, WorkspaceTab};
 
 impl App {
     pub(super) fn show_pane(&mut self, pane: Pane) -> Task<Message> {
-        if self.panes.is_open(pane) {
+        if self.sides.panes.is_open(pane) {
             Task::none()
         } else {
             self.perform(Action::TogglePane(pane))
@@ -69,11 +69,11 @@ impl App {
                 closed.chain(self.settings.open().map(Message::Settings))
             }
             Action::CloseOverlay => {
-                if self.quit.is_some_and(|saving| !saving) {
-                    self.quit = None;
+                if self.window_state.quit.is_some_and(|saving| !saving) {
+                    self.window_state.quit = None;
                     return Task::none();
                 }
-                if self.strip_menu.take().is_some() {
+                if self.tab_strip.strip_menu.take().is_some() {
                     return Task::none();
                 }
                 let escape = self.overlay.is_none();
@@ -139,7 +139,7 @@ impl App {
                 Task::batch([shown, done.map(Message::Page)])
             }
             Action::TogglePane(pane) => {
-                self.panes.toggle(pane);
+                self.sides.panes.toggle(pane);
                 self.relayout_selected()
             }
             Action::ToggleHud => {

@@ -309,8 +309,8 @@ fn rows_are_one_tree_with_folders_letters_and_checks_at_the_right() {
 fn a_list_has_changes_then_staged_and_the_tool_turns_to_tree() {
     let mut m = loaded();
     let snap = m.snapshot.clone().unwrap();
-    let doc = model::tree_doc(&snap, &m.collapsed, Layout::List);
-    m.changes_layout = Layout::List;
+    let doc = model::tree_doc(&snap, &m.changes.collapsed, Layout::List);
+    m.changes.changes_layout = Layout::List;
     m.update(model::Msg::Tree(1, std::sync::Arc::new(doc)));
     let (v, _rt) = view_with(m);
     let mut sim = tab(&v, iced::Size::new(300.0, 700.0));
@@ -339,7 +339,7 @@ fn a_hovered_file_row_shows_discard_and_stage_before_its_letter() {
     let mut sim = tab(&v, size);
     assert_eq!(all_of(&mut sim, &back).len(), 1, "only the label's at rest");
     drop(sim);
-    v.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
+    v.pointer.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
     let mut sim = tab(&v, size);
     let row = sim.find("letters.txt").unwrap().bounds();
     let on_row = |b: &Rectangle| (mid(*b) - mid(row)).abs() < 2.0;
@@ -364,7 +364,7 @@ fn a_hovered_file_row_shows_discard_and_stage_before_its_letter() {
     assert!(is(&press_at(&v, centre(discard)), FileAct::Discard));
     assert!(is(&press_at(&v, centre(stage)), FileAct::Stage));
     drop(sim);
-    v.changes_hover = Some((Section::Staged, "src/a.rs".into()));
+    v.pointer.changes_hover = Some((Section::Staged, "src/a.rs".into()));
     let mut sim = tab(&v, size);
     let row = all_of(&mut sim, "a.rs")[0];
     let on_row = |b: &Rectangle| (mid(*b) - mid(row)).abs() < 2.0;
@@ -400,7 +400,7 @@ fn a_superseded_tree_is_drawn_and_acts_on_nothing() {
         (*model::fixtures::at(2)).clone(),
     )));
     let (mut old, _rt) = view_with(m);
-    old.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
+    old.pointer.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
     let mut sim = tab(&old, iced::Size::new(300.0, 700.0));
     sim.click("letters.txt").unwrap();
     sim.click("CHANGES").unwrap();
@@ -532,7 +532,7 @@ fn a_refused_row_tool_takes_its_own_press_and_never_opens_the_row() {
         act: AllAct::Stage,
     });
     assert!(!fx.is_empty(), "the operation started");
-    v.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
+    v.pointer.changes_hover = Some((Section::Unstaged, "letters.txt".into()));
     let size = iced::Size::new(300.0, 700.0);
     let mut sim = tab(&v, size);
     let row = sim.find("letters.txt").unwrap().bounds();

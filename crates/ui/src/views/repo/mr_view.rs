@@ -177,7 +177,7 @@ impl RepoView {
     fn chip_press(&self, mr: &MergeRequest) -> Option<Msg> {
         self.model.branches_live().then(|| {
             model::Msg::OpenMr {
-                generation: self.model.branches.generation(),
+                generation: self.model.branch_state.branches.generation(),
                 url: mr.url.clone(),
             }
             .into()
@@ -224,7 +224,7 @@ impl RepoView {
         l: Look,
         m: &'a model::RepoModel,
     ) -> Option<Element<'a, Msg>> {
-        let ask = m.mr_ask()?;
+        let ask = m.remote.mr_ask()?;
         let generation = ask.generation;
         let field = |label: &'static str, value: &str, edit: fn(String) -> model::Msg| {
             let hint = format!("{label} of the merge request");
@@ -257,7 +257,7 @@ impl RepoView {
         let files: Element<'_, Msg> = if n == 0 {
             space().height(0).into()
         } else {
-            let list = self.mr_files_list.view(
+            let list = self.lists.mr_files.view(
                 n,
                 |ix| {
                     l.text(ask.files[ix].as_str())
@@ -268,7 +268,7 @@ impl RepoView {
                 },
                 |v| Msg::Scrolled(List::MrFiles, v),
             );
-            let h = rows_px(self.mr_files_list.row_height(), n, SHOWN_FILES);
+            let h = rows_px(self.lists.mr_files.row_height(), n, SHOWN_FILES);
             container(list).height(Length::Fixed(h)).into()
         };
         let body = if ask.body.is_empty() {
@@ -281,8 +281,8 @@ impl RepoView {
         let kind = model::Generate::Mr;
         let spark = super::commit_panel::Spark {
             refusal: m.generate_refusal(kind),
-            note: m.generate_note(kind),
-            running: m.generating() == Some(kind),
+            note: m.commit.generate_note(kind),
+            running: m.commit.generating() == Some(kind),
         };
         let press = model::Msg::Generate(kind).into();
         let spark_line =
@@ -317,10 +317,10 @@ impl RepoView {
 
     pub(super) fn orphans_section(&self, l: Look) -> Element<'_, Msg> {
         let m = &self.model;
-        let Some(doc) = m.branches.get() else {
+        let Some(doc) = m.branch_state.branches.get() else {
             return column![].into();
         };
-        let open = m.orphans_open();
+        let open = m.branch_state.orphans_open();
         let label = kit::section::label_text(l, orphans_label(doc.orphans.len()));
         let head = kit::section::fold_label(
             l,
@@ -351,12 +351,12 @@ impl RepoView {
             return col.push(note("no orphan branches")).into();
         }
         let ctx = RowCtx {
-            generation: m.branches.generation(),
+            generation: m.branch_state.branches.generation(),
             live: m.branches_live(),
             attachable: attach_refusal(doc).is_none(),
         };
         let n = doc.orphans.len();
-        let list = self.orphan_list.view(
+        let list = self.lists.orphan.view(
             n,
             |ix| orphan_row(l, &doc.orphans[ix], ctx),
             |v| Msg::Scrolled(List::Orphans, v),
@@ -366,8 +366,8 @@ impl RepoView {
     }
 
     pub(super) fn orphans_block(&self, l: Look) -> Option<Block> {
-        let doc = self.model.branches.get()?;
-        let open = self.model.orphans_open();
+        let doc = self.model.branch_state.branches.get()?;
+        let open = self.model.branch_state.orphans_open();
         let list = open
             && doc.orphan_error.is_none()
             && !doc.no_store
@@ -379,7 +379,7 @@ impl RepoView {
         Some(Block {
             fixed: l.row_h() * lines + gap,
             ask: if list {
-                px(doc.orphans.len(), self.orphan_list.row_height())
+                px(doc.orphans.len(), self.lists.orphan.row_height())
             } else {
                 0.0
             },
@@ -387,7 +387,7 @@ impl RepoView {
     }
 
     pub(crate) fn attach_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
-        let open = self.model.attach_menu()?;
+        let open = self.model.branch_state.attach_menu()?;
         let at = match open.at {
             Some((x, y)) => Placement::At(Point::new(x, y)),
             None => Placement::BottomRight {
@@ -397,7 +397,7 @@ impl RepoView {
         };
         let view = menu::view_plain(
             l,
-            self.model.attach_items(),
+            self.model.branch_state.attach_items(),
             self.model.menu_nav.clone(),
             at,
         );

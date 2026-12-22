@@ -15,7 +15,7 @@ use mono_git::state::Snapshot;
 use super::ask::Closing;
 use super::bars::{Bar, BarAct, BarKind};
 use super::blame::Blames;
-use super::{Effect, ErrorCard, RepoModel, Tab, in_changes};
+use super::{DiffState, Effect, ErrorCard, RepoModel, Tab, Tabs, in_changes};
 
 const GUESS: (usize, usize) = (40, 120);
 
@@ -388,13 +388,9 @@ fn take<T: Clone>(a: Arc<T>) -> T {
 }
 
 impl RepoModel {
-    fn focus_group(&self) -> u32 {
-        self.tabs.focus_group()
-    }
-
     pub(super) fn ensure_doc(&mut self, rel: &str) -> Vec<Effect> {
         if self.editors.docs.contains_key(rel) {
-            return self.editors.jobs(self.focus_group(), rel);
+            return self.editors.jobs(self.tabs.focus_group(), rel);
         }
         self.editors.docs.insert(
             rel.to_owned(),
@@ -421,7 +417,7 @@ impl RepoModel {
             return Vec::new();
         }
         self.tabs.open(Tab::File(rel.to_owned()));
-        self.touch_recent(rel);
+        self.finding.touch_recent(rel);
         self.place_cursor(rel, line, col)
     }
 
@@ -429,7 +425,7 @@ impl RepoModel {
         let fx = self.ensure_doc(rel);
         let line = usize::try_from(line.max(1) - 1).unwrap_or(0);
         let col = usize::try_from(col.max(1) - 1).unwrap_or(0);
-        let group = self.focus_group();
+        let group = self.tabs.focus_group();
         match self.editors.docs.get_mut(rel) {
             Some(Doc::Loading { goto, .. }) => *goto = Some((line, col)),
             Some(Doc::Open(m)) => {
@@ -472,7 +468,7 @@ impl RepoModel {
                             v.center(&m, line);
                         }
                     }
-                    let group = self.focus_group();
+                    let group = self.tabs.focus_group();
                     self.editors.view_mut(group, rel).center(&m, line);
                 }
                 Doc::Open(Box::new(m))
@@ -481,32 +477,25 @@ impl RepoModel {
         };
         let opened = matches!(doc, Doc::Open(_));
         self.editors.docs.insert(rel.to_owned(), doc);
-        let mut fx = self.editors.jobs(self.focus_group(), rel);
+        let mut fx = self.editors.jobs(self.tabs.focus_group(), rel);
         if opened {
-            fx.extend(self.blame_jobs([rel]));
+            fx.extend(self.editors.blame_jobs([rel]));
             fx.extend(self.committed_reads([rel.to_owned()]));
         }
         fx
-    }
-
-    fn committed_spec(&self, rel: &str) -> Option<String> {
-        let layer = self.committed.get()?.as_ref().as_ref()?;
-        let change = layer.changes.iter().find(|c| c.path == rel)?;
-        let from = change.from.as_deref().unwrap_or(rel);
-        Some(format!("{}:{from}", layer.base))
     }
 
     pub(super) fn committed_reads(
         &mut self,
         rels: impl IntoIterator<Item = String>,
     ) -> Vec<Effect> {
-        let g = self.committed.generation();
+        let g = self.diff_state.committed.generation();
         let mut fx = Vec::new();
         for rel in rels {
             if !matches!(self.editors.docs.get(&rel), Some(Doc::Open(_))) {
                 continue;
             }
-            let spec = self.committed_spec(&rel);
+            let spec = self.diff_state.committed_spec(&rel);
             let worktree = rel
                 .strip_prefix(mono_git::worktree::DIR)
                 .is_some_and(|r| r.starts_with('/'));
@@ -525,14 +514,14 @@ impl RepoModel {
         rel: &str,
         text: Option<String>,
     ) -> Vec<Effect> {
-        if generation != self.committed.generation() {
+        if generation != self.diff_state.committed.generation() {
             return Vec::new();
         }
         let Some(Doc::Open(m)) = self.editors.docs.get_mut(rel) else {
             return Vec::new();
         };
         m.set_committed_base(text);
-        self.editors.jobs(self.focus_group(), rel)
+        self.editors.jobs(self.tabs.focus_group(), rel)
     }
 
     pub(super) fn doc_partial(
@@ -549,43 +538,6 @@ impl RepoModel {
             fx.push(Effect::LoadStep(rel.to_owned(), Handoff::new(loader)));
         }
         fx
-    }
-
-    pub(super) fn doc_binary(&mut self, rel: &str, b: Binary) -> Vec<Effect> {
-        if !matches!(self.editors.docs.get(rel), Some(Doc::Loading { .. })) {
-            return Vec::new();
-        }
-        self.editors.docs.insert(rel.to_owned(), Doc::Binary(b));
-        if b.kind != mono_core::editor::text::BinaryKind::Pdf {
-            return Vec::new();
-        }
-        self.editors.pdfs.insert(rel.to_owned(), PdfDoc::Opening);
-        vec![Effect::OpenPdf(rel.to_owned())]
-    }
-
-    pub(super) fn pdf_opened(
-        &mut self,
-        rel: &str,
-        r: Result<Vec<crate::pdf::Size>, String>,
-    ) -> Vec<Effect> {
-        if !self.editors.pdfs.contains_key(rel) {
-            return Vec::new();
-        }
-        let state = match r {
-            Ok(sizes) if sizes.is_empty() => PdfDoc::Failed("no pages".into()),
-            Ok(sizes) => PdfDoc::Open(PdfOpen {
-                sizes,
-                drawn: HashMap::new(),
-                coming: HashMap::new(),
-                asked: HashSet::new(),
-                error: None,
-                zoom: 1.0,
-                width: 0.0,
-            }),
-            Err(why) => PdfDoc::Failed(why),
-        };
-        self.editors.pdfs.insert(rel.to_owned(), state);
-        Vec::new()
     }
 
     pub(super) fn pdf_drawn(
@@ -632,99 +584,6 @@ impl RepoModel {
         }
     }
 
-    pub(super) fn pdf_allocated(
-        &mut self,
-        rel: &str,
-        page: usize,
-        id: iced::advanced::image::Id,
-        r: Result<iced::advanced::image::Allocation, String>,
-    ) -> Vec<Effect> {
-        let Some(PdfDoc::Open(open)) = self.editors.pdfs.get_mut(rel) else {
-            return Vec::new();
-        };
-        if open.coming.get(&page).is_none_or(|c| c.handle.id() != id) {
-            return Vec::new();
-        }
-        let Some(mut shown) = open.coming.remove(&page) else {
-            return Vec::new();
-        };
-        if (shown.scale - open.scale(page)).abs() > f32::EPSILON {
-            return Vec::new();
-        }
-        open.asked.remove(&page);
-        if let Err(why) = &r {
-            tracing::debug!("pdf page {page} of {rel} not allocated: {why}");
-        }
-        shown.alloc = r.ok();
-        open.drawn.insert(page, shown);
-        Vec::new()
-    }
-
-    pub(super) fn pdf_wanted(
-        &mut self,
-        rel: &str,
-        width: f32,
-        offset: f32,
-        height: f32,
-    ) -> Vec<Effect> {
-        let Some(PdfDoc::Open(open)) = self.editors.pdfs.get_mut(rel) else {
-            return Vec::new();
-        };
-        if width > 0.0 && (open.width - width).abs() > WIDTH_STEP {
-            open.width = width;
-            open.rescale();
-        }
-        if open.width <= 0.0 {
-            return Vec::new();
-        }
-        let seen = crate::widgets::virtual_list::sized_range(offset, height, &open.heights());
-        let first = seen.start.saturating_sub(1);
-        let end = seen.end.saturating_add(1).min(open.sizes.len());
-        open.drawn.retain(|ix, _| (first..end).contains(ix));
-        let gone: Vec<usize> = open
-            .coming
-            .keys()
-            .copied()
-            .filter(|ix| !(first..end).contains(ix))
-            .collect();
-        for ix in gone {
-            open.coming.remove(&ix);
-            open.asked.remove(&ix);
-        }
-        let want: Vec<usize> = (first..end)
-            .filter(|ix| !open.fresh(*ix) && open.asked.insert(*ix))
-            .collect();
-        want.into_iter()
-            .map(|page| Effect::DrawPdf {
-                rel: rel.to_owned(),
-                page,
-                scale: open.scale(page),
-            })
-            .collect()
-    }
-
-    pub(super) fn pdf_zoom(&mut self, rel: &str, step: i8) -> Vec<Effect> {
-        let Some(PdfDoc::Open(open)) = self.editors.pdfs.get_mut(rel) else {
-            return Vec::new();
-        };
-        let want = match step {
-            0 => 1.0,
-            s if s > 0 => open.zoom * ZOOM_STEP,
-            _ => open.zoom / ZOOM_STEP,
-        };
-        let zoom = want.clamp(MIN_ZOOM, MAX_ZOOM);
-        if (zoom - open.zoom).abs() < f32::EPSILON {
-            return Vec::new();
-        }
-        open.zoom = zoom;
-        open.rescale();
-        Vec::new()
-    }
-
-    pub(super) fn pdf_paths(&self) -> HashSet<String> {
-        self.editors.pdfs.keys().cloned().collect()
-    }
-
     pub(super) fn doc_piece(
         &mut self,
         rel: &str,
@@ -742,8 +601,8 @@ impl RepoModel {
                 .into_iter()
                 .collect(),
             Taken::Done => {
-                let mut fx = self.editors.jobs(self.focus_group(), rel);
-                fx.extend(self.blame_jobs([rel]));
+                let mut fx = self.editors.jobs(self.tabs.focus_group(), rel);
+                fx.extend(self.editors.blame_jobs([rel]));
                 fx
             }
             Taken::Binary(b) => {
@@ -758,14 +617,6 @@ impl RepoModel {
                 Vec::new()
             }
             Taken::Stale => Vec::new(),
-        }
-    }
-
-    pub(super) fn doc_step_lost(&mut self, rel: &str) {
-        if matches!(self.editors.docs.get(rel), Some(Doc::Open(m)) if m.loading().is_some()) {
-            self.editors
-                .docs
-                .insert(rel.to_owned(), Doc::Failed(ErrorCard::died()));
         }
     }
 
@@ -784,7 +635,7 @@ impl RepoModel {
             }
             Some(Doc::Failed(_) | Doc::Binary(_)) | None => {}
         }
-        self.editors.jobs(self.focus_group(), rel)
+        self.editors.jobs(self.tabs.focus_group(), rel)
     }
 
     pub(super) fn job_lost(&mut self, rel: &str) {
@@ -798,21 +649,21 @@ impl RepoModel {
         if let Some(Doc::Open(m)) = self.editors.docs.get_mut(rel) {
             m.parsed(take(p));
         }
-        self.editors.jobs(self.focus_group(), rel)
+        self.editors.jobs(self.tabs.focus_group(), rel)
     }
 
     pub(super) fn minimap_done(&mut self, rel: &str, d: Arc<MinimapDone>) -> Vec<Effect> {
         if let Some(Doc::Open(m)) = self.editors.docs.get_mut(rel) {
             m.minimap_done(take(d));
         }
-        self.editors.jobs(self.focus_group(), rel)
+        self.editors.jobs(self.tabs.focus_group(), rel)
     }
 
     pub(super) fn hunks_done(&mut self, rel: &str, d: Arc<HunksDone>) -> Vec<Effect> {
         if let Some(Doc::Open(m)) = self.editors.docs.get_mut(rel) {
             m.hunks_done(take(d));
         }
-        self.editors.jobs(self.focus_group(), rel)
+        self.editors.jobs(self.tabs.focus_group(), rel)
     }
 
     pub(super) fn saved(&mut self, rel: &str, d: SaveDone) -> Vec<Effect> {
@@ -842,7 +693,7 @@ impl RepoModel {
         };
         fx.extend(self.after_save());
         if written {
-            fx.extend(self.lint_saved(rel));
+            fx.extend(self.lint.lint_saved(rel));
         }
         fx
     }
@@ -867,9 +718,9 @@ impl RepoModel {
             )),
         }
         if reloaded {
-            self.lint_reloaded(rel);
+            self.lint.lint_reloaded(rel);
         }
-        fx.extend(self.editors.jobs(self.focus_group(), rel));
+        fx.extend(self.editors.jobs(self.tabs.focus_group(), rel));
         fx.extend(self.searches_of(rel));
         fx
     }
@@ -890,7 +741,7 @@ impl RepoModel {
                 if !self.tabs.shows(&tab) {
                     return Vec::new();
                 }
-                let group = self.group_of(&tab);
+                let group = self.tabs.group_of(&tab);
                 if self.asks(Closing::Tab {
                     group,
                     tab: tab.clone(),
@@ -955,7 +806,7 @@ impl RepoModel {
                 view.reveal(m);
                 self.tabs.focus_in(group);
             }
-            Input::BlameCard(oid) => return self.card_opened(&oid),
+            Input::BlameCard(oid) => return self.editors.card_opened(&oid),
             Input::OpenCommit(oid) => {
                 let key = super::super::diff::DiffKey::Commit(oid);
                 return self.apply(super::Msg::Select(key));
@@ -988,59 +839,8 @@ impl RepoModel {
         self.editors.jobs(group, rel)
     }
 
-    pub(super) fn editors_snapshot(
-        &mut self,
-        snap: &Snapshot,
-        prev: Option<&Snapshot>,
-    ) -> Vec<Effect> {
-        let head_moved = prev.is_none_or(|p| p.head != snap.head || p.ahead != snap.ahead);
-        let named: Vec<String> = self
-            .editors
-            .docs
-            .iter()
-            .filter(|(_, d)| matches!(d, Doc::Open(_)))
-            .map(|(rel, _)| rel)
-            .filter(|rel| {
-                head_moved || in_changes(snap, rel) || prev.is_some_and(|p| in_changes(p, rel))
-            })
-            .cloned()
-            .collect();
-        let mut fx: Vec<Effect> = named
-            .iter()
-            .filter_map(|rel| Some((rel, self.editors.model(rel)?)))
-            .flat_map(|(rel, m)| {
-                [
-                    Effect::ReadBase(snap.generation, rel.clone()),
-                    Effect::Check(rel.clone(), m.check_job(snap.generation, false)),
-                ]
-            })
-            .collect();
-        fx.extend(self.blame_jobs(named.iter().map(String::as_str)));
-        fx.extend(self.unnamed_clean_checks(&named, snap.generation));
-        fx
-    }
-
-    fn unnamed_clean_checks(&self, named: &[String], generation: u64) -> Vec<Effect> {
-        self.editors
-            .docs
-            .iter()
-            .filter(|(rel, _)| !named.contains(rel))
-            .filter_map(|(rel, d)| match d {
-                Doc::Open(m) if !m.is_dirty() => {
-                    Some(Effect::Check(rel.clone(), m.check_job(generation, false)))
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    pub(super) fn file_open(&self, rel: &str) -> bool {
-        self.tabs.shows(&Tab::File(rel.to_owned()))
-            || self.tabs.shows(&Tab::Preview(rel.to_owned()))
-    }
-
     pub(super) fn drop_unshown(&mut self, rel: &str) {
-        if self.file_open(rel) {
+        if self.tabs.file_open(rel) {
             return;
         }
         if self.editors.model(rel).is_some_and(EditorModel::is_dirty) {
@@ -1061,6 +861,206 @@ impl RepoModel {
             },
             _ => None,
         }
+    }
+}
+
+impl Editors {
+    pub(super) fn editors_snapshot(
+        &mut self,
+        snap: &Snapshot,
+        prev: Option<&Snapshot>,
+    ) -> Vec<Effect> {
+        let head_moved = prev.is_none_or(|p| p.head != snap.head || p.ahead != snap.ahead);
+        let named: Vec<String> = self
+            .docs
+            .iter()
+            .filter(|(_, d)| matches!(d, Doc::Open(_)))
+            .map(|(rel, _)| rel)
+            .filter(|rel| {
+                head_moved || in_changes(snap, rel) || prev.is_some_and(|p| in_changes(p, rel))
+            })
+            .cloned()
+            .collect();
+        let mut fx: Vec<Effect> = named
+            .iter()
+            .filter_map(|rel| Some((rel, self.model(rel)?)))
+            .flat_map(|(rel, m)| {
+                [
+                    Effect::ReadBase(snap.generation, rel.clone()),
+                    Effect::Check(rel.clone(), m.check_job(snap.generation, false)),
+                ]
+            })
+            .collect();
+        fx.extend(self.blame_jobs(named.iter().map(String::as_str)));
+        fx.extend(self.unnamed_clean_checks(&named, snap.generation));
+        fx
+    }
+}
+
+impl Tabs {
+    pub(super) fn file_open(&self, rel: &str) -> bool {
+        self.shows(&Tab::File(rel.to_owned())) || self.shows(&Tab::Preview(rel.to_owned()))
+    }
+}
+
+impl DiffState {
+    fn committed_spec(&self, rel: &str) -> Option<String> {
+        let layer = self.committed.get()?.as_ref().as_ref()?;
+        let change = layer.changes.iter().find(|c| c.path == rel)?;
+        let from = change.from.as_deref().unwrap_or(rel);
+        Some(format!("{}:{from}", layer.base))
+    }
+}
+
+impl Editors {
+    pub(super) fn doc_binary(&mut self, rel: &str, b: Binary) -> Vec<Effect> {
+        if !matches!(self.docs.get(rel), Some(Doc::Loading { .. })) {
+            return Vec::new();
+        }
+        self.docs.insert(rel.to_owned(), Doc::Binary(b));
+        if b.kind != mono_core::editor::text::BinaryKind::Pdf {
+            return Vec::new();
+        }
+        self.pdfs.insert(rel.to_owned(), PdfDoc::Opening);
+        vec![Effect::OpenPdf(rel.to_owned())]
+    }
+
+    pub(super) fn pdf_opened(
+        &mut self,
+        rel: &str,
+        r: Result<Vec<crate::pdf::Size>, String>,
+    ) -> Vec<Effect> {
+        if !self.pdfs.contains_key(rel) {
+            return Vec::new();
+        }
+        let state = match r {
+            Ok(sizes) if sizes.is_empty() => PdfDoc::Failed("no pages".into()),
+            Ok(sizes) => PdfDoc::Open(PdfOpen {
+                sizes,
+                drawn: HashMap::new(),
+                coming: HashMap::new(),
+                asked: HashSet::new(),
+                error: None,
+                zoom: 1.0,
+                width: 0.0,
+            }),
+            Err(why) => PdfDoc::Failed(why),
+        };
+        self.pdfs.insert(rel.to_owned(), state);
+        Vec::new()
+    }
+
+    pub(super) fn pdf_allocated(
+        &mut self,
+        rel: &str,
+        page: usize,
+        id: iced::advanced::image::Id,
+        r: Result<iced::advanced::image::Allocation, String>,
+    ) -> Vec<Effect> {
+        let Some(PdfDoc::Open(open)) = self.pdfs.get_mut(rel) else {
+            return Vec::new();
+        };
+        if open.coming.get(&page).is_none_or(|c| c.handle.id() != id) {
+            return Vec::new();
+        }
+        let Some(mut shown) = open.coming.remove(&page) else {
+            return Vec::new();
+        };
+        if (shown.scale - open.scale(page)).abs() > f32::EPSILON {
+            return Vec::new();
+        }
+        open.asked.remove(&page);
+        if let Err(why) = &r {
+            tracing::debug!("pdf page {page} of {rel} not allocated: {why}");
+        }
+        shown.alloc = r.ok();
+        open.drawn.insert(page, shown);
+        Vec::new()
+    }
+
+    pub(super) fn pdf_wanted(
+        &mut self,
+        rel: &str,
+        width: f32,
+        offset: f32,
+        height: f32,
+    ) -> Vec<Effect> {
+        let Some(PdfDoc::Open(open)) = self.pdfs.get_mut(rel) else {
+            return Vec::new();
+        };
+        if width > 0.0 && (open.width - width).abs() > WIDTH_STEP {
+            open.width = width;
+            open.rescale();
+        }
+        if open.width <= 0.0 {
+            return Vec::new();
+        }
+        let seen = crate::widgets::virtual_list::sized_range(offset, height, &open.heights());
+        let first = seen.start.saturating_sub(1);
+        let end = seen.end.saturating_add(1).min(open.sizes.len());
+        open.drawn.retain(|ix, _| (first..end).contains(ix));
+        let gone: Vec<usize> = open
+            .coming
+            .keys()
+            .copied()
+            .filter(|ix| !(first..end).contains(ix))
+            .collect();
+        for ix in gone {
+            open.coming.remove(&ix);
+            open.asked.remove(&ix);
+        }
+        let want: Vec<usize> = (first..end)
+            .filter(|ix| !open.fresh(*ix) && open.asked.insert(*ix))
+            .collect();
+        want.into_iter()
+            .map(|page| Effect::DrawPdf {
+                rel: rel.to_owned(),
+                page,
+                scale: open.scale(page),
+            })
+            .collect()
+    }
+
+    pub(super) fn pdf_zoom(&mut self, rel: &str, step: i8) -> Vec<Effect> {
+        let Some(PdfDoc::Open(open)) = self.pdfs.get_mut(rel) else {
+            return Vec::new();
+        };
+        let want = match step {
+            0 => 1.0,
+            s if s > 0 => open.zoom * ZOOM_STEP,
+            _ => open.zoom / ZOOM_STEP,
+        };
+        let zoom = want.clamp(MIN_ZOOM, MAX_ZOOM);
+        if (zoom - open.zoom).abs() < f32::EPSILON {
+            return Vec::new();
+        }
+        open.zoom = zoom;
+        open.rescale();
+        Vec::new()
+    }
+
+    pub(super) fn pdf_paths(&self) -> HashSet<String> {
+        self.pdfs.keys().cloned().collect()
+    }
+
+    pub(super) fn doc_step_lost(&mut self, rel: &str) {
+        if matches!(self.docs.get(rel), Some(Doc::Open(m)) if m.loading().is_some()) {
+            self.docs
+                .insert(rel.to_owned(), Doc::Failed(ErrorCard::died()));
+        }
+    }
+
+    fn unnamed_clean_checks(&self, named: &[String], generation: u64) -> Vec<Effect> {
+        self.docs
+            .iter()
+            .filter(|(rel, _)| !named.contains(rel))
+            .filter_map(|(rel, d)| match d {
+                Doc::Open(m) if !m.is_dirty() => {
+                    Some(Effect::Check(rel.clone(), m.check_job(generation, false)))
+                }
+                _ => None,
+            })
+            .collect()
     }
 }
 

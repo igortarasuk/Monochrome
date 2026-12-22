@@ -24,14 +24,14 @@ fn drawn(v: &mut RepoView, tab: session::model::TabId) {
 #[test]
 fn the_toggle_opens_a_shell_in_the_root_and_hides_the_pane() {
     let (mut v, _rt) = project();
-    assert!(!v.terminal_open());
+    assert!(!v.term.terminal_open());
     assert_eq!(v.terminal_dir(), PathBuf::from("/r"));
     let _ = v.update(Msg::ToggleTerminal);
-    assert!(v.terminal_open());
+    assert!(v.term.terminal_open());
     assert_eq!(v.term_page.model.tabs.len(), 1);
     assert_eq!(v.term_page.model.tabs[0].title, "r — shell");
     let _ = v.perform(RepoAction::ToggleTerminal);
-    assert!(!v.terminal_open());
+    assert!(!v.term.terminal_open());
     let _ = v.perform(RepoAction::ToggleTerminal);
     assert_eq!(v.term_page.model.tabs.len(), 1, "no second shell");
     assert!(v.available(RepoAction::ToggleTerminal));
@@ -61,7 +61,10 @@ fn a_bottom_shell_takes_the_keys_from_a_session_shell_and_ctrl_w_closes_it() {
     assert!(v.bottom_keys());
     let _ = v.bottom_close();
     assert!(v.term_page.model.tabs.is_empty());
-    assert!(!v.terminal_open(), "closing the last shell hides the pane");
+    assert!(
+        !v.term.terminal_open(),
+        "closing the last shell hides the pane"
+    );
     let _ = v.bottom_close();
     assert_eq!(v.end_all_shells().len(), 0, "the shells never started");
 }
@@ -70,16 +73,19 @@ fn a_bottom_shell_takes_the_keys_from_a_session_shell_and_ctrl_w_closes_it() {
 fn open_in_terminal_starts_in_the_folder_and_the_divider_keeps_a_share() {
     let (mut v, _rt) = project();
     let _ = v.open_terminal_at("src");
-    assert!(v.terminal_open());
+    assert!(v.term.terminal_open());
     assert_eq!(v.term_page.model.tabs.len(), 1);
-    assert!((v.terminal_ratio() - MAIN_SHARE).abs() < f32::EPSILON);
+    assert!((v.term.terminal_ratio() - MAIN_SHARE).abs() < f32::EPSILON);
     let _ = v.update(Msg::TermResize(300.0, 600.0));
-    assert!((v.terminal_ratio() - 0.5).abs() < f32::EPSILON);
-    v.terminal_resized(1.0, 600.0);
-    assert!((v.terminal_ratio() - 0.1).abs() < f32::EPSILON, "clamped");
-    v.terminal_resized(1.0, 0.0);
+    assert!((v.term.terminal_ratio() - 0.5).abs() < f32::EPSILON);
+    v.term.terminal_resized(1.0, 600.0);
     assert!(
-        (v.terminal_ratio() - 0.1).abs() < f32::EPSILON,
+        (v.term.terminal_ratio() - 0.1).abs() < f32::EPSILON,
+        "clamped"
+    );
+    v.term.terminal_resized(1.0, 0.0);
+    assert!(
+        (v.term.terminal_ratio() - 0.1).abs() < f32::EPSILON,
         "no size: kept"
     );
 }
@@ -99,7 +105,7 @@ fn send_to_terminal_from_the_editor_opens_a_shell_that_gets_the_line() {
     let (mut v, _rt) = project();
     assert!(!v.available(RepoAction::SendToTerminal), "no file");
     let _ = v.perform(RepoAction::SendToTerminal);
-    assert!(!v.terminal_open(), "nothing to send");
+    assert!(!v.term.terminal_open(), "nothing to send");
     v.model.tabs.open(Tab::File("run.sh".into()));
     let doc = crate::testing::editor_model("run.sh", "make test\n");
     v.model
@@ -108,7 +114,7 @@ fn send_to_terminal_from_the_editor_opens_a_shell_that_gets_the_line() {
         .insert("run.sh".into(), model::Doc::Open(Box::new(doc)));
     assert!(v.available(RepoAction::SendToTerminal));
     let _ = v.perform(RepoAction::SendToTerminal);
-    assert!(v.terminal_open());
+    assert!(v.term.terminal_open());
     assert_eq!(v.term_page.model.tabs.len(), 1, "a shell for the paste");
 }
 
@@ -116,7 +122,7 @@ fn send_to_terminal_from_the_editor_opens_a_shell_that_gets_the_line() {
 fn a_transcript_code_block_goes_to_the_bottom_pane() {
     let (mut v, _rt) = project();
     let _ = v.update(Msg::Session(session::Msg::SendText("ls".into())));
-    assert!(v.terminal_open());
+    assert!(v.term.terminal_open());
     assert_eq!(v.term_page.model.tabs.len(), 1);
     assert!(
         v.session_page.model.tabs.is_empty(),
@@ -147,11 +153,11 @@ fn the_pane_stays_while_a_shell_is_left_or_the_problems_list_is_open() {
     let _ = v.term_msg(session::Msg::NewShell, None);
     let first = v.term_page.model.tabs[0].id;
     let _ = v.term_msg(session::Msg::Close(first), None);
-    assert!(v.terminal_open(), "one shell is left");
-    let _ = v.show_problems();
+    assert!(v.term.terminal_open(), "one shell is left");
+    let _ = v.term.show_problems();
     let last = v.term_page.model.tabs[0].id;
     let _ = v.term_msg(session::Msg::Close(last), None);
-    assert!(v.terminal_open(), "the problems list keeps the pane");
+    assert!(v.term.terminal_open(), "the problems list keeps the pane");
     let _ = v.hide_problems();
-    assert!(!v.terminal_open());
+    assert!(!v.term.terminal_open());
 }

@@ -49,17 +49,20 @@ pub(super) fn wrap_cols(l: Look, width: f32, mode: Mode) -> usize {
 impl RepoView {
     pub(in crate::views::repo) fn refresh_wraps(&mut self) {
         let m = &self.model;
-        let (Some(doc), Some(width), true) = (m.diff.get(), self.diff_list.width(), m.wraps())
-        else {
-            self.wraps = Wraps::default();
+        let (Some(doc), Some(width), true) = (
+            m.diff_state.diff.get(),
+            self.lists.diff.width(),
+            m.diff_state.wraps(),
+        ) else {
+            self.diff_pane.wraps = Wraps::default();
             return;
         };
-        let mode = m.mode();
+        let mode = m.diff_state.mode();
         let cols = wrap_cols(self.look, width, mode);
-        if self.wraps.of(doc, mode) && self.wraps.cols == cols {
+        if self.diff_pane.wraps.of(doc, mode) && self.diff_pane.wraps.cols == cols {
             return;
         }
-        self.wraps = Wraps {
+        self.diff_pane.wraps = Wraps {
             key: Some((Arc::downgrade(doc), mode, cols)),
             cols,
             rows: doc.wraps(mode, cols, Look::WRAP_LINES),
@@ -68,12 +71,17 @@ impl RepoView {
 
     pub(in crate::views::repo) fn wrap_extras(&self, shown: &Shown) -> Vec<(usize, f32)> {
         let m = &self.model;
-        let live = m.diff.get().is_some_and(|d| self.wraps.of(d, m.mode()));
-        if !live || !m.wraps() {
+        let live = m
+            .diff_state
+            .diff
+            .get()
+            .is_some_and(|d| self.diff_pane.wraps.of(d, m.diff_state.mode()));
+        if !live || !m.diff_state.wraps() {
             return Vec::new();
         }
         let l = self.look;
-        self.wraps
+        self.diff_pane
+            .wraps
             .rows
             .iter()
             .filter_map(|&(row, k)| Some((shown.position(row)?, tall(l, k))))

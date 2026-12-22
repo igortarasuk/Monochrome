@@ -1,11 +1,11 @@
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{column, row};
-use iced::{Element, Length};
+use iced::{Element, Length, Task};
 
-use super::Msg;
 use super::model::{self, ChangesTarget, PanelAct};
 use super::panel::{Ctx, explain};
+use super::{Msg, RepoView};
 use crate::icons::ui::Ui;
 use crate::kit;
 use crate::theme::{self, Look, color};
@@ -134,6 +134,18 @@ pub(super) fn view<'a>(
         col = col.push(faint(l, "running…"));
     }
     col.into()
+}
+
+impl RepoView {
+    pub(super) fn message_action(&mut self, action: text_editor::Action) -> Task<Msg> {
+        let edit = action.is_edit();
+        self.message.perform(action);
+        if edit {
+            self.apply(model::Msg::MessageEdited(self.message.text()))
+        } else {
+            Task::none()
+        }
+    }
 }
 
 #[cfg(test)]

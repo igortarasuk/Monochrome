@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use iced::Task;
 
 use super::model::TabId;
 use super::tab_state::Place;
 use super::transcript::{self, Laid};
-use super::{Msg, SessionView};
+use super::{Ctx, Msg, SessionView, view};
 use crate::widgets::virtual_list::{self, Port, VirtualList};
 
 impl SessionView {
@@ -28,15 +30,29 @@ impl SessionView {
             .and_then(|s| s.pin)
             .and_then(Place::offset);
         self.follow = at.is_none();
-        self.show(id, at)
+        self.show(id, at, "tab or page shown")
     }
 
-    pub(super) fn show(&mut self, id: TabId, at: Option<f32>) -> Task<Msg> {
+    pub(super) fn show(&mut self, id: TabId, at: Option<f32>, why: &str) -> Task<Msg> {
         let empty = Laid::default();
-        let laid = self.model.agent(id).map_or(&empty, |a| &*a.laid);
+        let laid = self.model.agent(id).map_or(&empty, |a| &*a.page.laid);
         let extra = transcript::extra_at(self.look, laid);
         let rows = laid.rows.len();
-        self.list.show_source_sparse(id, at, rows, &extra)
+        let from = self.list.offset();
+        let task = self.list.show_source_sparse(id, at, rows, &extra);
+        let to = self.list.offset();
+        if virtual_list::leaps(from, to, self.list.height()) {
+            tracing::info!(
+                list = ?self.list.id(),
+                tab = id,
+                from,
+                to = if to < f32::MAX { to } else { f32::INFINITY },
+                rows,
+                why,
+                "the transcript is scrolled"
+            );
+        }
+        task
     }
 
     pub(crate) fn restore(&mut self) -> Task<Msg> {
@@ -55,27 +71,27 @@ impl SessionView {
             return Task::none();
         };
         if self.follow {
-            return self.show(id, None);
+            return self.show(id, None, "new rows while at the end");
         }
         let h = self.list.row_height().max(1.0);
         let offset = self.list.offset();
         let (was, now) = (
             transcript::extra_at(self.look, old),
-            transcript::extra_at(self.look, &a.laid),
+            transcript::extra_at(self.look, &a.page.laid),
         );
         let (was, now) = (
             virtual_list::Sparse::new(h, &was),
             virtual_list::Sparse::new(h, &now),
         );
         let top = was.range(offset, 0.0, old.rows.len()).start;
-        let Some(row) = old.anchor(top).and_then(|at| a.laid.row_of(at)) else {
+        let Some(row) = old.anchor(top).and_then(|at| a.page.laid.row_of(at)) else {
             return Task::none();
         };
         let moved = now.top(row) + offset - was.top(top);
         if (moved - offset).abs() < 0.5 {
             return Task::none();
         }
-        self.show(id, Some(moved))
+        self.show(id, Some(moved), "rows above changed")
     }
 
     pub(super) fn in_split(&self, id: TabId) -> bool {
@@ -99,12 +115,48 @@ impl SessionView {
             return Task::none();
         }
         self.follow = true;
-        self.show(id, None)
+        self.show(id, None, "asked for the end")
     }
 
     pub(super) fn follows(&self, port: Port) -> bool {
         let half = self.list.row_height() / 2.0;
         let end = port.offset + port.height >= port.content - half;
         end || (self.follow && port.offset >= self.list.offset().min(port.content) - half)
+    }
+    pub(super) fn laid_out(
+        &mut self,
+        id: TabId,
+        rev: u64,
+        laid: Arc<Laid>,
+        ctx: &Ctx<'_>,
+    ) -> Task<Msg> {
+        let old = self.model.agent(id).map(|a| a.page.laid.clone());
+        let fx = self.model.laid(id, rev, laid);
+        let end = old.map_or_else(Task::none, |old| self.keep_place(id, &old));
+        let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
+        Task::batch([jobs, end])
+    }
+
+    pub(super) fn split_scrolled(&mut self, id: TabId, v: Port, ctx: &Ctx<'_>) -> Task<Msg> {
+        self.split_list.scrolled(v);
+        let cols = view::columns(self.look, v.width);
+        let fx = self.model.cols(id, cols);
+        Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)))
+    }
+
+    pub(super) fn scrolled(&mut self, id: TabId, v: Port, ctx: &Ctx<'_>) -> Task<Msg> {
+        let shown = self.model.active == Some(id);
+        if shown {
+            self.follow = self.follows(v);
+        }
+        self.list.scrolled(v);
+        let cols = view::columns(self.look, v.width);
+        let fx = self.model.cols(id, cols);
+        let jobs = Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
+        let half = self.list.row_height() / 2.0;
+        if shown && self.follow && v.offset + v.height < v.content - half {
+            return Task::batch([jobs, self.show(id, None, "put back at the end")]);
+        }
+        jobs
     }
 }

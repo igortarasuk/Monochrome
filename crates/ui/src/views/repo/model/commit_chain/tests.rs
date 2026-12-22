@@ -131,7 +131,7 @@ fn the_direct_mode_menu_offers_a_merge_request_off_the_default_branch() {
 fn the_more_menu_push_asks_the_question_of_the_commit_menu() {
     let mut m = model(Binding::Orphan, "main", true);
     pick(&mut m, Act::CommitPush);
-    let (_, menu) = m.commit_question().unwrap();
+    let (_, menu) = m.commit.commit_question().unwrap();
     m.update(Msg::ConfirmCommit {
         generation: 2,
         yes: false,
@@ -144,7 +144,7 @@ fn the_more_menu_push_asks_the_question_of_the_commit_menu() {
         m.update(Msg::ChangesPick(Act::Primary(Primary::Push)))
             .is_empty()
     );
-    assert_eq!(m.push_question(), Some(menu));
+    assert_eq!(m.commit.push_question(), Some(menu));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn create_mr_with_nothing_committed_ahead_is_off_with_its_reason() {
     });
     assert!(fx.is_empty());
     assert_eq!(m.notice(), Some(why));
-    assert!(m.mr_ask().is_none());
+    assert!(m.remote.mr_ask().is_none());
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn commit_and_push_on_the_default_branch_asks_first_then_pushes_confirmed() {
     let fx = pick(&mut m, Act::CommitPush);
     assert!(fx.is_empty(), "nothing runs before the yes");
     assert_eq!(
-        m.commit_question(),
+        m.commit.commit_question(),
         Some((2, "Push to default branch \"main\"?".to_owned()))
     );
     let fx = m.update(Msg::ConfirmCommit {
@@ -297,7 +297,7 @@ fn commit_and_push_on_the_default_branch_asks_first_then_pushes_confirmed() {
         "{:?}",
         kinds(&fx)
     );
-    assert_eq!(m.commit_question(), None);
+    assert_eq!(m.commit.commit_question(), None);
     let fx = commit_done(&mut m, 3, "main");
     assert!(
         fx.iter().any(|e| matches!(
@@ -321,7 +321,7 @@ fn a_feature_branch_commits_and_pushes_without_a_question() {
     let mut m = model(Binding::Orphan, "feat/x", true);
     let fx = pick(&mut m, Act::CommitPush);
     assert_eq!(kinds(&fx), ["panel-op"]);
-    assert_eq!(m.commit_question(), None);
+    assert_eq!(m.commit.commit_question(), None);
     let fx = commit_done(&mut m, 3, "feat/x");
     assert!(fx.iter().any(|e| matches!(
         e,
@@ -345,10 +345,10 @@ fn a_no_or_a_newer_snapshot_drops_the_question_and_runs_nothing() {
         yes: false,
     });
     assert!(no.is_empty());
-    assert_eq!(m.commit_question(), None);
+    assert_eq!(m.commit.commit_question(), None);
     pick(&mut m, Act::CommitPush);
     m.update(Msg::Changed(snap(3, "main", 1, 0)));
-    assert_eq!(m.commit_question(), None);
+    assert_eq!(m.commit.commit_question(), None);
     let yes = m.update(Msg::ConfirmCommit {
         generation: 2,
         yes: true,
@@ -362,7 +362,7 @@ fn an_empty_message_asks_nothing() {
     let mut m = model(Binding::Orphan, "main", true);
     m.update(Msg::MessageEdited(String::new()));
     assert!(pick(&mut m, Act::CommitPush).is_empty());
-    assert_eq!(m.commit_question(), None);
+    assert_eq!(m.commit.commit_question(), None);
 }
 
 #[test]

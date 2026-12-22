@@ -5,8 +5,8 @@ use super::*;
 use crate::views::repo::diff::Entry;
 
 fn row_of(m: &RepoModel, side: CommentSide, text: &str) -> usize {
-    let doc = m.diff.get().unwrap();
-    let mode = m.mode();
+    let doc = m.diff_state.diff.get().unwrap();
+    let mode = m.diff_state.mode();
     (0..doc.len(mode))
         .find(|r| cell_of(doc, mode, *r, side).is_some_and(|(_, ix)| doc.lines[ix].text == text))
         .unwrap()
@@ -53,7 +53,7 @@ fn a_line_press_opens_a_draft_there_and_save_writes_it_once() {
         "its neighbours on the new side"
     );
     let row = row_of(&m, CommentSide::New, "C");
-    let ats = m.card_ats(m.mode());
+    let ats = m.card_ats(m.diff_state.mode());
     assert_eq!(
         ats,
         [CardAt {
@@ -105,7 +105,11 @@ fn a_line_press_opens_a_draft_there_and_save_writes_it_once() {
     let r = m.review(id).unwrap();
     assert!(r.draft.is_none() && !r.writing, "its own draft ends");
     assert_eq!(r.doc.as_ref().unwrap().comments.len(), 1);
-    assert_eq!(m.card_ats(m.mode()).len(), 1, "drawn from the shown doc");
+    assert_eq!(
+        m.card_ats(m.diff_state.mode()).len(),
+        1,
+        "drawn from the shown doc"
+    );
 }
 
 #[test]
@@ -120,7 +124,7 @@ fn an_empty_draft_is_refused_and_cancel_drops_it() {
     assert_eq!(notice(&m, id).as_deref(), Some(EMPTY));
     m.update(Msg::Review(ReviewMsg::CancelDraft(id)));
     assert!(m.review(id).unwrap().draft.is_none());
-    assert!(m.card_ats(m.mode()).is_empty());
+    assert!(m.card_ats(m.diff_state.mode()).is_empty());
 }
 
 #[test]
@@ -218,8 +222,8 @@ fn outdated_cards_follow_their_file_or_the_end() {
     let mut gone = comment(2, CommentSide::New, 1, "a");
     gone.path = "gone.txt".into();
     let (m, _) = reviewing(vec![comment(1, CommentSide::New, 3, "no longer"), gone]);
-    let mode = m.mode();
-    let doc = m.diff.get().unwrap();
+    let mode = m.diff_state.mode();
+    let doc = m.diff_state.diff.get().unwrap();
     let ats = m.card_ats(mode);
     let last = doc.len(mode) - 1;
     assert_eq!(
@@ -346,14 +350,21 @@ fn a_draft_is_placed_again_on_each_newer_read() {
     assert!(load(&mut m, id, doc).is_empty());
     let d = m.review(id).unwrap().draft.clone().unwrap();
     assert_eq!(d.placed.map(|p| p.0), Some((2, 6)));
-    assert_eq!(m.card_ats(m.mode()).len(), 1, "drawn on the new pair");
+    assert_eq!(
+        m.card_ats(m.diff_state.mode()).len(),
+        1,
+        "drawn on the new pair"
+    );
     m.update(Msg::Review(ReviewMsg::Changed {
         session: id,
         snapshot: Arc::new(clean("task", 7)),
     }));
     let fx = load(&mut m, id, doc_with(id, (2, 7), Vec::new()));
     assert_eq!(kinds(&fx), ["review"], "read without it: read again");
-    assert!(m.card_ats(m.mode()).is_empty(), "hidden until placed");
+    assert!(
+        m.card_ats(m.diff_state.mode()).is_empty(),
+        "hidden until placed"
+    );
 }
 
 #[test]

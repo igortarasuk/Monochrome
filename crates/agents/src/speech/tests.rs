@@ -239,6 +239,7 @@ fn a_recording_without_sound_data_is_refused() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn dropping_a_recording_kills_the_recorder_and_deletes_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let bin = fake_recorder(dir.path(), FAKE);

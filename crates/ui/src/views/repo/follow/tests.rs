@@ -150,7 +150,7 @@ fn explorer_and_changes_follow_the_shown_session_and_come_back() {
         path: wt.clone(),
     };
     assert_eq!(v.follow_target(), Some(want));
-    let f = v.follow.as_ref().expect("followed");
+    let f = v.session_state.follow.as_ref().expect("followed");
     let doc = f.doc.clone().expect("read");
     assert_eq!((doc.head.as_str(), doc.changed), (BRANCH, 2));
     let header = &v.session_page.model.agent(tab).unwrap().header;
@@ -173,7 +173,7 @@ fn explorer_and_changes_follow_the_shown_session_and_come_back() {
     assert!(seen.contains(&"src".to_owned()) && seen.contains(&label));
     let back = v.update(Msg::Model(model::Msg::CloseTab(Tab::Session)));
     settle(&mut v, back);
-    assert!(v.follow.is_none(), "the root again");
+    assert!(v.session_state.follow.is_none(), "the root again");
     let header = &v.session_page.model.agent(tab).unwrap().header;
     assert_eq!(header.changed, None);
     let seen = texts(v.workspace(L), size);
@@ -189,7 +189,12 @@ fn a_followed_worktree_reads_again_on_its_events_and_folds() {
     let (_tab, _) = seat(&mut v, &wt);
     show(&mut v);
     crate::testing::put(wt.join("c.txt"), "more\n");
-    let w = v.follow.as_ref().and_then(|f| f.watched.clone()).unwrap();
+    let w = v
+        .session_state
+        .follow
+        .as_ref()
+        .and_then(|f| f.watched.clone())
+        .unwrap();
     let g = w.handle.refresh(&git).unwrap().unwrap();
     let mine = Event::RepoChanged {
         repo: w.handle.id(),
@@ -198,6 +203,7 @@ fn a_followed_worktree_reads_again_on_its_events_and_folds() {
     let t = v.follow_bus(&mine).expect("its own event");
     settle(&mut v, t);
     let changed = v
+        .session_state
         .follow
         .as_ref()
         .and_then(|f| f.doc.as_ref())
@@ -210,18 +216,24 @@ fn a_followed_worktree_reads_again_on_its_events_and_folds() {
     assert!(v.follow_bus(&other).is_none(), "the main checkout's");
     let t = v.update(Msg::FollowToggle("src".into()));
     settle(&mut v, t);
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     assert!(f.doc.as_ref().unwrap().files.row("src/lib.rs").is_some());
     let t = v.follow_lag();
     settle(&mut v, t);
-    let epoch = v.follow.as_ref().unwrap().epoch;
+    let epoch = v.session_state.follow.as_ref().unwrap().epoch;
     let stale = v.follow_done(epoch + 9, 1, Err("x".into()));
     assert!(drain(stale).is_empty());
-    assert!(v.follow.as_ref().unwrap().error.is_none(), "another's read");
-    let seq = v.follow.as_ref().unwrap().seq;
+    assert!(
+        v.session_state.follow.as_ref().unwrap().error.is_none(),
+        "another's read"
+    );
+    let seq = v.session_state.follow.as_ref().unwrap().seq;
     let old = v.follow_done(epoch, seq - 1, Err("x".into()));
     assert!(drain(old).is_empty());
-    assert!(v.follow.as_ref().unwrap().error.is_none(), "an old read");
+    assert!(
+        v.session_state.follow.as_ref().unwrap().error.is_none(),
+        "an old read"
+    );
 }
 
 #[test]
@@ -231,7 +243,7 @@ fn rows_press_review_at_their_file_and_fold_for_folders() {
     v.session = Some(s);
     let (tab, _) = seat(&mut v, &wt);
     show(&mut v);
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     let mut ui = simulator(v.follow_changes(L, f));
     ui.click("b.txt").unwrap();
     let sent: Vec<Msg> = ui.into_messages().collect();
@@ -258,10 +270,10 @@ fn a_watch_that_fails_or_comes_late_is_said_or_dropped() {
     let wt = PathBuf::from("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
     let (_tab, _) = seat(&mut v, &wt);
     show(&mut v);
-    assert!(v.follow.is_some(), "followed before any read");
-    let epoch = v.follow.as_ref().unwrap().epoch;
+    assert!(v.session_state.follow.is_some(), "followed before any read");
+    let epoch = v.session_state.follow.as_ref().unwrap().epoch;
     let seen = texts(
-        v.follow_files(L, v.follow.as_ref().unwrap()),
+        v.follow_files(L, v.session_state.follow.as_ref().unwrap()),
         Size::new(320.0, 400.0),
     );
     assert!(
@@ -270,9 +282,12 @@ fn a_watch_that_fails_or_comes_late_is_said_or_dropped() {
     );
     let e = model::ErrorCard::plain("Cannot open the session's worktree", "gone");
     let _ = v.follow_watched(epoch + 9, Err(e.clone()));
-    assert!(v.follow.as_ref().unwrap().error.is_none(), "another's");
+    assert!(
+        v.session_state.follow.as_ref().unwrap().error.is_none(),
+        "another's"
+    );
     let _ = v.follow_watched(epoch, Err(e));
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     assert!(f.error.as_deref().is_some_and(|e| e.ends_with("gone")));
     for el in [v.follow_changes(L, f), v.follow_files(L, f)] {
         let seen = texts(el, Size::new(320.0, 400.0));
@@ -290,24 +305,37 @@ fn closing_or_focusing_away_ends_the_follow_and_a_review_tab_follows() {
     let wt = PathBuf::from("/srv/acme/widget/.monochrome-worktrees/0a0b0c0d");
     let (tab, session) = seat(&mut v, &wt);
     show(&mut v);
-    assert!(v.follow.is_some());
+    assert!(v.session_state.follow.is_some());
     let review = Tab::Diff(DiffKey::Session(session));
     v.model.tabs.open(review.clone());
     let _ = v.apply(model::Msg::FocusTab(review));
-    let f = v.follow.as_ref().expect("the review's session");
+    let f = v
+        .session_state
+        .follow
+        .as_ref()
+        .expect("the review's session");
     assert_eq!((f.target.tab, f.target.session), (tab, session));
     v.model.tabs.open(Tab::Search);
     let _ = v.apply(model::Msg::FocusTab(Tab::Search));
-    assert!(v.follow.is_some(), "Project Search keeps the tree");
+    assert!(
+        v.session_state.follow.is_some(),
+        "Project Search keeps the tree"
+    );
     v.model.tabs.open(Tab::History);
     let _ = v.apply(model::Msg::FocusTab(Tab::History));
-    assert!(v.follow.is_none(), "a focus through apply ends it");
+    assert!(
+        v.session_state.follow.is_none(),
+        "a focus through apply ends it"
+    );
     let _ = v.apply(model::Msg::FocusTab(Tab::Search));
-    assert!(v.follow.is_none(), "Search does not bring it back");
+    assert!(
+        v.session_state.follow.is_none(),
+        "Search does not bring it back"
+    );
     let _ = v.apply(model::Msg::FocusTab(Tab::Session));
-    assert!(v.follow.is_some());
+    assert!(v.session_state.follow.is_some());
     let _ = v.session_close().expect("a tab to close");
-    assert!(v.follow.is_none(), "Ctrl+W ends it");
+    assert!(v.session_state.follow.is_none(), "Ctrl+W ends it");
 }
 
 #[test]
@@ -321,22 +349,27 @@ fn a_late_watcher_of_an_earlier_follow_is_dropped_and_not_kept() {
     v.model.tabs.open(Tab::Session);
     let _ = v.update(Msg::Session(session::Msg::Select(a)));
     let _ = v.apply(model::Msg::FocusTab(Tab::Session));
-    let first = v.follow.as_ref().unwrap().epoch;
+    let first = v.session_state.follow.as_ref().unwrap().epoch;
     let _ = v.update(Msg::Session(session::Msg::Select(b)));
     let _ = v.update(Msg::Session(session::Msg::Select(a)));
-    let now = v.follow.as_ref().unwrap().epoch;
+    let now = v.session_state.follow.as_ref().unwrap().epoch;
     assert!(now > first + 1, "A, B, then A again");
     let w1 = Arc::new(jobs::watch(&s, &wt).unwrap());
     let _ = v.follow_watched(first, Ok(w1));
     assert!(
-        v.follow.as_ref().unwrap().watched.is_none(),
+        v.session_state.follow.as_ref().unwrap().watched.is_none(),
         "the old one's"
     );
     let w2 = Arc::new(jobs::watch(&s, &wt).unwrap());
     let _ = v.follow_watched(now, Ok(w2.clone()));
     let w3 = Arc::new(jobs::watch(&s, &wt).unwrap());
     let _ = v.follow_watched(now, Ok(w3));
-    let kept = v.follow.as_ref().and_then(|f| f.watched.clone()).unwrap();
+    let kept = v
+        .session_state
+        .follow
+        .as_ref()
+        .and_then(|f| f.watched.clone())
+        .unwrap();
     assert!(Arc::ptr_eq(&kept, &w2), "the first of its own stays");
 }
 
@@ -350,7 +383,7 @@ fn reads_are_coalesced_while_one_is_in_flight() {
     let first = v.follow_read();
     assert!(drain(v.follow_read()).is_empty(), "one in flight");
     assert!(drain(v.follow_read()).is_empty());
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     let (seq, reading) = (f.seq, f.reading);
     assert_eq!(reading, Some(seq - 2), "the first ask runs");
     let landed = drain(first);
@@ -382,7 +415,12 @@ mod acts {
 
     fn reread(v: &mut RepoView) {
         let s = v.session.clone().unwrap();
-        let w = v.follow.as_ref().and_then(|f| f.watched.clone()).unwrap();
+        let w = v
+            .session_state
+            .follow
+            .as_ref()
+            .and_then(|f| f.watched.clone())
+            .unwrap();
         for _ in 0..10 {
             let generation = w.handle.refresh(&s.git).unwrap().unwrap_or(0);
             let e = Event::RepoChanged {
@@ -400,11 +438,25 @@ mod acts {
     }
 
     fn generation_of(v: &RepoView) -> u64 {
-        v.follow.as_ref().unwrap().doc.as_ref().unwrap().generation
+        v.session_state
+            .follow
+            .as_ref()
+            .unwrap()
+            .doc
+            .as_ref()
+            .unwrap()
+            .generation
     }
 
     fn generation(v: &RepoView) -> u64 {
-        v.follow.as_ref().unwrap().doc.as_ref().unwrap().generation
+        v.session_state
+            .follow
+            .as_ref()
+            .unwrap()
+            .doc
+            .as_ref()
+            .unwrap()
+            .generation
     }
 
     fn act(v: &mut RepoView, m: FollowMsg) {
@@ -414,11 +466,11 @@ mod acts {
     }
 
     fn acts(v: &RepoView) -> &follow_act::Acts {
-        &v.follow.as_ref().unwrap().act
+        &v.session_state.follow.as_ref().unwrap().act
     }
 
     fn shown(v: &RepoView) -> Vec<String> {
-        let f = v.follow.as_ref().unwrap();
+        let f = v.session_state.follow.as_ref().unwrap();
         texts(v.follow_changes(L, f), Size::new(360.0, 900.0))
     }
 
@@ -437,11 +489,11 @@ mod acts {
     }
 
     fn epoch(v: &RepoView) -> u64 {
-        v.follow.as_ref().unwrap().epoch()
+        v.session_state.follow.as_ref().unwrap().epoch()
     }
 
     fn card(v: &RepoView) -> &RepoModel {
-        &v.follow.as_ref().unwrap().model
+        &v.session_state.follow.as_ref().unwrap().model
     }
 
     fn send(v: &mut RepoView, m: model::Msg) {
@@ -541,7 +593,16 @@ mod acts {
             "{subject}"
         );
         assert_ne!(git_out(&s, &s.root, &["log", "-1", "--format=%s"]), "add b");
-        assert_eq!(v.follow.as_ref().unwrap().message.text().trim(), "");
+        assert_eq!(
+            v.session_state
+                .follow
+                .as_ref()
+                .unwrap()
+                .message
+                .text()
+                .trim(),
+            ""
+        );
         assert_eq!(card(&v).message(), "", "the box empties");
     }
 
@@ -573,7 +634,7 @@ mod acts {
             ]
         );
         assert!(
-            v.model.changes_menu.is_none(),
+            v.model.changes.changes_menu.is_none(),
             "the project's menu stays shut"
         );
         let mut ui = simulator(v.changes_menu_view(L).unwrap());
@@ -643,7 +704,7 @@ mod acts {
         let s = v.session.clone().unwrap();
         git_out(&s, &wt, &["add", "b.txt"]);
         reread(&mut v);
-        let mut ui = simulator(v.follow_changes(L, v.follow.as_ref().unwrap()));
+        let mut ui = simulator(v.follow_changes(L, v.session_state.follow.as_ref().unwrap()));
         ui.click(crate::testing::ph(Ui::Sparkle).as_str()).unwrap();
         let sent: Vec<Msg> = ui.into_messages().collect();
         let e = epoch(&v);
@@ -655,22 +716,22 @@ mod acts {
             "{sent:?}"
         );
         send(&mut v, model::Msg::Generate(model::Generate::Commit));
-        let note = card(&v).generate_note(model::Generate::Commit);
+        let note = card(&v).commit.generate_note(model::Generate::Commit);
         assert!(
             note.is_some_and(|n| n.starts_with("No session to ask")),
             "{note:?}"
         );
-        assert_eq!(v.model.generate_note(model::Generate::Commit), None);
+        assert_eq!(v.model.commit.generate_note(model::Generate::Commit), None);
     }
 
     #[test]
     fn escape_closes_the_worktree_card_menu_through_the_project_handler() {
         let (_dir, mut v, _rt, _wt) = followed();
         open_commit_menu(&mut v);
-        assert!(card(&v).changes_menu.is_some());
+        assert!(card(&v).changes.changes_menu.is_some());
         let t = v.apply(model::Msg::Escape);
         settle(&mut v, t);
-        assert!(card(&v).changes_menu.is_none());
+        assert!(card(&v).changes.changes_menu.is_none());
         assert!(v.changes_menu_view(L).is_none());
     }
 
@@ -686,7 +747,7 @@ mod acts {
             },
         ));
         settle(&mut v, t);
-        assert!(card(&v).changes_menu.is_none());
+        assert!(card(&v).changes.changes_menu.is_none());
     }
 
     #[test]
@@ -750,9 +811,12 @@ fn search_and_the_finder_cover_the_followed_worktree_hidden_files_included() {
     v.session = Some(s);
     let (tab, _) = seat(&mut v, &wt);
     show(&mut v);
-    assert!(v.follow.is_some(), "followed");
+    assert!(v.session_state.follow.is_some(), "followed");
     search_for(&mut v, "needle");
-    assert!(v.follow.is_some(), "the Search tab keeps the follow");
+    assert!(
+        v.session_state.follow.is_some(),
+        "the Search tab keeps the follow"
+    );
     let prefix = ".monochrome-worktrees/0a0b0c0d/";
     let want = [".env.example", ".hid/f"].map(|p| format!("{prefix}{p}"));
     let got = hit_paths(&v);
@@ -765,7 +829,7 @@ fn search_and_the_finder_cover_the_followed_worktree_hidden_files_included() {
     );
     let t = v.update(Msg::Model(model::Msg::Finder(model::FinderMsg::Open)));
     settle(&mut v, t);
-    let finder = v.model.finder().expect("open");
+    let finder = v.model.finding.finder().expect("open");
     let listed: Vec<String> = (0..finder.rows())
         .filter_map(|ix| finder.path(ix))
         .map(|p| p.to_string_lossy().into_owned())
@@ -776,7 +840,7 @@ fn search_and_the_finder_cover_the_followed_worktree_hidden_files_included() {
     settle(&mut v, t);
     let t = v.update(Msg::Model(model::Msg::FocusTab(Tab::Search)));
     settle(&mut v, t);
-    assert!(v.follow.is_none());
+    assert!(v.session_state.follow.is_none());
     let _ = tab;
     search_for(&mut v, "needle");
     assert!(
@@ -818,7 +882,7 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
     show(&mut v);
     let _ = v.apply(model::Msg::Workspace(model::WorkspaceTab::Explorer));
     let open = |v: &mut RepoView, name: &str| {
-        let f = v.follow.as_ref().unwrap();
+        let f = v.session_state.follow.as_ref().unwrap();
         let mut ui = simulator(v.follow_files(L, f));
         ui.click(name).unwrap();
         let sent: Vec<Msg> = ui.into_messages().collect();
@@ -834,7 +898,10 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
     };
     let readme = open(&mut v, "README.md");
     assert_eq!(v.model.tabs.active(), Some(&Tab::File(readme.clone())));
-    assert!(v.follow.is_some(), "the panel stays on the worktree");
+    assert!(
+        v.session_state.follow.is_some(),
+        "the panel stays on the worktree"
+    );
     let m = v
         .model
         .editors
@@ -848,7 +915,7 @@ fn explorer_opens_worktree_files_in_the_editor_with_the_sessions_changes() {
         .model(&edited)
         .expect("opened in the editor");
     assert!(!m.hunks().is_empty(), "the session's edit is marked");
-    assert!(v.follow.is_some());
+    assert!(v.session_state.follow.is_some());
 }
 
 fn run_state(v: &mut RepoView, tab: TabId, state: crate::views::session::model::RunState) {
@@ -906,11 +973,15 @@ fn a_tool_result_recounts_the_sessions_lines_once_at_a_time() {
     let msg = session::Msg::Agent(tab, 0, 1, std::time::Instant::now(), Out::Event(result));
     let first = v.update(Msg::Session(msg.clone()));
     let again = v.update(Msg::Session(msg));
-    assert_eq!(v.lines_reading.get(&tab), Some(&true), "one read, one owed");
+    assert_eq!(
+        v.session_state.lines_reading.get(&tab),
+        Some(&true),
+        "one read, one owed"
+    );
     crate::testing::put(wt.join("c.txt"), "x\ny\n");
     settle(&mut v, first);
     settle(&mut v, again);
-    assert!(v.lines_reading.is_empty());
+    assert!(v.session_state.lines_reading.is_empty());
     let c = v.rail_counter().unwrap();
     assert_eq!((c.added, c.removed), (4, 3), "the owed read saw c.txt");
 }
@@ -928,7 +999,7 @@ fn changes_list_what_the_session_committed_and_open_the_review_there() {
     v.session = Some(s);
     let (tab, _) = seat(&mut v, &wt);
     show(&mut v);
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     let doc = f.doc.as_ref().unwrap();
     assert!(
         !doc.tree.rows.iter().any(|r| r.label == "d.txt"),
@@ -1001,7 +1072,7 @@ fn the_session_files_box_what_its_branch_committed_and_ring_their_folder() {
     v.session = Some(s);
     seat(&mut v, &wt);
     show(&mut v);
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     let shown = &f.doc.as_ref().unwrap().committed_marks;
     assert!(
         shown.contains_key("d.txt") && shown.contains_key("src/lib.rs"),
@@ -1026,7 +1097,14 @@ fn a_folder_in_the_session_changes_folds_on_a_click_and_only_in_its_block() {
     seat(&mut v, &wt);
     show(&mut v);
     let labels = |v: &RepoView| {
-        let d = v.follow.as_ref().unwrap().doc.clone().unwrap();
+        let d = v
+            .session_state
+            .follow
+            .as_ref()
+            .unwrap()
+            .doc
+            .clone()
+            .unwrap();
         let open: Vec<String> = d.tree.rows.iter().map(|r| r.label.clone()).collect();
         let done: Vec<String> = d.committed.iter().map(|r| r.label.clone()).collect();
         (open, done)
@@ -1034,7 +1112,7 @@ fn a_folder_in_the_session_changes_folds_on_a_click_and_only_in_its_block() {
     let (open, done) = labels(&v);
     assert!(open.contains(&"lib.rs".to_owned()), "{open:?}");
     assert!(done.contains(&"notes.txt".to_owned()), "{done:?}");
-    let f = v.follow.as_ref().unwrap();
+    let f = v.session_state.follow.as_ref().unwrap();
     let mut ui = simulator(v.follow_changes(L, f));
     let sent: Vec<Msg> = {
         let rows = &f.doc.as_ref().unwrap().committed;
@@ -1143,7 +1221,7 @@ fn a_session_opened_from_the_list_shows_its_own_folder_after_it_committed() {
     let tab = v.session_page.model.tab_of(id).expect("opened");
     let target = v.follow_target().expect("the session's folder, not main");
     assert_eq!((target.tab, target.path), (tab, wt.clone()));
-    let f = v.follow.as_ref().expect("followed");
+    let f = v.session_state.follow.as_ref().expect("followed");
     let doc = f.doc.as_ref().expect("read");
     assert_eq!(doc.head, BRANCH);
     assert!(
@@ -1182,7 +1260,7 @@ fn the_terminal_goes_to_the_sessions_folder_and_back() {
     settle(&mut v, t);
     let shell = |v: &RepoView| {
         let at = v.term_page.model.active.expect("a shell");
-        v.term_dirs.get(&at).cloned()
+        v.session_state.term_dirs.get(&at).cloned()
     };
     assert_eq!(shell(&v), Some(root), "the project's folder");
     let first = v.term_page.model.active;

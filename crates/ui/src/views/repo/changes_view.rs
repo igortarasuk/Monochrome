@@ -411,18 +411,19 @@ impl RepoView {
             (Some(_), Some(t)) => {
                 let live = m.tree_live();
                 let generation = m.latest();
-                self.tree_list.view(
+                self.lists.tree.view(
                     t.rows.len(),
                     |ix| {
                         let r = &t.rows[ix];
                         let (selected, hover) = match &r.id {
                             TreeId::File { section, path, .. } => (
                                 matches!(
-                                    &m.selection,
+                                    &m.diff_state.selection,
                                     Some(DiffKey::Path { section: s, path: p })
                                         if section == s && path == p
                                 ),
-                                self.changes_hover
+                                self.pointer
+                                    .changes_hover
                                     .as_ref()
                                     .is_some_and(|(s, p)| s == section && p == path),
                             ),
@@ -448,11 +449,11 @@ impl RepoView {
         };
         let tree = Block {
             fixed: if tree_rows == 0 { l.row_h() } else { 0.0 },
-            ask: px(tree_rows, self.tree_list.row_height()),
+            ask: px(tree_rows, self.lists.tree.row_height()),
         };
         let orphans = self.orphans_block(l);
         let blocks: Vec<Block> = [Some(tree), orphans].into_iter().flatten().collect();
-        let main = (tree_rows > 0).then(|| (0, px(TREE_FLOOR_ROWS, self.tree_list.row_height())));
+        let main = (tree_rows > 0).then(|| (0, px(TREE_FLOOR_ROWS, self.lists.tree.row_height())));
         let mut heights = changes_column::lists(room, CHANGES_GAP, &blocks, main).into_iter();
         let mut col = column![].spacing(CHANGES_GAP);
         let tree_h = heights.next().unwrap_or_default();
@@ -520,7 +521,7 @@ impl RepoView {
         let ctx = panel::Ctx {
             state: &state,
             notice: m.notice(),
-            conflicts: &self.conflict_list,
+            conflicts: &self.lists.conflict,
             resolving: self.session_page.model.resolve_live().is_some(),
         };
         Some(match state.kind {
@@ -528,8 +529,8 @@ impl RepoView {
                 let kind = model::Generate::Commit;
                 let spark = commit_panel::Spark {
                     refusal: m.generate_refusal(kind),
-                    note: m.generate_note(kind),
-                    running: m.generating() == Some(kind),
+                    note: m.commit.generate_note(kind),
+                    running: m.commit.generating() == Some(kind),
                 };
                 commit_panel::view(l, &ctx, message, spark)
             }
@@ -544,22 +545,22 @@ impl RepoView {
 }
 
 fn push_question<'a>(l: Look, m: &model::RepoModel) -> Option<Element<'a, Msg>> {
-    let q = m.push_question()?;
-    let generation = m.push_question_generation()?;
+    let q = m.commit.push_question()?;
+    let generation = m.commit.push_question_generation()?;
     Some(RepoView::question(l, q, "OK", move |yes| {
         model::Msg::ConfirmPush { generation, yes }.into()
     }))
 }
 
 fn commit_question<'a>(l: Look, m: &model::RepoModel) -> Option<Element<'a, Msg>> {
-    let (generation, q) = m.commit_question()?;
+    let (generation, q) = m.commit.commit_question()?;
     Some(RepoView::question(l, q, "OK", move |yes| {
         model::Msg::ConfirmCommit { generation, yes }.into()
     }))
 }
 
 fn discard_question<'a>(l: Look, m: &model::RepoModel) -> Option<Element<'a, Msg>> {
-    let ask = m.discard_ask.as_ref()?;
+    let ask = m.changes.discard_ask.as_ref()?;
     let generation = ask.generation;
     Some(RepoView::question(
         l,

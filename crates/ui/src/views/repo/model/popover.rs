@@ -11,7 +11,7 @@ use super::panels::{OpEnd, Pending, STALE};
 use super::primary::BUSY;
 use super::stashes::{StashDoc, StashEnd, StashVerb};
 use super::words::head_words;
-use super::{Effect, ErrorCard, Focus, RepoModel};
+use super::{BranchState, Effect, ErrorCard, Focus, RepoModel};
 use crate::palette;
 use crate::widgets::menu::{Item, Key, Nav, Outcome};
 
@@ -214,62 +214,21 @@ impl RepoModel {
     pub(crate) fn above_status_open(&self) -> bool {
         let x = &self.explorer;
         self.ask.is_some()
-            || self.finder.is_some()
+            || self.finding.finder.is_some()
             || self.menu.is_some()
-            || self.attach_menu.is_some()
+            || self.branch_state.attach_menu.is_some()
             || self.history.menu.is_some()
-            || self.changes_menu.is_some()
-            || self.pop.is_some()
-            || self.confirm_mr.is_some()
+            || self.changes.changes_menu.is_some()
+            || self.branch_state.pop.is_some()
+            || self.remote.confirm_mr.is_some()
             || x.menu.is_some()
             || x.prompt.is_some()
             || x.confirm_delete.is_some()
     }
 
-    pub(crate) fn popover(&self) -> Option<&Popover> {
-        self.pop.as_ref()
-    }
-
-    pub(crate) fn pop_rows(&self) -> &[PopRow] {
-        self.pop.as_ref().map_or(&[], |p| &p.rows)
-    }
-
-    pub(crate) fn pop_cursor(&self) -> Option<usize> {
-        settle(self.pop_rows(), self.pop.as_ref()?.cursor)
-    }
-
-    pub(super) fn pop_rebuild(&mut self) {
-        let rows = match (&self.pop, self.branches.get()) {
-            (Some(p), Some(doc)) => pop_rows(doc, &p.query),
-            _ => Vec::new(),
-        };
-        if let Some(p) = &mut self.pop {
-            p.rows = rows;
-        }
-    }
-
-    pub(crate) fn row_menu_items(&self) -> Vec<Item<RowAct, ()>> {
-        let Some(menu) = self.pop.as_ref().and_then(|p| p.row_menu.as_ref()) else {
-            return Vec::new();
-        };
-        let doc = self.branches.get();
-        let card = doc.and_then(|d| d.cards.iter().find(|c| c.name == menu.name));
-        let mut items = Vec::new();
-        if let Some(c) = card.filter(|_| !menu.remote) {
-            if c.offer_attach {
-                items.push(Item::act("Attach to task…", RowAct::Attach));
-            }
-            if c.offer_delete {
-                items.push(Item::act("Delete", RowAct::Delete).danger());
-            }
-        }
-        items.push(Item::act("Copy name", RowAct::Copy));
-        items
-    }
-
     fn pop_notice(&mut self, text: impl Into<String>) {
         let at = Some(self.latest());
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             let text = text.into();
             p.notice = Some(PopNotice {
                 at,
@@ -279,20 +238,9 @@ impl RepoModel {
         }
     }
 
-    pub(super) fn pop_outcome(&mut self, text: impl Into<String>) {
-        if let Some(p) = &mut self.pop {
-            let text = text.into();
-            p.notice = Some(PopNotice {
-                at: None,
-                neutral: is_neutral(&text),
-                text,
-            });
-        }
-    }
-
     pub(super) fn pop_open_from(&mut self, from: String) -> Vec<Effect> {
         let fx = self.pop_open();
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             p.from = Some(from);
         }
         fx
@@ -309,25 +257,25 @@ impl RepoModel {
         self.explorer.menu = None;
         self.explorer.prompt = None;
         self.explorer.confirm_delete = None;
-        self.attach_menu = None;
+        self.branch_state.attach_menu = None;
         self.menu_nav = Nav::default();
-        self.ci_open = false;
-        self.finder = None;
-        self.pop = Some(Popover::default());
-        self.pop_rebuild();
+        self.remote.ci_open = false;
+        self.finding.finder = None;
+        self.branch_state.pop = Some(Popover::default());
+        self.branch_state.pop_rebuild();
         vec![Effect::Focus(Focus::Popover), Effect::LoadStashes(g)]
     }
 
     pub(super) fn pop_close(&mut self) {
-        self.pop = None;
-        self.ci_open = false;
-        if self.attach_menu.is_none() {
+        self.branch_state.pop = None;
+        self.remote.ci_open = false;
+        if self.branch_state.attach_menu.is_none() {
             self.menu_nav = Nav::default();
         }
     }
 
     pub(super) fn pop_escape(&mut self) -> bool {
-        match &mut self.pop {
+        match &mut self.branch_state.pop {
             Some(p) if p.row_menu.is_some() => {
                 p.row_menu = None;
                 self.menu_nav = Nav::default();
@@ -345,7 +293,7 @@ impl RepoModel {
         if self.no_repo() {
             return Vec::new();
         }
-        let Some(p) = &mut self.pop else {
+        let Some(p) = &mut self.branch_state.pop else {
             return Vec::new();
         };
         if p.notice
@@ -363,7 +311,7 @@ impl RepoModel {
 
     pub(super) fn pop_msg(&mut self, msg: PopMsg) -> Vec<Effect> {
         match msg {
-            PopMsg::Toggle if self.pop.is_some() => {
+            PopMsg::Toggle if self.branch_state.pop.is_some() => {
                 self.pop_close();
                 Vec::new()
             }
@@ -373,7 +321,7 @@ impl RepoModel {
                 Vec::new()
             }
             PopMsg::Tab(tab) => {
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.tab = tab;
                     p.notice = None;
                     p.row_menu = None;
@@ -383,13 +331,13 @@ impl RepoModel {
                 Vec::new()
             }
             PopMsg::Query(text) => {
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.query = text;
                     p.cursor = 0;
                     p.notice = None;
                     p.row_menu = None;
                 }
-                self.pop_rebuild();
+                self.branch_state.pop_rebuild();
                 Vec::new()
             }
             PopMsg::Pick {
@@ -405,9 +353,9 @@ impl RepoModel {
             } => self.row_menu(generation, name, remote, at),
             PopMsg::RowAct(act) => self.row_act(act),
             PopMsg::Stashes(g, r) => self.stashes_read(g, r),
-            PopMsg::StashOpen(oid) => self.stash_open(&oid),
+            PopMsg::StashOpen(oid) => self.branch_state.stash_open(&oid),
             PopMsg::Stat(oid, r) => {
-                self.stat_read(oid, r);
+                self.branch_state.stat_read(oid, r);
                 Vec::new()
             }
             PopMsg::StashAct {
@@ -417,13 +365,13 @@ impl RepoModel {
                 verb,
             } => self.stash_act(generation, index, oid, verb),
             PopMsg::StashMessage(text) => {
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.message = text;
                 }
                 Vec::new()
             }
             PopMsg::StashUntracked(on) => {
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.untracked = on;
                 }
                 Vec::new()
@@ -434,8 +382,13 @@ impl RepoModel {
     }
 
     pub(super) fn pop_key(&mut self, key: Key) -> Vec<Effect> {
-        if self.pop.as_ref().is_some_and(|p| p.row_menu.is_some()) {
-            let items = self.row_menu_items();
+        if self
+            .branch_state
+            .pop
+            .as_ref()
+            .is_some_and(|p| p.row_menu.is_some())
+        {
+            let items = self.branch_state.row_menu_items();
             return match self.menu_nav.key(key, &items) {
                 Outcome::Act(act) => self.row_act(act),
                 Outcome::Close => {
@@ -445,7 +398,10 @@ impl RepoModel {
                 Outcome::Stay => Vec::new(),
             };
         }
-        let (Some(p), Some(doc)) = (&mut self.pop, self.branches.get().cloned()) else {
+        let (Some(p), Some(doc)) = (
+            &mut self.branch_state.pop,
+            self.branch_state.branches.get().cloned(),
+        ) else {
             return Vec::new();
         };
         if p.tab != PopTab::Branches {
@@ -480,13 +436,18 @@ impl RepoModel {
     }
 
     fn pop_pick(&mut self, generation: u64, pick: Pick, at: Option<(f32, f32)>) -> Vec<Effect> {
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             p.notice = None;
         }
         let latest = self.latest();
-        let fresh = generation == latest && self.branches.live(latest).is_some();
+        let fresh = generation == latest && self.branch_state.branches.live(latest).is_some();
         let by_name = matches!(pick, Pick::Local(_) | Pick::Remote(_));
-        let doc = self.branches.get().cloned().filter(|_| fresh || by_name);
+        let doc = self
+            .branch_state
+            .branches
+            .get()
+            .cloned()
+            .filter(|_| fresh || by_name);
         let (Some(doc), Some(snap)) = (doc, self.snapshot.clone()) else {
             self.pop_notice(STALE);
             return Vec::new();
@@ -539,7 +500,7 @@ impl RepoModel {
                     self.pop_notice(why);
                     return Vec::new();
                 }
-                let from = self.pop.as_ref().and_then(|p| p.from.clone());
+                let from = self.branch_state.pop.as_ref().and_then(|p| p.from.clone());
                 let req = OpRequest::CreateBranchForTask { name, from };
                 self.run_primary(generation, req)
             }
@@ -560,12 +521,12 @@ impl RepoModel {
                 }
                 self.menu = None;
                 self.menu_nav = Nav::default();
-                self.attach_menu = Some(AttachMenu {
+                self.branch_state.attach_menu = Some(AttachMenu {
                     generation,
                     branch: name,
                     at,
                     create: true,
-                    from: self.pop.as_ref().and_then(|p| p.from.clone()),
+                    from: self.branch_state.pop.as_ref().and_then(|p| p.from.clone()),
                 });
                 Vec::new()
             }
@@ -604,7 +565,7 @@ impl RepoModel {
         task: TaskId,
     ) -> Vec<Effect> {
         let latest = self.latest();
-        let doc = self.branches.live(latest).cloned();
+        let doc = self.branch_state.branches.live(latest).cloned();
         let (Some(doc), Some(snap)) = (doc.filter(|_| generation == latest), self.snapshot.clone())
         else {
             self.pop_notice(STALE);
@@ -623,7 +584,7 @@ impl RepoModel {
             self.pop_notice(why);
             return Vec::new();
         }
-        self.then_attach = Some((name.clone(), task));
+        self.branch_state.then_attach = Some((name.clone(), task));
         self.run_primary(generation, OpRequest::CreateBranchForTask { name, from })
     }
 
@@ -635,7 +596,7 @@ impl RepoModel {
             return Vec::new();
         }
         let attach = if p.op == Op::CreateBranchForTask {
-            self.then_attach.take()
+            self.branch_state.then_attach.take()
         } else {
             None
         };
@@ -646,15 +607,16 @@ impl RepoModel {
                 attach.map(make).into_iter().collect()
             }
             OpEnd::Failed(card) => {
-                self.pop_outcome(first_line(card));
+                self.branch_state.pop_outcome(first_line(card));
                 Vec::new()
             }
             OpEnd::Stale => {
-                self.pop_outcome(STALE);
+                self.branch_state.pop_outcome(STALE);
                 Vec::new()
             }
             OpEnd::Conflicted(n) => {
-                self.pop_outcome(format!("stopped on a conflict: {n} file(s)"));
+                self.branch_state
+                    .pop_outcome(format!("stopped on a conflict: {n} file(s)"));
                 Vec::new()
             }
         }
@@ -668,7 +630,7 @@ impl RepoModel {
         at: (f32, f32),
     ) -> Vec<Effect> {
         let latest = self.latest();
-        let known = self.branches.live(latest).is_some_and(|d| {
+        let known = self.branch_state.branches.live(latest).is_some_and(|d| {
             generation == latest
                 && if remote {
                     d.remotes.iter().any(|r| r.name == name)
@@ -681,7 +643,7 @@ impl RepoModel {
             return Vec::new();
         }
         self.menu_nav = Nav::default();
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             p.notice = None;
             p.row_menu = Some(RowMenu {
                 generation,
@@ -694,7 +656,12 @@ impl RepoModel {
     }
 
     fn row_act(&mut self, act: RowAct) -> Vec<Effect> {
-        let Some(menu) = self.pop.as_mut().and_then(|p| p.row_menu.take()) else {
+        let Some(menu) = self
+            .branch_state
+            .pop
+            .as_mut()
+            .and_then(|p| p.row_menu.take())
+        else {
             return Vec::new();
         };
         self.menu_nav = Nav::default();
@@ -710,7 +677,7 @@ impl RepoModel {
 
     fn delete_branch(&mut self, generation: u64, name: String) -> Vec<Effect> {
         let latest = self.latest();
-        let doc = self.branches.live(latest).cloned();
+        let doc = self.branch_state.branches.live(latest).cloned();
         let Some(doc) = doc.filter(|_| generation == latest) else {
             self.pop_notice(STALE);
             return Vec::new();
@@ -726,6 +693,62 @@ impl RepoModel {
         }
         let oid = card.oid.clone();
         self.op(OpRequest::DeleteMergedBranch { name, oid })
+    }
+}
+
+impl BranchState {
+    pub(crate) fn pop_cursor(&self) -> Option<usize> {
+        settle(self.pop_rows(), self.pop.as_ref()?.cursor)
+    }
+}
+
+impl BranchState {
+    pub(crate) fn popover(&self) -> Option<&Popover> {
+        self.pop.as_ref()
+    }
+
+    pub(crate) fn pop_rows(&self) -> &[PopRow] {
+        self.pop.as_ref().map_or(&[], |p| &p.rows)
+    }
+
+    pub(super) fn pop_rebuild(&mut self) {
+        let rows = match (&self.pop, self.branches.get()) {
+            (Some(p), Some(doc)) => pop_rows(doc, &p.query),
+            _ => Vec::new(),
+        };
+        if let Some(p) = &mut self.pop {
+            p.rows = rows;
+        }
+    }
+
+    pub(crate) fn row_menu_items(&self) -> Vec<Item<RowAct, ()>> {
+        let Some(menu) = self.pop.as_ref().and_then(|p| p.row_menu.as_ref()) else {
+            return Vec::new();
+        };
+        let doc = self.branches.get();
+        let card = doc.and_then(|d| d.cards.iter().find(|c| c.name == menu.name));
+        let mut items = Vec::new();
+        if let Some(c) = card.filter(|_| !menu.remote) {
+            if c.offer_attach {
+                items.push(Item::act("Attach to task…", RowAct::Attach));
+            }
+            if c.offer_delete {
+                items.push(Item::act("Delete", RowAct::Delete).danger());
+            }
+        }
+        items.push(Item::act("Copy name", RowAct::Copy));
+        items
+    }
+
+    pub(super) fn pop_outcome(&mut self, text: impl Into<String>) {
+        if let Some(p) = &mut self.pop {
+            let text = text.into();
+            p.notice = Some(PopNotice {
+                at: None,
+                neutral: is_neutral(&text),
+                text,
+            });
+        }
     }
 }
 
@@ -769,14 +792,18 @@ mod tests {
     }
 
     fn notice(m: &RepoModel) -> Option<&str> {
-        m.popover()?.notice.as_ref().map(|n| n.text.as_str())
+        m.branch_state
+            .popover()?
+            .notice
+            .as_ref()
+            .map(|n| n.text.as_str())
     }
 
     fn move_to(m: &mut RepoModel, head: HeadState) {
         let mut s = (*at(2)).clone();
         s.head = head;
         m.update(Msg::Changed(Arc::new(s)));
-        let doc = (**m.branches.get().unwrap()).clone();
+        let doc = (**m.branch_state.branches.get().unwrap()).clone();
         m.update(Msg::Branches(2, Ok(Arc::new(doc))));
     }
 
@@ -809,7 +836,7 @@ mod tests {
     #[test]
     fn an_empty_query_lists_the_current_branch_first_then_remotes() {
         let m = model();
-        let doc = m.branches.get().unwrap();
+        let doc = m.branch_state.branches.get().unwrap();
         let rows = pop_rows(doc, "");
         let want = [
             "# Local branches",
@@ -826,7 +853,7 @@ mod tests {
     #[test]
     fn typing_filters_both_lists_and_offers_a_new_name() {
         let m = model();
-        let doc = m.branches.get().unwrap();
+        let doc = m.branch_state.branches.get().unwrap();
         let got = names(doc, &pop_rows(doc, "old"));
         assert_eq!(
             got,
@@ -858,7 +885,7 @@ mod tests {
     #[test]
     fn the_cursor_skips_titles_and_wraps() {
         let m = model();
-        let doc = m.branches.get().unwrap();
+        let doc = m.branch_state.branches.get().unwrap();
         let rows = pop_rows(doc, "");
         assert_eq!(settle(&rows, 0), Some(1), "the first title is skipped");
         assert_eq!(settle(&rows, 3), Some(4), "so is a title in the middle");
@@ -874,29 +901,29 @@ mod tests {
     #[test]
     fn opening_reads_the_stashes_and_focuses_the_box_and_a_second_press_closes() {
         let mut m = model();
-        assert!(m.popover().is_none() && !m.takes_keys());
+        assert!(m.branch_state.popover().is_none() && !m.takes_keys());
         let fx = pop(&mut m, PopMsg::Toggle);
         assert_eq!(kinds(&fx), ["focus", "stashes"]);
         assert!(matches!(fx[1], Effect::LoadStashes(1)));
         assert!(m.takes_keys());
-        assert_eq!(m.popover().unwrap().tab, PopTab::Branches);
+        assert_eq!(m.branch_state.popover().unwrap().tab, PopTab::Branches);
         assert!(pop(&mut m, PopMsg::Toggle).is_empty());
-        assert!(m.popover().is_none() && !m.takes_keys());
+        assert!(m.branch_state.popover().is_none() && !m.takes_keys());
         pop(&mut m, PopMsg::Toggle);
         pop(&mut m, PopMsg::Close);
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
         let mut bare = RepoModel::default();
         assert!(pop(&mut bare, PopMsg::Toggle).is_empty());
-        assert!(bare.popover().is_none());
+        assert!(bare.branch_state.popover().is_none());
     }
 
     #[test]
     fn opening_closes_the_pickers_and_the_ci_panel() {
         let mut m = model();
         m.menu_nav = Nav::default();
-        m.ci_open = true;
+        m.remote.ci_open = true;
         pop(&mut m, PopMsg::Toggle);
-        assert!(m.menu.is_none() && m.attach_menu().is_none() && !m.ci_open);
+        assert!(m.menu.is_none() && m.branch_state.attach_menu().is_none() && !m.remote.ci_open);
     }
 
     #[test]
@@ -909,33 +936,37 @@ mod tests {
             at: (1.0, 2.0),
         };
         pop(&mut m, ask);
-        assert!(m.popover().unwrap().row_menu.is_some());
+        assert!(m.branch_state.popover().unwrap().row_menu.is_some());
         assert!(m.update(Msg::Escape).is_empty());
-        let p = m.popover().unwrap();
+        let p = m.branch_state.popover().unwrap();
         assert!(p.row_menu.is_none(), "the menu goes first");
         m.update(Msg::Escape);
-        assert!(m.popover().is_none(), "then the popover");
+        assert!(m.branch_state.popover().is_none(), "then the popover");
         pop(&mut m, PopMsg::Toggle);
         pick(&mut m, 1, Pick::CreateTask("fresh".into()));
-        assert!(m.attach_menu().is_some());
+        assert!(m.branch_state.attach_menu().is_some());
         m.update(Msg::Escape);
-        assert!(m.attach_menu().is_none() && m.popover().is_some());
+        assert!(m.branch_state.attach_menu().is_none() && m.branch_state.popover().is_some());
         m.update(Msg::Escape);
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
     }
 
     #[test]
     fn typing_resets_the_cursor_and_the_tabs_clear_the_line() {
         let mut m = open();
         m.update(Msg::MenuKey(Key::Down));
-        assert_eq!(m.pop_cursor(), Some(2));
+        assert_eq!(m.branch_state.pop_cursor(), Some(2));
         pop(&mut m, PopMsg::Query("old".into()));
-        assert_eq!(m.popover().unwrap().query, "old");
-        assert_eq!(m.pop_cursor(), Some(1), "back on the first row");
+        assert_eq!(m.branch_state.popover().unwrap().query, "old");
+        assert_eq!(
+            m.branch_state.pop_cursor(),
+            Some(1),
+            "back on the first row"
+        );
         pick(&mut m, 0, Pick::Local("gone".into()));
         assert!(notice(&m).is_some());
         pop(&mut m, PopMsg::Tab(PopTab::Stashes));
-        let p = m.popover().unwrap();
+        let p = m.branch_state.popover().unwrap();
         assert_eq!((p.tab, p.notice.clone()), (PopTab::Stashes, None));
         assert!(m.on_stashes());
     }
@@ -943,14 +974,18 @@ mod tests {
     #[test]
     fn arrows_move_the_cursor_over_rows_and_enter_switches() {
         let mut m = open();
-        assert_eq!(m.pop_cursor(), Some(1));
+        assert_eq!(m.branch_state.pop_cursor(), Some(1));
         m.update(Msg::MenuKey(Key::Down));
-        assert_eq!(m.pop_cursor(), Some(2));
+        assert_eq!(m.branch_state.pop_cursor(), Some(2));
         m.update(Msg::MenuKey(Key::Up));
         m.update(Msg::MenuKey(Key::Up));
-        assert_eq!(m.pop_cursor(), Some(5), "wrapped to the last remote");
+        assert_eq!(
+            m.branch_state.pop_cursor(),
+            Some(5),
+            "wrapped to the last remote"
+        );
         m.update(Msg::MenuKey(Key::Left));
-        assert_eq!(m.pop_cursor(), Some(5));
+        assert_eq!(m.branch_state.pop_cursor(), Some(5));
         pop(&mut m, PopMsg::Query("old".into()));
         let fx = m.update(Msg::MenuKey(Key::Enter));
         assert_eq!(
@@ -977,7 +1012,7 @@ mod tests {
     fn the_current_branch_needs_nothing_and_closes() {
         let mut m = open();
         assert!(pick(&mut m, 1, Pick::Local("feat/x".into())).is_empty());
-        assert!(m.popover().is_none() && m.pending.is_none());
+        assert!(m.branch_state.popover().is_none() && m.pending.is_none());
     }
 
     #[test]
@@ -1015,7 +1050,7 @@ mod tests {
         );
         let mut m = open();
         m.update(Msg::Changed(at(3)));
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.cards.retain(|c| c.name != "old");
         m.update(Msg::Branches(2, Ok(Arc::new(doc))));
         assert!(pick(&mut m, 0, Pick::Local("old".into())).is_empty());
@@ -1040,7 +1075,7 @@ mod tests {
         assert!(pick(&mut m, 2, Pick::Remote("origin/feature/login".into())).is_empty());
         assert!(notice(&m).unwrap().starts_with("Check out: not while"));
         assert!(pick(&mut m, 2, Pick::CreateTask("fresh".into())).is_empty());
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         assert!(m.pending.is_none());
     }
 
@@ -1087,12 +1122,12 @@ mod tests {
     #[test]
     fn a_remote_row_of_the_current_branch_only_closes() {
         let mut m = open();
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.remotes.push(remote("origin/feat/x"));
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(Msg::Branches(1, Ok(Arc::new(doc))));
         assert!(pick(&mut m, 1, Pick::Remote("origin/feat/x".into())).is_empty());
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
     }
 
     #[test]
@@ -1104,7 +1139,7 @@ mod tests {
             from: None,
         };
         assert_eq!(request(&fx), Some(&want));
-        assert!(m.then_attach.is_none(), "no task owns it");
+        assert!(m.branch_state.then_attach.is_none(), "no task owns it");
         m.pending = None;
         for name in ["old", "a b", "origin/old"] {
             assert!(pick(&mut m, 1, Pick::CreateOrphan(name.into())).is_empty());
@@ -1119,11 +1154,15 @@ mod tests {
         pop(&mut m, PopMsg::Query("fresh".into()));
         let fx = m.update(Msg::MenuKey(Key::Enter));
         assert!(fx.is_empty());
-        let menu = m.attach_menu().unwrap();
+        let menu = m.branch_state.attach_menu().unwrap();
         assert!(menu.create && menu.at.is_none());
         assert_eq!((menu.generation, menu.branch.as_str()), (1, "fresh"));
-        assert_eq!(m.attach_items().len(), 1, "the newest root tasks");
-        let task = m.branches.get().unwrap().roots[0].id;
+        assert_eq!(
+            m.branch_state.attach_items().len(),
+            1,
+            "the newest root tasks"
+        );
+        let task = m.branch_state.branches.get().unwrap().roots[0].id;
         let fx = m.update(Msg::AttachPick(
             crate::views::repo::model::AttachChoice::Task(task),
         ));
@@ -1132,27 +1171,27 @@ mod tests {
             from: None,
         };
         assert_eq!(request(&fx), Some(&want));
-        assert_eq!(m.then_attach, Some(("fresh".into(), task)));
+        assert_eq!(m.branch_state.then_attach, Some(("fresh".into(), task)));
         let fx = m.update(Msg::PanelEnd(OpEnd::Done));
         assert!(matches!(
             fx.as_slice(),
             [Effect::Attach { branch, task: t, .. }] if branch == "fresh" && *t == task
         ));
-        assert!(m.popover().is_none() && m.then_attach.is_none());
+        assert!(m.branch_state.popover().is_none() && m.branch_state.then_attach.is_none());
     }
 
     #[test]
     fn a_failed_create_for_task_keeps_the_card_and_attaches_nothing() {
         let mut m = open();
-        let task = m.branches.get().unwrap().roots[0].id;
+        let task = m.branch_state.branches.get().unwrap().roots[0].id;
         pick(&mut m, 1, Pick::CreateTask("fresh".into()));
         m.update(Msg::AttachPick(
             crate::views::repo::model::AttachChoice::Task(task),
         ));
         let card = ErrorCard::plain("CreateBranchForTask failed", "exit 128: fatal: bad ref");
         let fx = m.update(Msg::PanelEnd(OpEnd::Failed(card)));
-        assert!(fx.is_empty() && m.then_attach.is_none());
-        assert!(m.popover().is_some());
+        assert!(fx.is_empty() && m.branch_state.then_attach.is_none());
+        assert!(m.branch_state.popover().is_some());
         assert_eq!(
             notice(&m),
             Some("CreateBranchForTask failed: exit 128: fatal: bad ref")
@@ -1163,16 +1202,16 @@ mod tests {
     #[test]
     fn the_task_menu_needs_a_store_a_registered_project_and_a_live_frame() {
         let mut m = open();
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.no_store = true;
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(Msg::Branches(1, Ok(Arc::new(doc.clone()))));
         pick(&mut m, 1, Pick::CreateTask("fresh".into()));
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         assert_eq!(notice(&m), Some("no task store: tasks cannot be read"));
         doc.no_store = false;
         doc.registered = false;
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(Msg::Branches(1, Ok(Arc::new(doc))));
         pick(&mut m, 1, Pick::CreateTask("fresh".into()));
         assert!(notice(&m).unwrap().starts_with("register this project"));
@@ -1183,14 +1222,17 @@ mod tests {
     #[test]
     fn a_task_pick_after_the_snapshot_moved_creates_nothing() {
         let mut m = open();
-        let task = m.branches.get().unwrap().roots[0].id;
+        let task = m.branch_state.branches.get().unwrap().roots[0].id;
         pick(&mut m, 1, Pick::CreateTask("fresh".into()));
         m.update(Msg::Changed(at(2)));
-        assert!(m.attach_menu().is_none(), "the menu goes with its snapshot");
+        assert!(
+            m.branch_state.attach_menu().is_none(),
+            "the menu goes with its snapshot"
+        );
         let fx = m.create_for_task(1, ("fresh".into(), None), task);
-        assert!(fx.is_empty() && m.then_attach.is_none());
+        assert!(fx.is_empty() && m.branch_state.then_attach.is_none());
         assert_eq!(notice(&m), Some(STALE));
-        let doc = (**m.branches.get().unwrap()).clone();
+        let doc = (**m.branch_state.branches.get().unwrap()).clone();
         m.update(Msg::Branches(2, Ok(Arc::new(doc))));
         assert!(m.create_for_task(2, ("old".into(), None), task).is_empty());
         assert!(notice(&m).unwrap().ends_with("is not a new branch name"));
@@ -1217,7 +1259,7 @@ mod tests {
         let mut m = open();
         pick(&mut m, 1, Pick::Local("old".into()));
         assert!(m.update(Msg::PanelEnd(OpEnd::Done)).is_empty());
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
         let mut m = open();
         pick(&mut m, 1, Pick::Local("old".into()));
         m.update(Msg::PanelEnd(OpEnd::Stale));
@@ -1226,7 +1268,7 @@ mod tests {
         pick(&mut m, 1, Pick::Local("old".into()));
         m.update(Msg::PanelEnd(OpEnd::Conflicted(2)));
         assert_eq!(notice(&m), Some("stopped on a conflict: 2 file(s)"));
-        assert!(m.popover().is_some());
+        assert!(m.branch_state.popover().is_some());
     }
 
     #[test]
@@ -1234,11 +1276,15 @@ mod tests {
         let mut m = open();
         m.pending = Some(Pending::stash(1));
         assert!(m.update(Msg::PanelEnd(OpEnd::Done)).is_empty());
-        assert!(m.popover().is_some(), "a stash op is not a branch op");
+        assert!(
+            m.branch_state.popover().is_some(),
+            "a stash op is not a branch op"
+        );
     }
 
     fn items(m: &RepoModel) -> Vec<String> {
-        m.row_menu_items()
+        m.branch_state
+            .row_menu_items()
             .iter()
             .map(|i| match i {
                 Item::Act { label, .. } => label.clone(),
@@ -1260,22 +1306,22 @@ mod tests {
     #[test]
     fn the_row_menu_offers_attach_delete_and_copy_by_what_the_card_offers() {
         let mut m = open();
-        assert!(m.row_menu_items().is_empty());
+        assert!(m.branch_state.row_menu_items().is_empty());
         menu_of(&mut m, "old", false);
         assert_eq!(items(&m), ["Attach to task…", "Delete", "Copy name"]);
-        let menu = m.popover().unwrap().row_menu.clone().unwrap();
+        let menu = m.branch_state.popover().unwrap().row_menu.clone().unwrap();
         assert_eq!((menu.name.as_str(), menu.at), ("old", (30.0, 40.0)));
         menu_of(&mut m, "feat/x", false);
         assert_eq!(items(&m), ["Copy name"]);
         menu_of(&mut m, "origin/old", true);
         assert_eq!(items(&m), ["Copy name"]);
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.cards[0].offer_delete = false;
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(Msg::Branches(1, Ok(Arc::new(doc))));
         menu_of(&mut m, "old", false);
         assert_eq!(items(&m), ["Attach to task…", "Copy name"]);
-        assert!(m.row_menu_items().iter().any(|i| matches!(
+        assert!(m.branch_state.row_menu_items().iter().any(|i| matches!(
             i,
             Item::Act {
                 act: RowAct::Copy,
@@ -1296,7 +1342,7 @@ mod tests {
                 at: (0.0, 0.0),
             };
             assert!(pop(&mut m, ask).is_empty());
-            assert!(m.popover().unwrap().row_menu.is_none());
+            assert!(m.branch_state.popover().unwrap().row_menu.is_none());
             assert_eq!(notice(&m), Some(STALE));
         }
     }
@@ -1307,10 +1353,13 @@ mod tests {
         menu_of(&mut m, "origin/old", true);
         let fx = pop(&mut m, PopMsg::RowAct(RowAct::Copy));
         assert!(matches!(fx.as_slice(), [Effect::CopyText(t)] if t == "origin/old"));
-        assert!(m.popover().unwrap().row_menu.is_none(), "the menu closed");
+        assert!(
+            m.branch_state.popover().unwrap().row_menu.is_none(),
+            "the menu closed"
+        );
         menu_of(&mut m, "old", false);
         assert!(pop(&mut m, PopMsg::RowAct(RowAct::Attach)).is_empty());
-        let menu = m.attach_menu().unwrap();
+        let menu = m.branch_state.attach_menu().unwrap();
         assert_eq!(
             (menu.branch.as_str(), menu.at, menu.create),
             ("old", Some((30.0, 40.0)), false)
@@ -1318,7 +1367,7 @@ mod tests {
         let mut m = open();
         menu_of(&mut m, "origin/old", true);
         assert!(pop(&mut m, PopMsg::RowAct(RowAct::Attach)).is_empty());
-        assert!(m.attach_menu().is_none());
+        assert!(m.branch_state.attach_menu().is_none());
         menu_of(&mut m, "origin/old", true);
         assert!(pop(&mut m, PopMsg::RowAct(RowAct::Delete)).is_empty());
         assert!(pop(&mut m, PopMsg::RowAct(RowAct::Copy)).is_empty());
@@ -1332,7 +1381,7 @@ mod tests {
         m.update(Msg::MenuKey(Key::Down));
         let fx = m.update(Msg::MenuKey(Key::Enter));
         assert!(
-            fx.is_empty() && m.attach_menu().is_some(),
+            fx.is_empty() && m.branch_state.attach_menu().is_some(),
             "attach is first"
         );
         m.update(Msg::Escape);
@@ -1344,8 +1393,8 @@ mod tests {
         assert!(matches!(fx.as_slice(), [Effect::CopyText(_)]), "{fx:?}");
         menu_of(&mut m, "old", false);
         m.update(Msg::MenuKey(Key::Esc));
-        assert!(m.popover().unwrap().row_menu.is_none());
-        assert!(m.popover().is_some());
+        assert!(m.branch_state.popover().unwrap().row_menu.is_none());
+        assert!(m.branch_state.popover().is_some());
     }
 
     #[test]
@@ -1369,7 +1418,7 @@ mod tests {
         assert_eq!(notice(&m), Some(BUSY));
         let mut m = open();
         menu_of(&mut m, "old", false);
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         doc.cards[0].offer_delete = false;
         m.update(Msg::Branches(1, Ok(Arc::new(doc))));
         assert!(pop(&mut m, PopMsg::RowAct(RowAct::Delete)).is_empty());
@@ -1378,7 +1427,7 @@ mod tests {
         menu_of(&mut m, "old", false);
         m.update(Msg::Changed(at(2)));
         assert!(
-            m.popover().unwrap().row_menu.is_none(),
+            m.branch_state.popover().unwrap().row_menu.is_none(),
             "the menu went with its snapshot"
         );
         assert!(m.delete_branch(1, "old".into()).is_empty());
@@ -1392,9 +1441,9 @@ mod tests {
         pick(&mut m, 0, Pick::Local("old".into()));
         let fx = m.update(Msg::Changed(at(2)));
         assert!(fx.iter().any(|e| matches!(e, Effect::LoadStashes(2))));
-        let p = m.popover().unwrap();
+        let p = m.branch_state.popover().unwrap();
         assert!(p.notice.is_none() && p.row_menu.is_none());
-        m.pop_outcome("pop: stopped on a conflict");
+        m.branch_state.pop_outcome("pop: stopped on a conflict");
         m.update(Msg::Changed(at(3)));
         assert_eq!(notice(&m), Some("pop: stopped on a conflict"));
         pop(&mut m, PopMsg::Close);
@@ -1405,25 +1454,31 @@ mod tests {
     #[test]
     fn rows_are_empty_without_a_popover_or_a_document() {
         let mut m = model();
-        assert!(m.pop_rows().is_empty() && m.pop_cursor().is_none());
+        assert!(m.branch_state.pop_rows().is_empty() && m.branch_state.pop_cursor().is_none());
         pop(&mut m, PopMsg::Toggle);
-        assert_eq!(m.pop_rows().len(), 6);
+        assert_eq!(m.branch_state.pop_rows().len(), 6);
         let (mut early, _) = fixtures::opened();
         pop(&mut early, PopMsg::Toggle);
-        assert!(early.pop_rows().is_empty() && early.pop_cursor().is_none());
+        assert!(
+            early.branch_state.pop_rows().is_empty() && early.branch_state.pop_cursor().is_none()
+        );
         assert!(early.update(Msg::MenuKey(Key::Enter)).is_empty());
         assert!(early.update(Msg::MenuKey(Key::Down)).is_empty());
-        let doc = (**m.branches.get().unwrap()).clone();
+        let doc = (**m.branch_state.branches.get().unwrap()).clone();
         early.update(Msg::Branches(1, Ok(Arc::new(doc))));
-        assert_eq!(early.pop_rows().len(), 6, "the cards arriving build them");
+        assert_eq!(
+            early.branch_state.pop_rows().len(),
+            6,
+            "the cards arriving build them"
+        );
     }
 
     #[test]
     fn a_row_pointing_past_the_cards_does_nothing() {
         let mut m = open();
-        m.pop.as_mut().unwrap().rows = vec![PopRow::Local(9)];
+        m.branch_state.pop.as_mut().unwrap().rows = vec![PopRow::Local(9)];
         assert!(m.update(Msg::MenuKey(Key::Enter)).is_empty());
-        m.pop.as_mut().unwrap().rows = vec![PopRow::Remote(9)];
+        m.branch_state.pop.as_mut().unwrap().rows = vec![PopRow::Remote(9)];
         assert!(m.update(Msg::MenuKey(Key::Enter)).is_empty());
         assert!(m.pending.is_none());
     }
@@ -1432,13 +1487,14 @@ mod tests {
     fn enter_on_a_remote_row_picks_that_remote() {
         let mut m = open();
         let ix = m
+            .branch_state
             .pop_rows()
             .iter()
             .position(|r| matches!(r, PopRow::Remote(0)))
             .unwrap();
-        m.pop.as_mut().unwrap().cursor = ix;
+        m.branch_state.pop.as_mut().unwrap().cursor = ix;
         let fx = m.update(Msg::MenuKey(Key::Enter));
-        let doc = m.branches.get().unwrap().clone();
+        let doc = m.branch_state.branches.get().unwrap().clone();
         let remote = &doc.remotes[0];
         let want = if doc.cards.iter().any(|c| c.name == remote.local) {
             OpRequest::SwitchBranch {
@@ -1466,25 +1522,49 @@ mod tests {
         let mut m = open();
         pop(&mut m, PopMsg::StashMessage("wip".into()));
         pop(&mut m, PopMsg::StashUntracked(true));
-        let p = m.popover().unwrap();
+        let p = m.branch_state.popover().unwrap();
         assert_eq!((p.message.as_str(), p.untracked), ("wip", true));
         pop(&mut m, PopMsg::Close);
         pop(&mut m, PopMsg::StashMessage("x".into()));
         pop(&mut m, PopMsg::StashUntracked(false));
         pop(&mut m, PopMsg::Tab(PopTab::Stashes));
         pop(&mut m, PopMsg::Query("q".into()));
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
     }
 
     #[test]
     fn only_reports_are_neutral_and_refusals_are_not() {
         let mut m = open();
         pick(&mut m, 0, Pick::Local("gone".into()));
-        assert!(m.popover().unwrap().notice.as_ref().unwrap().neutral);
-        m.pop_outcome("nothing to stash");
-        assert!(m.popover().unwrap().notice.as_ref().unwrap().neutral);
-        m.pop_outcome("pop: stopped on a conflict");
-        assert!(!m.popover().unwrap().notice.as_ref().unwrap().neutral);
+        assert!(
+            m.branch_state
+                .popover()
+                .unwrap()
+                .notice
+                .as_ref()
+                .unwrap()
+                .neutral
+        );
+        m.branch_state.pop_outcome("nothing to stash");
+        assert!(
+            m.branch_state
+                .popover()
+                .unwrap()
+                .notice
+                .as_ref()
+                .unwrap()
+                .neutral
+        );
+        m.branch_state.pop_outcome("pop: stopped on a conflict");
+        assert!(
+            !m.branch_state
+                .popover()
+                .unwrap()
+                .notice
+                .as_ref()
+                .unwrap()
+                .neutral
+        );
         pick(&mut m, 1, Pick::Local("zzz".into()));
         m.pending = None;
         move_to(
@@ -1494,7 +1574,15 @@ mod tests {
             },
         );
         pick(&mut m, 2, Pick::Local("old".into()));
-        assert!(!m.popover().unwrap().notice.as_ref().unwrap().neutral);
+        assert!(
+            !m.branch_state
+                .popover()
+                .unwrap()
+                .notice
+                .as_ref()
+                .unwrap()
+                .neutral
+        );
     }
 
     #[test]
@@ -1506,6 +1594,6 @@ mod tests {
         pop(&mut m, PopMsg::Toggle);
         assert!(m.explorer.prompt.is_none() && m.explorer.confirm_delete.is_none());
         m.update(Msg::Escape);
-        assert!(m.popover().is_none());
+        assert!(m.branch_state.popover().is_none());
     }
 }

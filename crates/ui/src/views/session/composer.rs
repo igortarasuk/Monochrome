@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use iced::Task;
 use iced::widget::text_editor;
 
-use super::model::{self, Focus, TabId};
+use super::model::{self, Effect, Focus, TabId};
 use super::{Ctx, Msg, SessionView, choice, slash};
 use crate::clipboard;
 
@@ -182,6 +184,35 @@ impl SessionView {
         self.slash = None;
         let fx = self.model.note(id, note);
         Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)))
+    }
+    pub(super) fn paste_text(&mut self, id: TabId, text: Option<String>) -> Vec<Effect> {
+        if let Some(text) = text.filter(|t| !t.is_empty()) {
+            let paste = text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(text)));
+            self.composer_mut(id).perform(paste);
+            self.resuggest(id);
+        }
+        Vec::new()
+    }
+
+    pub(super) fn unpaste(&mut self, id: TabId) -> Vec<Effect> {
+        if let Some(s) = self.states.get_mut(&id) {
+            s.shots.clear();
+        }
+        self.asking = self.asking.filter(|t| *t != id);
+        Vec::new()
+    }
+
+    pub(super) fn unpaste_one(&mut self, id: TabId, ix: usize) -> Vec<Effect> {
+        let left = self.states.get_mut(&id).map_or(0, |s| {
+            if ix < s.shots.len() {
+                s.shots.remove(ix);
+            }
+            s.shots.len()
+        });
+        if left == 0 {
+            self.asking = self.asking.filter(|t| *t != id);
+        }
+        Vec::new()
     }
 }
 

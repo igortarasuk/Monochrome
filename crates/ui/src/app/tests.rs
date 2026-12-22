@@ -472,12 +472,12 @@ fn keys_switch_workspace_tabs_and_open_their_panes() {
         Chord::ctrl(Key::Char('b')),
         iced::event::Status::Ignored,
     ));
-    assert!(!app.panes.is_open(Pane::Workspace));
+    assert!(!app.sides.panes.is_open(Pane::Workspace));
     let _ = app.update(Message::Chord(
         Chord::ctrl(Key::Char('e')),
         iced::event::Status::Ignored,
     ));
-    assert!(app.panes.is_open(Pane::Workspace));
+    assert!(app.sides.panes.is_open(Pane::Workspace));
     assert_eq!(ws(&mut app), WorkspaceTab::Explorer);
     let _ = app.update(Message::Chord(
         Chord::ctrl(Key::Char('`')),
@@ -499,11 +499,11 @@ fn keys_switch_workspace_tabs_and_open_their_panes() {
     ));
     assert_eq!(app.active_tab(), Some(&Tab::History));
     assert!(
-        !app.panes.is_open(Pane::Detail),
+        !app.sides.panes.is_open(Pane::Detail),
         "collapsed until it has facts"
     );
     let _ = app.update(Message::Run(Action::TogglePane(Pane::Detail)));
-    assert!(app.panes.is_open(Pane::Detail));
+    assert!(app.sides.panes.is_open(Pane::Detail));
     let _ = app.update(Message::Run(Action::ToggleHud));
 }
 
@@ -644,23 +644,35 @@ fn the_branch_chip_opens_the_popover_whose_panel_link_shows_the_panel_in_changes
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(project(&mut app, ids[0]).model.popover().is_some());
-    assert!(!app.panes.is_open(Pane::Workspace));
+    assert!(
+        project(&mut app, ids[0])
+            .model
+            .branch_state
+            .popover()
+            .is_some()
+    );
+    assert!(!app.sides.panes.is_open(Pane::Workspace));
     let msgs = clicked(&app, "panel");
     assert!(
         matches!(msgs.as_slice(), [Message::Project(_, repo::Msg::ShowPanel)]),
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(project(&mut app, ids[0]).model.popover().is_none());
-    assert!(app.panes.is_open(Pane::Workspace));
+    assert!(
+        project(&mut app, ids[0])
+            .model
+            .branch_state
+            .popover()
+            .is_none()
+    );
+    assert!(app.sides.panes.is_open(Pane::Workspace));
     assert_eq!(
         project(&mut app, ids[0]).model.workspace,
         WorkspaceTab::Changes
     );
     assert!(found(&app, "Abort merge"));
     let _ = app.update(Message::FocusPanel);
-    assert!(app.panes.is_open(Pane::Workspace));
+    assert!(app.sides.panes.is_open(Pane::Workspace));
 }
 
 fn press_at(app: &App, x: f32, y: f32) -> Vec<Message> {
@@ -689,7 +701,7 @@ fn ctrl_alt_g_toggles_the_popover_and_esc_and_an_outside_press_close_it() {
         },
     );
     let chord = keymap::chord_for(Action::Branches).unwrap();
-    let open = |app: &mut App| project(app, ids[0]).model.popover().is_some();
+    let open = |app: &mut App| project(app, ids[0]).model.branch_state.popover().is_some();
     assert!(!open(&mut app) && !found(&app, "Stashes (0)"));
     on_key(&mut app, chord);
     assert!(open(&mut app) && found(&app, "Stashes (0)"));
@@ -725,10 +737,20 @@ fn an_overlay_closes_the_popover_and_keeps_the_keys() {
         Action::OpenSettings,
     ] {
         let _ = app.update(Message::Run(Action::Branches));
-        assert!(project(&mut app, ids[0]).model.popover().is_some());
+        assert!(
+            project(&mut app, ids[0])
+                .model
+                .branch_state
+                .popover()
+                .is_some()
+        );
         let _ = app.update(Message::Run(opener));
         assert!(
-            project(&mut app, ids[0]).model.popover().is_none(),
+            project(&mut app, ids[0])
+                .model
+                .branch_state
+                .popover()
+                .is_none(),
             "{opener:?}"
         );
         let _ = app.update(Message::Run(Action::CloseOverlay));
@@ -736,7 +758,12 @@ fn an_overlay_closes_the_popover_and_keeps_the_keys() {
     let _ = app.update(Message::Run(Action::Branches));
     app.overlay = Some(Overlay::Palette);
     on_key(&mut app, Chord::plain(Key::Down));
-    let pop = project(&mut app, ids[0]).model.popover().cloned().unwrap();
+    let pop = project(&mut app, ids[0])
+        .model
+        .branch_state
+        .popover()
+        .cloned()
+        .unwrap();
     assert_eq!(pop.cursor, 0, "Down went to the palette");
 }
 
@@ -751,9 +778,21 @@ fn showing_another_project_closes_the_popover() {
         },
     );
     let _ = app.update(Message::Run(Action::Branches));
-    assert!(project(&mut app, ids[0]).model.popover().is_some());
+    assert!(
+        project(&mut app, ids[0])
+            .model
+            .branch_state
+            .popover()
+            .is_some()
+    );
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[1])));
-    assert!(project(&mut app, ids[0]).model.popover().is_none());
+    assert!(
+        project(&mut app, ids[0])
+            .model
+            .branch_state
+            .popover()
+            .is_none()
+    );
 }
 
 #[test]
@@ -1306,13 +1345,13 @@ fn dragging_the_divider_clamps_and_writes_the_store_once_on_release() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let (mut app, _rt) = app_on(&db);
-    assert_eq!(app.splitter.width(), layout::WORKSPACE_W);
+    assert_eq!(app.sides.splitter.width(), layout::WORKSPACE_W);
     let x = |w: f32| Message::SplitterMoved(layout::PROJECTS_W + w);
     let _ = app.update(x(250.0));
-    assert_eq!(app.splitter.width(), layout::WORKSPACE_W);
+    assert_eq!(app.sides.splitter.width(), layout::WORKSPACE_W);
     let _ = app.update(Message::SplitterPressed);
     let _ = app.update(x(layout::WORKSPACE_W));
-    assert_eq!(app.splitter.width(), layout::WORKSPACE_W);
+    assert_eq!(app.sides.splitter.width(), layout::WORKSPACE_W);
     for w in [260.0, 255.0, 9000.0, -50.0, 270.0] {
         let moved = app.update(x(w));
         assert!(
@@ -1320,7 +1359,7 @@ fn dragging_the_divider_clamps_and_writes_the_store_once_on_release() {
             "no write per pixel"
         );
     }
-    assert_eq!(app.splitter.width(), 270.0);
+    assert_eq!(app.sides.splitter.width(), 270.0);
     assert_eq!(layout::read_width(&db), None, "nothing written mid-drag");
     let released = crate::testing::drain(app.update(Message::SplitterReleased));
     for m in released {
@@ -1330,7 +1369,7 @@ fn dragging_the_divider_clamps_and_writes_the_store_once_on_release() {
     let again = crate::testing::drain(app.update(Message::SplitterReleased));
     assert!(again.is_empty());
     let (restarted, _rt) = app_on(&db);
-    assert_eq!(restarted.splitter.width(), 270.0);
+    assert_eq!(restarted.sides.splitter.width(), 270.0);
 }
 
 #[allow(
@@ -1342,7 +1381,7 @@ fn dragging_the_rail_divider_moves_only_the_rail_and_stores_its_own_row() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let (mut app, _rt) = app_on(&db);
-    assert_eq!(app.rail_splitter.width(), layout::PROJECTS_W);
+    assert_eq!(app.sides.rail_splitter.width(), layout::PROJECTS_W);
     let _ = app.update(Message::RailSplitterPressed);
     let _ = app.update(Message::SplitterMoved(layout::PROJECTS_W));
     for x in [200.0, 9000.0, -50.0, 230.0] {
@@ -1352,8 +1391,12 @@ fn dragging_the_rail_divider_moves_only_the_rail_and_stores_its_own_row() {
             "no write per pixel"
         );
     }
-    assert_eq!(app.rail_splitter.width(), 230.0);
-    assert_eq!(app.splitter.width(), layout::WORKSPACE_W, "not the pane");
+    assert_eq!(app.sides.rail_splitter.width(), 230.0);
+    assert_eq!(
+        app.sides.splitter.width(),
+        layout::WORKSPACE_W,
+        "not the pane"
+    );
     assert_eq!(layout::read_rail_width(&db), None, "nothing mid-drag");
     for m in crate::testing::drain(app.update(Message::SplitterReleased)) {
         let _ = app.update(m);
@@ -1367,11 +1410,11 @@ fn dragging_the_rail_divider_moves_only_the_rail_and_stores_its_own_row() {
     assert!(crate::testing::drain(app.update(Message::SplitterReleased)).is_empty());
     let (mut restarted, _rt) = app_on(&db);
     let _ = restarted.update(Message::RailWidthLoaded(layout::read_rail_width(&db)));
-    assert_eq!(restarted.rail_splitter.width(), 230.0);
+    assert_eq!(restarted.sides.rail_splitter.width(), 230.0);
     let _ = restarted.update(Message::RailWidthLoaded(None));
     let _ = restarted.update(Message::RailWidthSaved(Err("disk".into())));
     let _ = restarted.update(Message::RailWidthSaved(Ok(())));
-    assert_eq!(restarted.rail_splitter.width(), 230.0);
+    assert_eq!(restarted.sides.rail_splitter.width(), 230.0);
 }
 
 #[allow(
@@ -1385,9 +1428,9 @@ fn the_divider_stops_at_the_minimum_and_the_pane_draws_there_with_either_font() 
     let _ = app.update(Message::SplitterMoved(500.0));
     for x in [300.0, 0.0, -400.0] {
         let _ = app.update(Message::SplitterMoved(x));
-        assert!(app.splitter.width() >= layout::WORKSPACE_MIN, "{x}");
+        assert!(app.sides.splitter.width() >= layout::WORKSPACE_MIN, "{x}");
     }
-    assert_eq!(app.splitter.width(), layout::WORKSPACE_MIN);
+    assert_eq!(app.sides.splitter.width(), layout::WORKSPACE_MIN);
     let _ = app.update(Message::SplitterReleased);
     for ui in [13.0, 16.0] {
         app.look = Look {
@@ -1408,7 +1451,7 @@ fn a_rail_release_without_a_database_writes_nothing() {
     let _ = app.update(Message::SplitterMoved(100.0));
     let _ = app.update(Message::SplitterMoved(90.0));
     assert!(crate::testing::drain(app.update(Message::SplitterReleased)).is_empty());
-    assert!((app.rail_splitter.width() - (layout::PROJECTS_W - 10.0)).abs() < f32::EPSILON);
+    assert!((app.sides.rail_splitter.width() - (layout::PROJECTS_W - 10.0)).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -1425,7 +1468,7 @@ fn the_rail_collapses_by_the_title_bar_toggle_and_its_key_and_the_toggle_reopens
         "{msgs:?}"
     );
     apply(&mut app, msgs);
-    assert!(!app.panes.is_open(Pane::Rail));
+    assert!(!app.sides.panes.is_open(Pane::Rail));
     assert!(!found(&app, "Assistants"), "the rail is hidden");
     assert!(found(&app, &toggle), "the toggle stays in the title bar");
     let key = Message::Chord(
@@ -1433,14 +1476,14 @@ fn the_rail_collapses_by_the_title_bar_toggle_and_its_key_and_the_toggle_reopens
         iced::event::Status::Ignored,
     );
     let _ = app.update(key.clone());
-    assert!(app.panes.is_open(Pane::Rail) && found(&app, "Assistants"));
+    assert!(app.sides.panes.is_open(Pane::Rail) && found(&app, "Assistants"));
     let _ = app.update(key);
-    assert!(!app.panes.is_open(Pane::Rail));
+    assert!(!app.sides.panes.is_open(Pane::Rail));
     let msgs = clicked(&app, "opening…");
     assert!(msgs.is_empty(), "plain text, not a button: {msgs:?}");
     let msgs = clicked(&app, &toggle);
     apply(&mut app, msgs);
-    assert!(app.panes.is_open(Pane::Rail));
+    assert!(app.sides.panes.is_open(Pane::Rail));
 }
 
 #[test]
@@ -1479,12 +1522,12 @@ fn a_failed_width_write_is_logged_not_fatal_and_no_db_means_no_write() {
     let _ = app.update(Message::SplitterMoved(from));
     let _ = app.update(Message::SplitterMoved(from - 30.0));
     assert!(crate::testing::drain(app.update(Message::SplitterReleased)).is_empty());
-    assert_eq!(app.splitter.width(), 250.0);
+    assert_eq!(app.sides.splitter.width(), 250.0);
     let _ = app.update(Message::WidthSaved(Err("disk".into())));
     let _ = app.update(Message::WidthSaved(Ok(())));
     let _ = app.update(Message::WidthLoaded(None));
     assert_eq!(
-        app.splitter.width(),
+        app.sides.splitter.width(),
         250.0,
         "nothing stored changes nothing"
     );
@@ -1511,7 +1554,7 @@ fn a_left_release_or_a_lost_focus_lets_go_of_a_drawn_secret() {
 #[test]
 fn window_focus_reaches_the_app_and_pauses_motion() {
     let (mut app, _rt, _ids) = with_projects(&["a"]);
-    let id = app.main.expect("booted with its window");
+    let id = app.window_state.main.expect("booted with its window");
     let status = iced::event::Status::Ignored;
     let event = |e| chord_of(iced::Event::Window(e), status, id);
     assert!(matches!(
@@ -1522,17 +1565,23 @@ fn window_focus_reaches_the_app_and_pauses_motion() {
         event(window::Event::Focused),
         Some(Message::Focus(w, true)) if w == id
     ));
-    assert!(!app.focused, "no motion until the window has focus");
+    assert!(
+        !app.window_state.focused,
+        "no motion until the window has focus"
+    );
     let _ = app.update(Message::Focus(id, true));
-    assert!(app.focused);
+    assert!(app.window_state.focused);
     let _ = app.update(Message::Focus(id, false));
-    assert!(!app.focused);
+    assert!(!app.window_state.focused);
     let _ = app.update(Message::Pressed);
-    assert!(app.focused, "a press means the window has focus");
+    assert!(
+        app.window_state.focused,
+        "a press means the window has focus"
+    );
     let _ = app.update(Message::Focus(id, false));
     let esc = Chord::plain(Key::Escape);
     let _ = app.update(Message::Chord(esc, iced::event::Status::Ignored));
-    assert!(app.focused, "so does a key");
+    assert!(app.window_state.focused, "so does a key");
 }
 
 #[allow(
@@ -1565,10 +1614,10 @@ fn the_subscription_listens_for_the_mouse_only_while_dragging() {
     let (mut app, _rt, _ids) = with_projects(&["a"]);
     let _ = app.view();
     let _ = app.update(Message::SplitterPressed);
-    assert!(app.splitter.dragging());
+    assert!(app.sides.splitter.dragging());
     let _ = app.subscription();
     let _ = app.update(Message::SplitterReleased);
-    assert!(!app.splitter.dragging());
+    assert!(!app.sides.splitter.dragging());
 }
 
 #[test]
@@ -1576,24 +1625,27 @@ fn show_ignored_is_one_choice_for_every_project_stored_once_and_read_at_start() 
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let (mut app, _rt) = app_on(&db);
-    assert!(app.show_ignored, "on by default");
+    assert!(app.code_prefs.show_ignored, "on by default");
     let off = Message::Project(
         RepoId::new(),
         repo::Msg::Model(repo_model::Msg::ShowIgnored(false)),
     );
     let tasks = app.update(off);
-    assert!(!app.show_ignored);
+    assert!(!app.code_prefs.show_ignored);
     for m in crate::testing::drain(tasks) {
         let _ = app.update(m);
     }
     assert_eq!(layout::read_show_ignored(&db), Some(false));
     let _ = app.update(Message::IgnoredLoaded(layout::read_show_ignored(&db)));
-    assert!(!app.show_ignored);
+    assert!(!app.code_prefs.show_ignored);
     let (mut again, _rt2) = app_on(&db);
     let _ = again.update(Message::IgnoredLoaded(layout::read_show_ignored(&db)));
-    assert!(!again.show_ignored);
+    assert!(!again.code_prefs.show_ignored);
     let _ = again.update(Message::IgnoredLoaded(None));
-    assert!(!again.show_ignored, "nothing stored changes nothing");
+    assert!(
+        !again.code_prefs.show_ignored,
+        "nothing stored changes nothing"
+    );
     let _ = again.update(Message::IgnoredSaved(Err("disk".into())));
     let _ = again.update(Message::IgnoredSaved(Ok(())));
 }
@@ -1603,7 +1655,7 @@ fn the_wrap_button_asks_for_a_store_and_only_the_setting_applies_it() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("m.db");
     let (mut app, _rt) = app_on(&db);
-    assert!(app.diff_wrap, "on by default");
+    assert!(app.code_prefs.diff_wrap, "on by default");
     let id = RepoId::new();
     let off = repo_model::DiffMsg::Wrap {
         on: false,
@@ -1613,14 +1665,20 @@ fn the_wrap_button_asks_for_a_store_and_only_the_setting_applies_it() {
         id,
         repo::Msg::Model(repo_model::Msg::DiffView(off)),
     ));
-    assert!(app.diff_wrap, "the button does not apply it by itself");
-    assert_eq!(app.wrap_top, Some((id, 3)));
+    assert!(
+        app.code_prefs.diff_wrap,
+        "the button does not apply it by itself"
+    );
+    assert_eq!(app.code_prefs.wrap_top, Some((id, 3)));
     let _ = app.follow_wrap_setting(true);
-    assert!(app.diff_wrap, "an unchanged setting changes nothing");
-    assert_eq!(app.wrap_top, Some((id, 3)), "and keeps the row");
+    assert!(
+        app.code_prefs.diff_wrap,
+        "an unchanged setting changes nothing"
+    );
+    assert_eq!(app.code_prefs.wrap_top, Some((id, 3)), "and keeps the row");
     let _ = app.follow_wrap_setting(false);
-    assert!(!app.diff_wrap, "the stored setting applies");
-    assert_eq!(app.wrap_top, None, "the row is used once");
+    assert!(!app.code_prefs.diff_wrap, "the stored setting applies");
+    assert_eq!(app.code_prefs.wrap_top, None, "the row is used once");
 }
 
 #[test]
@@ -1646,7 +1704,10 @@ fn the_diff_wrap_setting_reaches_the_app_through_the_general_section() {
         terminal_copy: true,
     };
     let _ = app.update(Message::Settings(views::settings::Msg::General(general)));
-    assert!(!app.diff_wrap, "scrolls sideways without restart");
+    assert!(
+        !app.code_prefs.diff_wrap,
+        "scrolls sideways without restart"
+    );
 }
 
 #[test]
@@ -1663,10 +1724,13 @@ fn every_open_project_and_one_opened_later_follow_the_wrap_choice() {
         repo::Msg::Model(repo_model::Msg::DiffView(off)),
     ));
     let _ = app.follow_wrap_setting(false);
-    assert!(!app.projects[&ids[0]].model.wraps());
-    assert!(!app.projects[&ids[1]].model.wraps());
+    assert!(!app.projects[&ids[0]].model.diff_state.wraps());
+    assert!(!app.projects[&ids[1]].model.diff_state.wraps());
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[2])));
-    assert!(!app.projects[&ids[2]].model.wraps(), "opened later");
+    assert!(
+        !app.projects[&ids[2]].model.diff_state.wraps(),
+        "opened later"
+    );
 }
 
 #[test]
@@ -2095,7 +2159,12 @@ fn the_status_bar_shows_the_focused_editors_segments_and_a_picker() {
             .line_ending_name(),
         "LF"
     );
-    let key = project(&mut app, id).model.selection.clone().unwrap();
+    let key = project(&mut app, id)
+        .model
+        .diff_state
+        .selection
+        .clone()
+        .unwrap();
     let _ = app.update(Message::Project(
         id,
         repo_model::Msg::FocusTab(Tab::Diff(key)).into(),
@@ -2157,23 +2226,23 @@ fn a_dirty_tab_shows_a_dot_until_hovered_and_closing_it_asks() {
 fn quitting_with_unsaved_edits_asks_first() {
     let (mut app, _rt, _) = with_file("a.txt", false);
     let _ = app.update(Message::CloseRequested);
-    assert!(app.quit.is_none());
+    assert!(app.window_state.quit.is_none());
     let (mut app, _rt, _) = with_file("a.txt", true);
     let _ = app.update(Message::CloseRequested);
-    assert_eq!(app.quit, Some(false));
+    assert_eq!(app.window_state.quit, Some(false));
     assert!(found(&app, "Save changes to a.txt?"));
     assert!(wide(&app).snapshot(&iced::Theme::Dark).is_ok());
     let _ = app.update(Message::CloseRequested);
-    assert_eq!(app.quit, Some(false), "asked once");
+    assert_eq!(app.window_state.quit, Some(false), "asked once");
     let msgs = clicked(&app, "Cancel");
     apply(&mut app, msgs);
-    assert!(app.quit.is_none());
+    assert!(app.window_state.quit.is_none());
     let _ = app.update(Message::CloseRequested);
     let _ = app.update(Message::Chord(
         Chord::plain(Key::Escape),
         iced::event::Status::Ignored,
     ));
-    assert!(app.quit.is_none());
+    assert!(app.window_state.quit.is_none());
     let _ = app.update(Message::CloseRequested);
     let seen = pump(&mut app, |a| {
         a.update(Message::QuitAnswer(repo_model::Answer::Save))
@@ -2185,7 +2254,7 @@ fn quitting_with_unsaved_edits_asks_first() {
         )),
         "{seen:?}"
     );
-    assert_eq!(app.quit, Some(false), "the buttons are back");
+    assert_eq!(app.window_state.quit, Some(false), "the buttons are back");
     assert!(found(&app, "Don't save"));
     let _ = app.update(Message::QuitAnswer(repo_model::Answer::Discard));
 }
@@ -2227,7 +2296,7 @@ fn shift_enter_in_the_find_field_steps_back() {
             .range()
     };
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
-    assert_eq!(app.modifiers, keyboard::Modifiers::SHIFT);
+    assert_eq!(app.window_state.modifiers, keyboard::Modifiers::SHIFT);
     let _ = app.update(bar(repo_model::BarAct::Step { back: false }));
     assert_eq!(sel(&mut app), 0..1, "the arrow is not flipped");
     let _ = app.update(bar(repo_model::BarAct::Submit));
@@ -2267,7 +2336,10 @@ fn the_trailing_newline_setting_reaches_every_project() {
         project(&mut app, id).model.editors.trailing,
         mono_core::settings::TrailingNewline::Strip
     );
-    assert_eq!(app.trailing, mono_core::settings::TrailingNewline::Strip);
+    assert_eq!(
+        app.code_prefs.trailing,
+        mono_core::settings::TrailingNewline::Strip
+    );
 }
 
 #[test]
@@ -2299,7 +2371,7 @@ fn the_inline_blame_setting_reaches_every_project() {
         false,
     ))));
     assert!(!project(&mut app, id).model.editors.blames.enabled);
-    assert!(!app.inline_blame);
+    assert!(!app.code_prefs.inline_blame);
     let _ = app.update(Message::Settings(views::settings::Msg::General(general(
         true,
     ))));
@@ -2310,7 +2382,7 @@ fn the_inline_blame_setting_reaches_every_project() {
 fn the_soft_wrap_setting_reaches_new_tabs_of_every_project() {
     let (mut app, _rt, ids) = with_projects(&["acme"]);
     let id = ids[0];
-    assert!(app.soft_wrap, "editor_width by default");
+    assert!(app.code_prefs.soft_wrap, "editor_width by default");
     assert!(project(&mut app, id).model.editors.soft_wrap);
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
@@ -2331,7 +2403,7 @@ fn the_soft_wrap_setting_reaches_new_tabs_of_every_project() {
         terminal_copy: true,
     };
     let _ = app.update(Message::Settings(views::settings::Msg::General(general)));
-    assert!(!app.soft_wrap);
+    assert!(!app.code_prefs.soft_wrap);
     assert!(!project(&mut app, id).model.editors.soft_wrap);
 }
 
@@ -2339,7 +2411,10 @@ fn the_soft_wrap_setting_reaches_new_tabs_of_every_project() {
 fn the_diff_layout_setting_reaches_every_project() {
     use crate::views::repo::diff::Mode;
     let (mut app, _rt, id) = with_file("a.txt", false);
-    assert_eq!(project(&mut app, id).model.diff_tabs.default, Mode::Mirror);
+    assert_eq!(
+        project(&mut app, id).model.diff_state.diff_tabs.default,
+        Mode::Mirror
+    );
     let general = mono_core::settings::GeneralSettings {
         glass_opacity: 70,
         editor: String::new(),
@@ -2359,8 +2434,14 @@ fn the_diff_layout_setting_reaches_every_project() {
         terminal_copy: true,
     };
     let _ = app.update(Message::Settings(views::settings::Msg::General(general)));
-    assert_eq!(project(&mut app, id).model.diff_tabs.default, Mode::Stacked);
-    assert_eq!(app.diff_layout, mono_core::settings::DiffLayout::Stacked);
+    assert_eq!(
+        project(&mut app, id).model.diff_state.diff_tabs.default,
+        Mode::Stacked
+    );
+    assert_eq!(
+        app.code_prefs.diff_layout,
+        mono_core::settings::DiffLayout::Stacked
+    );
 }
 
 #[test]
@@ -2738,11 +2819,11 @@ fn a_chip_for_an_open_project_reveals_its_branch_at_once() {
     jump(&mut app, ids[0]);
     assert_eq!(app.rail.model.selected(), Some(ids[0]));
     assert!(
-        app.panes.is_open(Pane::Workspace),
+        app.sides.panes.is_open(Pane::Workspace),
         "the workspace opens again"
     );
     assert_eq!(project(&mut app, ids[0]).model.revealing(), Some("feat"));
-    assert!(app.reveal.is_none());
+    assert!(app.carried.reveal.is_none());
 }
 
 #[test]
@@ -2750,9 +2831,9 @@ fn a_chip_for_a_project_not_open_yet_reveals_once_it_opens() {
     let (mut app, _rt, ids) = with_projects(&["acme", "beta"]);
     board_with_task(&mut app);
     jump(&mut app, ids[1]);
-    assert_eq!(app.reveal, Some((ids[1], "feat".to_owned())));
+    assert_eq!(app.carried.reveal, Some((ids[1], "feat".to_owned())));
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[1])));
-    assert!(app.reveal.is_none());
+    assert!(app.carried.reveal.is_none());
     assert_eq!(project(&mut app, ids[1]).model.revealing(), Some("feat"));
 }
 
@@ -2761,7 +2842,7 @@ fn a_chip_for_an_unknown_or_archived_project_is_a_notice() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
     board_with_task(&mut app);
     jump(&mut app, RepoId::new());
-    assert!(app.reveal.is_none(), "nothing left pending");
+    assert!(app.carried.reveal.is_none(), "nothing left pending");
     let n = app.pages.board.model.notice.clone().unwrap();
     assert!(n.error && n.text.contains("not registered or is archived"));
     let archived = Project {
@@ -2791,7 +2872,7 @@ fn a_chip_for_an_unknown_or_archived_project_is_a_notice() {
         crate::views::board::model::Msg::Dismiss,
     ))));
     jump(&mut app, id);
-    assert!(app.reveal.is_none() && !app.projects.contains_key(&id));
+    assert!(app.carried.reveal.is_none() && !app.projects.contains_key(&id));
     assert!(app.pages.board.model.notice.is_some());
 }
 
@@ -2823,7 +2904,11 @@ fn esc_and_menu_keys_reach_only_the_tab_showing() {
     ));
     assert!(app.pages.board.model.prompt.is_none(), "the Board took it");
     assert!(
-        project(&mut app, ids[0]).model.attach_menu().is_some(),
+        project(&mut app, ids[0])
+            .model
+            .branch_state
+            .attach_menu()
+            .is_some(),
         "the hidden project kept its menu"
     );
     let _ = app.update(Message::Page(pages::Msg::Board(board::Msg::Model(
@@ -3039,20 +3124,20 @@ mod forge {
             zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
-        app.runners = runners;
+        app.background.runners = runners;
         load(&mut app, 1, std::slice::from_ref(&project));
-        assert!(!app.refresher.running());
+        assert!(!app.background.refresher.running());
         assert_eq!(queries(&rx), 0);
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
-        assert!(app.refresher.running());
+        assert!(app.background.refresher.running());
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "started once");
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(queries(&rx), 0, "unchanged: not restarted");
-        let old = app.refresher.watch().unwrap();
+        let old = app.background.refresher.watch().unwrap();
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
@@ -3064,21 +3149,21 @@ mod forge {
             path: dir.path().join("elsewhere"),
             meta: RepoMeta::default(),
         };
-        let old = app.refresher.watch().unwrap();
+        let old = app.background.refresher.watch().unwrap();
         load(&mut app, 3, &[project.clone(), other]);
         assert!(crate::refresher::ended(&rt, old));
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0);
-        let old = app.refresher.watch().unwrap();
+        let old = app.background.refresher.watch().unwrap();
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
-        assert!(!app.refresher.running() && crate::refresher::ended(&rt, old));
+        assert!(!app.background.refresher.running() && crate::refresher::ended(&rt, old));
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
-        let running = app.refresher.watch().unwrap();
+        let running = app.background.refresher.watch().unwrap();
         rx.recv_timeout(WAIT).unwrap();
         let _ = crate::testing::drain(app.update(Message::CloseRequested));
-        assert!(!app.refresher.running());
+        assert!(!app.background.refresher.running());
         assert!(crate::refresher::ended(&rt, running), "stopped on quit");
     }
 
@@ -3092,7 +3177,7 @@ mod forge {
             zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, rx) = counting();
-        app.runners = runners;
+        app.background.runners = runners;
         (app, rx)
     }
 
@@ -3115,7 +3200,7 @@ mod forge {
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         rx.recv_timeout(WAIT).unwrap();
-        let old = app.refresher.watch().unwrap();
+        let old = app.background.refresher.watch().unwrap();
         let settings = Settings::open_at(&db).unwrap();
         let parsed = Setting::ForgeRefreshSecs.parse("1800").unwrap();
         settings
@@ -3123,7 +3208,7 @@ mod forge {
             .unwrap();
         let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
         settle(&mut app, task);
-        assert_eq!(app.refresh.as_ref().map(|p| p.secs), Some(1800));
+        assert_eq!(app.background.refresh.as_ref().map(|p| p.secs), Some(1800));
         assert!(crate::refresher::ended(&rt, old), "the old one stopped");
         rx.recv_timeout(WAIT).unwrap();
         assert_eq!(queries(&rx), 0, "restarted once");
@@ -3144,8 +3229,8 @@ mod forge {
         let task = app.update(Message::RefreshPeriod(refresher::Period::default()));
         settle(&mut app, task);
         rx.recv_timeout(WAIT).unwrap();
-        let old = app.refresher.watch().unwrap();
-        let old_ci = app.pipeline_refresher.watch().unwrap();
+        let old = app.background.refresher.watch().unwrap();
+        let old_ci = app.background.pipeline_refresher.watch().unwrap();
         let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
         settle(&mut app, task);
         assert_eq!(queries(&rx), 0, "the same binary: not restarted");
@@ -3157,7 +3242,7 @@ mod forge {
         let task = app.update(Message::Settings(views::settings::Msg::RefreshChanged));
         settle(&mut app, task);
         assert_eq!(
-            app.refresh.as_ref().map(|p| p.git.as_str()),
+            app.background.refresh.as_ref().map(|p| p.git.as_str()),
             Some(git.binary.as_str())
         );
         assert!(
@@ -3169,7 +3254,7 @@ mod forge {
             "the pipeline one stopped"
         );
         rx.recv_timeout(WAIT).unwrap();
-        assert!(app.refresher.running() && app.pipeline_refresher.running());
+        assert!(app.background.refresher.running() && app.background.pipeline_refresher.running());
     }
 
     #[test]
@@ -3188,15 +3273,15 @@ mod forge {
         settle(&mut app, task);
         load(&mut app, 1, &[project.clone(), other]);
         rx.recv_timeout(WAIT).unwrap();
-        let both = app.refresher.watch().unwrap();
+        let both = app.background.refresher.watch().unwrap();
         load(&mut app, 2, std::slice::from_ref(&project));
         assert!(crate::refresher::ended(&rt, both));
         rx.recv_timeout(WAIT).unwrap();
-        let running = app.refresher.watch().unwrap();
+        let running = app.background.refresher.watch().unwrap();
         let mut archived = project;
         archived.meta.archived = true;
         load(&mut app, 3, &[archived]);
-        assert!(!app.refresher.running());
+        assert!(!app.background.refresher.running());
         assert!(crate::refresher::ended(&rt, running));
         assert_eq!(queries(&rx), 0);
     }
@@ -3225,8 +3310,11 @@ mod forge {
         load(&mut app, 1, &[project]);
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
-        assert!(!app.refresher.running(), "a directory is not a database");
-        assert!(!app.pipeline_refresher.running());
+        assert!(
+            !app.background.refresher.running(),
+            "a directory is not a database"
+        );
+        assert!(!app.background.pipeline_refresher.running());
         let again = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         assert_eq!(again.units(), 2, "both starts are tried again");
     }
@@ -3236,8 +3324,8 @@ mod forge {
         let (mut app, _rt) = super::app();
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
-        assert!(!app.refresher.running());
-        assert!(!app.pipeline_refresher.running());
+        assert!(!app.background.refresher.running());
+        assert!(!app.background.pipeline_refresher.running());
     }
 
     fn ci_queries(counts: &Counts) -> usize {
@@ -3262,20 +3350,23 @@ mod forge {
             zone: mono_core::zone::LocalZone::utc(),
         });
         let (runners, counts) = counting_with(b"[]");
-        app.runners = runners;
+        app.background.runners = runners;
         load(&mut app, 1, std::slice::from_ref(&project));
-        assert!(!app.pipeline_refresher.running(), "the period is unread");
+        assert!(
+            !app.background.pipeline_refresher.running(),
+            "the period is unread"
+        );
         assert_eq!(ci_queries(&counts), 0);
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
-        assert!(app.pipeline_refresher.running());
+        assert!(app.background.pipeline_refresher.running());
         counts.ci.recv_timeout(WAIT).unwrap();
         assert_eq!(ci_queries(&counts), 0, "started once");
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         load(&mut app, 2, std::slice::from_ref(&project));
         assert_eq!(ci_queries(&counts), 0, "unchanged: not restarted");
-        let old = app.pipeline_refresher.watch().unwrap();
+        let old = app.background.pipeline_refresher.watch().unwrap();
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(1800)));
         settle(&mut app, task);
         assert!(
@@ -3289,19 +3380,19 @@ mod forge {
             path: dir.path().join("elsewhere"),
             meta: RepoMeta::default(),
         };
-        let old = app.pipeline_refresher.watch().unwrap();
+        let old = app.background.pipeline_refresher.watch().unwrap();
         load(&mut app, 3, &[project.clone(), other]);
         assert!(crate::refresher::ended(&rt, old), "a new set restarts it");
         counts.ci.recv_timeout(WAIT).unwrap();
-        let old = app.pipeline_refresher.watch().unwrap();
+        let old = app.background.pipeline_refresher.watch().unwrap();
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(0)));
         settle(&mut app, task);
-        assert!(!app.pipeline_refresher.running() && crate::refresher::ended(&rt, old));
+        assert!(!app.background.pipeline_refresher.running() && crate::refresher::ended(&rt, old));
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(60)));
         settle(&mut app, task);
-        let running = app.pipeline_refresher.watch().unwrap();
+        let running = app.background.pipeline_refresher.watch().unwrap();
         let _ = crate::testing::drain(app.update(Message::CloseRequested));
-        assert!(!app.pipeline_refresher.running());
+        assert!(!app.background.pipeline_refresher.running());
         assert!(crate::refresher::ended(&rt, running), "stopped on quit");
     }
 
@@ -3502,11 +3593,13 @@ mod forge {
         });
         let fixture = include_bytes!("../../../../tests/fixtures/ci/glab_ci_get_branch.json");
         let (runners, _counts) = counting_with(fixture);
-        app.runners = runners;
+        app.background.runners = runners;
         load(&mut app, 1, &[project]);
         let _ = app.update(Message::Rail(projects::Msg::Open(id)));
         on_main(&mut app, id);
-        let events = Box::pin(pipeline_events(&PipelineWatch(app.pipeline_cache.clone())));
+        let events = Box::pin(pipeline_events(&PipelineWatch(
+            app.background.pipeline_cache.clone(),
+        )));
         let task = app.update(Message::RefreshPeriod(refresher::Period::every(3600)));
         settle(&mut app, task);
         let next = |stream: &mut std::pin::Pin<Box<dyn Stream<Item = Message> + Send>>| {
@@ -3522,15 +3615,16 @@ mod forge {
             got.expect("the stream is open")
         };
         let mut events: std::pin::Pin<Box<dyn Stream<Item = Message> + Send>> = events;
-        while app.pipelines.is_empty() {
+        while app.background.pipelines.is_empty() {
             let msg = next(&mut events);
             assert!(matches!(msg, Message::Pipelines(_)));
             let task = app.update(msg);
             settle(&mut app, task);
         }
         assert!(found(&app, "CI ✓✓✓✓ #604 · jobs 4"));
-        let mut late: std::pin::Pin<Box<dyn Stream<Item = Message> + Send>> =
-            Box::pin(pipeline_events(&PipelineWatch(app.pipeline_cache.clone())));
+        let mut late: std::pin::Pin<Box<dyn Stream<Item = Message> + Send>> = Box::pin(
+            pipeline_events(&PipelineWatch(app.background.pipeline_cache.clone())),
+        );
         let Message::Pipelines(held) = next(&mut late) else {
             panic!("the first item is the held snapshot");
         };
@@ -3641,13 +3735,18 @@ fn changes_keys_are_plain_space_delete_and_enter_for_a_focused_tree_only() {
     let delete = Message::Chord(Chord::plain(Key::Delete), iced::event::Status::Ignored);
     let _ = app.update(delete.clone());
     assert!(
-        project(&mut app, id).model.discard_ask.is_none(),
+        project(&mut app, id).model.changes.discard_ask.is_none(),
         "no row was pressed: the tree has no keys"
     );
     let row = repo_model::Msg::ChangesRow(repo_model::fixtures::unstaged_key());
     let _ = project(&mut app, id).update(repo::Msg::Model(row));
     let _ = app.update(delete);
-    let ask = project(&mut app, id).model.discard_ask.clone().unwrap();
+    let ask = project(&mut app, id)
+        .model
+        .changes
+        .discard_ask
+        .clone()
+        .unwrap();
     assert_eq!(
         ask.text,
         "Discard changes to letters.txt? This cannot be undone"
@@ -3750,7 +3849,7 @@ fn ctrl_n_opens_the_name_prompt_and_ctrl_o_opens_the_finder() {
         iced::event::Status::Ignored,
     ));
     assert!(
-        project(&mut app, id).model.finder().is_some(),
+        project(&mut app, id).model.finding.finder().is_some(),
         "Ctrl+O opens the finder"
     );
 }
@@ -3788,7 +3887,7 @@ fn the_split_menu_splits_and_zoom_shows_the_focused_group_alone() {
         tabs.layout().groups()[0].id,
         "the new one, left"
     );
-    assert!(app.strip_menu.is_none(), "a pick closes it");
+    assert!(app.tab_strip.strip_menu.is_none(), "a pick closes it");
     let _ = app.update(Message::Chord(
         Chord::ctrl_shift(Key::Enter),
         iced::event::Status::Ignored,
@@ -3917,12 +4016,12 @@ fn an_overflowing_strip_is_scrolled_to_the_active_tab() {
     assert!(!seen.is_empty(), "the strip overflows and reports");
     apply(&mut app, seen);
     let group = project(&mut app, id).model.tabs.focus_group();
-    let st = &app.strips[&(id, group)];
+    let st = &app.tab_strip.strips[&(id, group)];
     assert!(st.offset > 0.0, "scrolled to the last tab: {st:?}");
     assert!(!st.pending);
     let back = st.clone();
     let _ = app.update(Message::TabHover(NOWHERE, Tab::History, false));
-    assert!((app.strips[&(id, group)].offset - back.offset).abs() < f32::EPSILON);
+    assert!((app.tab_strip.strips[&(id, group)].offset - back.offset).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -3992,10 +4091,10 @@ fn strips_are_measured_on_change_only_and_forgotten_with_their_group() {
         id,
         repo_model::Msg::OpenAt("a.txt".into(), 1).into(),
     ));
-    let sig = app.strip_sig.clone();
+    let sig = app.tab_strip.strip_sig.clone();
     assert_eq!(sig.0.len(), 1, "one group measured");
     let _ = app.update(Message::TabHover(NOWHERE, Tab::History, false));
-    assert_eq!(app.strip_sig, sig, "a hover changes no strip");
+    assert_eq!(app.tab_strip.strip_sig, sig, "a hover changes no strip");
     let _ = app.update(Message::Chord(
         Chord::ctrl(Key::Char('\\')),
         iced::event::Status::Ignored,
@@ -4009,7 +4108,11 @@ fn strips_are_measured_on_change_only_and_forgotten_with_their_group() {
         .map(|g| g.id)
         .collect();
     assert_eq!(groups.len(), 2);
-    assert!(groups.iter().all(|g| app.strips.contains_key(&(id, *g))));
+    assert!(
+        groups
+            .iter()
+            .all(|g| app.tab_strip.strips.contains_key(&(id, *g)))
+    );
     let _ = app.update(Message::Chord(
         Chord::ctrl_shift(Key::Char('w')),
         iced::event::Status::Ignored,
@@ -4023,6 +4126,7 @@ fn strips_are_measured_on_change_only_and_forgotten_with_their_group() {
         .map(|g| g.id)
         .collect();
     let kept: Vec<u32> = app
+        .tab_strip
         .strips
         .keys()
         .filter(|(p, _)| *p == id)
@@ -4044,7 +4148,7 @@ fn a_strip_menu_of_a_project_no_longer_shown_does_nothing() {
     let _ = app.update(Message::StripNav(menu::Msg::Act(strip::StripAct::Group(
         GroupAction::SplitRight,
     ))));
-    assert!(app.strip_menu.is_none());
+    assert!(app.tab_strip.strip_menu.is_none());
     assert_eq!(
         project(&mut app, ids[0]).model.tabs.layout().groups().len(),
         1
@@ -4312,7 +4416,7 @@ fn ctrl_shift_f_opens_the_search_tab_and_ctrl_alt_f_still_fetches() {
     chord(&mut app, Chord::ctrl_shift(Key::Char('f')));
     let m = &project(&mut app, id).model;
     assert_eq!(m.tabs.active(), Some(&Tab::Search));
-    assert!(m.search_shown());
+    assert!(m.tabs.search_shown());
     chord(&mut app, Chord::ctrl_alt(Key::Char('f')));
     let m = &project(&mut app, id).model;
     assert!(!m.search.filters, "Fetch is not a toggle");
@@ -4427,7 +4531,7 @@ fn ctrl_t_opens_the_finder_which_takes_the_arrows_ctrl_enter_and_escape() {
     use repo_model::{FinderMsg, Msg as M, SearchMsg};
     let (mut app, _rt, id) = with_explorer();
     chord(&mut app, Chord::ctrl(Key::Char('t')));
-    assert!(project(&mut app, id).model.finder().is_some());
+    assert!(project(&mut app, id).model.finding.finder().is_some());
     let m = &mut project(&mut app, id).model;
     let files = std::sync::Arc::new(vec!["a.txt".into(), "b.txt".into()]);
     let fx = m.update(M::Search(SearchMsg::Listed(1, Ok(files))));
@@ -4441,18 +4545,26 @@ fn ctrl_t_opens_the_finder_which_takes_the_arrows_ctrl_enter_and_escape() {
         order: std::sync::Arc::new(repo_model::rank(&job.query, &job.files, &job.recent)),
     }));
     chord(&mut app, Chord::plain(Key::Down));
-    assert_eq!(project(&mut app, id).model.finder().unwrap().selected, 1);
+    assert_eq!(
+        project(&mut app, id)
+            .model
+            .finding
+            .finder()
+            .unwrap()
+            .selected,
+        1
+    );
     chord(&mut app, Chord::ctrl(Key::Enter));
     let m = &project(&mut app, id).model;
     let tab = Tab::File("b.txt".into());
     assert_eq!(m.tabs.active(), Some(&tab));
     assert!(!m.tabs.is_preview(&tab), "Ctrl+Enter pins");
-    assert!(m.finder().is_none());
+    assert!(m.finding.finder().is_none());
     chord(&mut app, Chord::ctrl(Key::Char('t')));
-    assert!(project(&mut app, id).model.finder().is_some());
+    assert!(project(&mut app, id).model.finding.finder().is_some());
     chord(&mut app, Chord::plain(Key::Escape));
     assert!(
-        project(&mut app, id).model.finder().is_none(),
+        project(&mut app, id).model.finding.finder().is_none(),
         "Esc closes it"
     );
 }
@@ -4474,7 +4586,7 @@ fn the_plus_menu_opens_the_search_tab_and_the_finder() {
         let m = &project(&mut app, id).model;
         match check {
             0 => assert_eq!(m.tabs.active(), Some(&Tab::Search)),
-            _ => assert!(m.finder().is_some()),
+            _ => assert!(m.finding.finder().is_some()),
         }
     }
 }
@@ -4515,7 +4627,7 @@ fn ctrl_w_closes_the_search_tab_and_ctrl_shift_f_opens_it_again_with_its_query_k
     chord(&mut app, Chord::ctrl(Key::Char('w')));
     let m = &project(&mut app, id).model;
     assert!(!m.tabs.shows(&Tab::Search));
-    assert!(!m.search_shown());
+    assert!(!m.tabs.search_shown());
     chord(&mut app, Chord::ctrl_shift(Key::Char('f')));
     let m = &project(&mut app, id).model;
     assert_eq!(m.tabs.active(), Some(&Tab::Search));
@@ -4970,7 +5082,7 @@ fn a_session_press_opens_the_workspace_pane_when_it_is_hidden() {
     project(&mut app, ids[0]).model.workspace = WorkspaceTab::Changes;
     chord(&mut app, Chord::ctrl(Key::Char('k')));
     chord(&mut app, Chord::ctrl(Key::Char('b')));
-    assert!(!app.panes.is_open(Pane::Workspace));
+    assert!(!app.sides.panes.is_open(Pane::Workspace));
     to_search(&mut app, S::Query("deploy".into()));
     let seq = app.pages.search.model.sessions_seq();
     let hit = SessionHit {
@@ -4994,7 +5106,10 @@ fn a_session_press_opens_the_workspace_pane_when_it_is_hidden() {
         },
     );
     to_search(&mut app, S::Press(1));
-    assert!(app.panes.is_open(Pane::Workspace), "the pane is shown");
+    assert!(
+        app.sides.panes.is_open(Pane::Workspace),
+        "the pane is shown"
+    );
     assert_eq!(
         project(&mut app, ids[0]).model.workspace,
         WorkspaceTab::Sessions
@@ -5070,18 +5185,22 @@ mod lint {
         let list = vec![finding("a.tf", 3, Severity::Warning)];
         let _ = app.update(Message::Diagnostics(lints_of(ids[0], 5, list)));
         let model = &project(&mut app, ids[0]).model;
-        assert_eq!(model.problems_generation(), 5);
-        assert_eq!(model.lint_marks("a.tf").len(), 1);
+        assert_eq!(model.lint.problems_generation(), 5);
+        assert_eq!(model.lint.lint_marks("a.tf").len(), 1);
         let older = vec![finding("a.tf", 1, Severity::Error); 2];
         let _ = app.update(Message::Diagnostics(lints_of(ids[0], 4, older)));
         let model = &project(&mut app, ids[0]).model;
-        assert_eq!(model.problems_generation(), 5, "an older result is dropped");
-        let c = model.lint_totals();
+        assert_eq!(
+            model.lint.problems_generation(),
+            5,
+            "an older result is dropped"
+        );
+        let c = model.lint.lint_totals();
         assert_eq!((c.errors, c.warnings), (0, 1));
         let _ = app.update(Message::Diagnostics(Lints::new()));
         let model = &project(&mut app, ids[0]).model;
         assert!(
-            model.lint_marks("a.tf").is_empty(),
+            model.lint.lint_marks("a.tf").is_empty(),
             "forgotten by the cache"
         );
     }
@@ -5094,8 +5213,8 @@ mod lint {
         assert!(!app.projects.contains_key(&ids[1]));
         let _ = app.open_project(ids[1]);
         let model = &project(&mut app, ids[1]).model;
-        assert_eq!(model.problems_generation(), 8);
-        assert_eq!(model.lint_marks("b.tf").len(), 1);
+        assert_eq!(model.lint.problems_generation(), 8);
+        assert_eq!(model.lint.lint_marks("b.tf").len(), 1);
     }
 
     #[test]
@@ -5108,10 +5227,10 @@ mod lint {
         );
         shown(&mut app, ids[0]);
         let task = app.update(Message::Run(Action::Repo(RepoAction::LintNow)));
-        assert!(project(&mut app, ids[0]).model.lint_running());
+        assert!(project(&mut app, ids[0]).model.lint.lint_running());
         settle(&mut app, task);
         assert!(
-            !project(&mut app, ids[0]).model.lint_running(),
+            !project(&mut app, ids[0]).model.lint.lint_running(),
             "no session: the scan ended at once"
         );
     }
@@ -5122,18 +5241,18 @@ mod lint {
         let _ = app.open_project(ids[1]);
         let one = Message::Settings(views::settings::Msg::LintChanged(Scope::Repo(ids[1])));
         let task = app.update(one);
-        assert!(!project(&mut app, ids[0]).model.lint_running());
-        assert!(project(&mut app, ids[1]).model.lint_running());
+        assert!(!project(&mut app, ids[0]).model.lint.lint_running());
+        assert!(project(&mut app, ids[1]).model.lint.lint_running());
         settle(&mut app, task);
         let task = app.update(Message::Settings(views::settings::Msg::LintChanged(
             Scope::Global,
         )));
-        assert!(project(&mut app, ids[0]).model.lint_running());
-        assert!(project(&mut app, ids[1]).model.lint_running());
+        assert!(project(&mut app, ids[0]).model.lint.lint_running());
+        assert!(project(&mut app, ids[1]).model.lint.lint_running());
         settle(&mut app, task);
         let other = Scope::Repo(RepoId::new());
         let _ = app.update(Message::Settings(views::settings::Msg::LintChanged(other)));
-        assert!(!project(&mut app, ids[0]).model.lint_running());
+        assert!(!project(&mut app, ids[0]).model.lint.lint_running());
     }
 
     #[test]
@@ -5177,9 +5296,17 @@ mod lint {
     #[test]
     fn quitting_stops_the_scans_that_are_still_writing() {
         let (mut app, _rt, _ids) = with_projects(&["acme"]);
-        assert!(!app.lint_cancel.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            !app.background
+                .lint_cancel
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
         let _ = crate::testing::drain(app.update(Message::CloseRequested));
-        assert!(app.lint_cancel.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            app.background
+                .lint_cancel
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
     }
 }
 
@@ -5187,7 +5314,7 @@ mod lint {
 fn the_detail_pane_has_a_close_button_that_toggles_it() {
     let (mut app, _rt, _ids) = with_projects(&["acme"]);
     let _ = app.update(Message::Run(Action::TogglePane(Pane::Detail)));
-    assert!(app.panes.is_open(Pane::Detail));
+    assert!(app.sides.panes.is_open(Pane::Detail));
     let x = crate::testing::ph(crate::icons::ui::Ui::X);
     let mut ui = wide(&app);
     let pane = ui.find(super::frame::Part::Detail.id()).unwrap().bounds();
@@ -5306,7 +5433,7 @@ fn window_buttons_leave_the_app_state_alone() {
     ] {
         let _ = app.update(m);
     }
-    assert!(app.quit.is_none());
+    assert!(app.window_state.quit.is_none());
 }
 
 fn calendar_ready(app: &mut App, project: RepoId) {
@@ -5387,9 +5514,9 @@ fn a_hand_off_to_a_closed_project_starts_when_it_opens() {
     let _ = app.update(Message::Page(pages::Msg::Calendar(
         calendar::Msg::SendToAgent(handoff(ids[1], "beta")),
     )));
-    assert!(app.handoff.is_some(), "waits for beta to open");
+    assert!(app.carried.handoff.is_some(), "waits for beta to open");
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[1])));
-    assert!(app.handoff.is_none());
+    assert!(app.carried.handoff.is_none());
     assert_eq!(project(&mut app, ids[1]).session_page.model.tabs.len(), 1);
 }
 
@@ -5400,11 +5527,11 @@ fn a_waiting_hand_off_goes_on_another_project_or_a_failed_open() {
         calendar::Msg::SendToAgent(handoff(ids[1], "beta")),
     )));
     let _ = app.update(Message::Rail(projects::Msg::Open(ids[0])));
-    assert!(app.handoff.is_none(), "another project was chosen");
+    assert!(app.carried.handoff.is_none(), "another project was chosen");
     let gone = RepoId::new();
-    app.handoff = Some(handoff(gone, "gone"));
+    app.carried.handoff = Some(handoff(gone, "gone"));
     let _ = app.open_project(gone);
-    assert!(app.handoff.is_none(), "the open failed");
+    assert!(app.carried.handoff.is_none(), "the open failed");
 }
 
 #[test]
@@ -5415,7 +5542,7 @@ fn a_hand_off_to_an_unknown_project_says_so_in_the_calendar() {
     )));
     let notice = app.pages.calendar.model.notice.clone().unwrap();
     assert_eq!(notice.text, "gone is not a registered project");
-    assert!(notice.error && app.handoff.is_none());
+    assert!(notice.error && app.carried.handoff.is_none());
 }
 
 #[test]
@@ -5583,9 +5710,9 @@ fn closing_a_tab_drops_the_strip_hover_and_pressing_one_keeps_it() {
     let split = |act| Message::Project(id, repo_model::Msg::Split(act).into());
     let _ = app.update(Message::TabHover(at, a.clone(), true));
     let _ = app.update(split(SplitAct::Press { group, ix }));
-    assert_eq!(app.tab_hover, Some((at, a)), "no tab moved");
+    assert_eq!(app.tab_strip.tab_hover, Some((at, a)), "no tab moved");
     let _ = app.update(split(SplitAct::Close { group, ix }));
-    assert_eq!(app.tab_hover, None);
+    assert_eq!(app.tab_strip.tab_hover, None);
 }
 
 #[test]
@@ -5596,10 +5723,10 @@ fn a_preview_replaced_under_a_still_pointer_drops_the_strip_hover() {
     let b = Tab::File("b.txt".into());
     let at = slot_of(&mut app, id, &b);
     let _ = app.update(Message::TabHover(at, b.clone(), true));
-    assert_eq!(app.tab_hover, Some((at, b)));
+    assert_eq!(app.tab_strip.tab_hover, Some((at, b)));
     let _ = app.update(show("c.txt"));
     assert_eq!(slot_of(&mut app, id, &Tab::File("c.txt".into())), at);
-    assert_eq!(app.tab_hover, None);
+    assert_eq!(app.tab_strip.tab_hover, None);
 }
 
 #[test]
@@ -5616,13 +5743,17 @@ fn closing_or_opening_another_tab_keeps_the_strip_hover() {
     let group = at.group.unwrap();
     let _ = app.update(split(SplitAct::Close { group, ix: b.ix }));
     assert_eq!(
-        app.tab_hover,
+        app.tab_strip.tab_hover,
         Some((at, a.clone())),
         "a closed tab after it"
     );
     let _ = app.update(open("c.txt"));
     assert_eq!(slot_of(&mut app, id, &a), at);
-    assert_eq!(app.tab_hover, Some((at, a)), "an opened tab after it");
+    assert_eq!(
+        app.tab_strip.tab_hover,
+        Some((at, a)),
+        "an opened tab after it"
+    );
 }
 
 #[test]
@@ -5797,7 +5928,7 @@ fn a_session_waiting_for_approval_gets_a_card_and_the_bell_lists_what_happened()
         "the cards leave the rest of the window pressable"
     );
     let _ = app.update(permit);
-    app.focused = true;
+    app.window_state.focused = true;
     let _ = app.update(Message::Alert(AlertMsg::Toast(target)));
     assert_eq!(app.rail.model.selected(), Some(ids[1]));
     app.alerts.feed.push(Item {

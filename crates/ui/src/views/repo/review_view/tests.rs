@@ -136,13 +136,13 @@ fn scene_the_toolbar_fits_the_narrowest_main_pane_with_sync_rightmost() {
         commit("Add a file", false),
     ];
     let (mut v, _rt) = view_with(reviewing(rows, 2).0);
-    let Some(DiffKey::Session(id)) = v.model.selection else {
+    let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
     for ui in [13.0, 16.0] {
         let l = sized(ui);
         v.follow(l);
-        v.diff_list.scrolled(Port {
+        v.lists.diff.scrolled(Port {
             offset: 0.0,
             height: 400.0,
             width: MAIN_MIN,
@@ -193,7 +193,7 @@ fn scene_the_toolbar_fits_the_narrowest_main_pane_with_sync_rightmost() {
 #[test]
 fn sync_sends_the_pair_it_was_drawn_at_and_a_refused_one_still_presses() {
     let (v, _rt) = view_with(reviewing(vec![commit("work", false)], 0).0);
-    let Some(DiffKey::Session(id)) = v.model.selection else {
+    let Some(DiffKey::Session(id)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
     let press = |v: &RepoView| -> Vec<Msg> {
@@ -213,7 +213,7 @@ fn sync_sends_the_pair_it_was_drawn_at_and_a_refused_one_still_presses() {
         "{sent:?}"
     );
     let (v, _rt) = view_with(reviewing(vec![commit("work", true)], 0).0);
-    let Some(DiffKey::Session(id2)) = v.model.selection else {
+    let Some(DiffKey::Session(id2)) = v.model.diff_state.selection else {
         unreachable!("the review is shown")
     };
     let mut sim = simulator(v.review_pane(Look::DEFAULT, id2));
@@ -404,11 +404,11 @@ fn a_watched_worktree_feeds_its_review_and_closing_drops_it() {
         "a lag pulls it"
     );
     let _ = v.apply(model::Msg::CloseTab(Tab::Diff(DiffKey::Session(id))));
-    assert!(v.watched.is_empty() && v.model.review(id).is_none());
+    assert!(v.session_state.watched.is_empty() && v.model.review(id).is_none());
     let late = Arc::new(jobs::watch(&s, &wt).unwrap());
     let dropped = v.watched(id, Ok(late));
     let _ = crate::testing::drain(dropped);
-    assert!(v.watched.is_empty());
+    assert!(v.session_state.watched.is_empty());
     drop(rt);
 }
 
@@ -433,7 +433,7 @@ fn the_session_headers_review_opens_the_tab_of_its_worktree() {
     let _ = v.update(Msg::Session(crate::views::session::Msg::Review(tab)));
     assert_eq!(v.model.review(id).map(|r| r.path.clone()), Some(path));
     assert!(v.model.tabs.shows(&Tab::Diff(DiffKey::Session(id))));
-    assert_eq!(v.model.selection, Some(DiffKey::Session(id)));
+    assert_eq!(v.model.diff_state.selection, Some(DiffKey::Session(id)));
 }
 
 #[test]
@@ -518,7 +518,7 @@ fn every_review_effect_runs_in_the_pool_and_a_lost_job_says_it_died() {
     let s = v.session.clone().unwrap();
     let main = s.handle.latest();
     let w = Arc::new(jobs::watch(&s, &wt).unwrap());
-    v.watched.insert(id, w.clone());
+    v.session_state.watched.insert(id, w.clone());
     let wtsnap = w.handle.latest();
     let fx = [
         ReviewFx::Watch {

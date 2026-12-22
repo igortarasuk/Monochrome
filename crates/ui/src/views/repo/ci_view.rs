@@ -52,12 +52,12 @@ impl RepoView {
         }
         let (generation, p) = self.model.pipeline()?;
         let generation = *generation;
-        let rows = model::ci_rows_folded(p, self.model.ci_folded());
+        let rows = model::ci_rows_folded(p, self.model.remote.ci_folded());
         let number = format!("Pipeline #{}", p.number);
         let (url, branch) = (p.url.clone(), p.branch.clone());
         let at = self.ci_chip_x(l);
         let wide = width(l, &rows, &number, &branch);
-        let list = &self.ci_list;
+        let list = &self.lists.ci;
         let close: Msg = model::Msg::ToggleCi.into();
         let shade_close = close.clone();
         Some(opaque(responsive(move |window| {

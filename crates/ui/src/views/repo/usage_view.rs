@@ -4,13 +4,13 @@ use std::time::Instant;
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, opaque, responsive, row, space, stack};
-use iced::{Border, Element, Length, Padding};
+use iced::{Border, Element, Length, Padding, Task};
 use mono_agents::limits::{self, Level, Limits, Window};
 use mono_core::domain::SessionId;
 use mono_core::zone::LocalZone;
 use time::OffsetDateTime;
 
-use super::{Msg, RepoView};
+use super::{Msg, RepoView, model};
 use crate::icons::ui::Ui;
 use crate::kit::bar::bar;
 use crate::kit::button::small_tool;
@@ -257,7 +257,7 @@ impl RepoView {
             })
             .map(|(t, a, l)| Seen {
                 limits: l.clone(),
-                account: a.profile.clone().unwrap_or_else(|| NONE.to_owned()),
+                account: a.origin.profile.clone().unwrap_or_else(|| NONE.to_owned()),
                 stored: a.header.last.is_none(),
                 fetched: false,
                 at: a.header.limits_at,
@@ -417,7 +417,7 @@ impl RepoView {
             let age = i64::try_from(at_time.elapsed().as_secs()).unwrap_or(0);
             shown.at = Some(now - age);
         }
-        let (zone, refresh) = (self.zone.clone(), self.usage.status.clone());
+        let (zone, refresh) = (self.env.zone.clone(), self.usage.status.clone());
         let at = self.usage_chip_x(l);
         let wide = width(l);
         Some(opaque(responsive(move |window| {
@@ -439,6 +439,23 @@ impl RepoView {
                 });
             stack![popover::shade(close), placed].into()
         })))
+    }
+    pub(super) fn toggle_usage(&mut self) -> Task<Msg> {
+        if self.model.ci_open() {
+            let _ = self.apply(model::Msg::ToggleCi);
+        }
+        self.context_open = false;
+        self.usage.toggle();
+        Task::none()
+    }
+
+    pub(super) fn toggle_context(&mut self) -> Task<Msg> {
+        if self.model.ci_open() {
+            let _ = self.apply(model::Msg::ToggleCi);
+        }
+        self.usage.close();
+        self.context_open = !self.context_open && self.session_page.model.gauge().is_some();
+        Task::none()
     }
 }
 

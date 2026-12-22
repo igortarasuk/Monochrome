@@ -54,7 +54,7 @@ fn row(label: &str, act: Act, why: Option<String>, danger: bool) -> Item<Act, ()
 
 impl RepoModel {
     pub(super) fn open_changes_menu(&mut self, target: Target, at: (f32, f32)) -> Vec<Effect> {
-        self.changes_menu = Some(Open {
+        self.changes.changes_menu = Some(Open {
             target,
             at,
             generation: self.latest(),
@@ -145,7 +145,8 @@ impl RepoModel {
     }
 
     pub(crate) fn changes_menu_items(&self) -> Option<Vec<Item<Act, ()>>> {
-        self.changes_menu
+        self.changes
+            .changes_menu
             .as_ref()
             .map(|o| self.changes_items(&o.target))
     }
@@ -157,7 +158,7 @@ impl RepoModel {
         match self.menu_nav.key(key, &items) {
             Outcome::Act(act) => self.changes_pick(act),
             Outcome::Close => {
-                self.changes_menu = None;
+                self.changes.changes_menu = None;
                 self.menu_nav = Nav::default();
                 Vec::new()
             }
@@ -166,7 +167,7 @@ impl RepoModel {
     }
 
     pub(super) fn changes_pick(&mut self, act: Act) -> Vec<Effect> {
-        let Some(open) = self.changes_menu.take() else {
+        let Some(open) = self.changes.changes_menu.take() else {
             return Vec::new();
         };
         self.menu_nav = Nav::default();

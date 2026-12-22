@@ -467,7 +467,7 @@ fn only_the_rows_in_view_are_built() {
         !shown(v.search_tab(L), "11998"),
         "a row far below is not built"
     );
-    assert!(v.search_list.visible(n).len() < 200);
+    assert!(v.lists.search.visible(n).len() < 200);
 }
 
 fn finder_over(generation: u64, names: &[&str]) -> model::RepoModel {
@@ -572,7 +572,7 @@ fn project_search_runs_in_the_pool_of_a_real_repository_and_replaces_in_its_file
     );
     assert_eq!(f.crumb.as_deref(), Some("Top › Part"));
     assert_eq!(f.lines[&2], "", "context");
-    assert_eq!(v.model.search_hits(), Some(1));
+    assert_eq!(v.model.search.search_hits(), Some(1));
     send(&mut v, model::SearchMsg::Toggle(model::Toggle::Pattern));
     field(&mut v, model::SearchField::Query, "(");
     send(&mut v, model::SearchMsg::Submit);
@@ -649,7 +649,7 @@ fn project_search_runs_in_the_pool_of_a_real_repository_and_replaces_in_its_file
     pump(&mut v, |v| {
         v.apply(model::Msg::Finder(model::FinderMsg::Open))
     });
-    let f = v.model.finder().unwrap();
+    let f = v.model.finding.finder().unwrap();
     assert_eq!(
         f.path(0).unwrap().to_string_lossy(),
         "src/lib.rs",
@@ -662,26 +662,26 @@ fn project_search_runs_in_the_pool_of_a_real_repository_and_replaces_in_its_file
 #[allow(clippy::float_cmp, reason = "the offsets are exact")]
 fn the_finder_starts_at_the_top_each_time_and_the_search_tab_keeps_its_place() {
     let (mut v, _rt) = view_with(loaded());
-    let _: Task<Msg> = v.finder_list.scroll_to_row(50, 100);
-    assert!(v.finder_list.offset() > 0.0);
+    let _: Task<Msg> = v.lists.finder.scroll_to_row(50, 100);
+    assert!(v.lists.finder.offset() > 0.0);
     let _ = v.effect(model::Effect::Focus(model::Focus::Finder));
     assert_eq!(
-        v.finder_list.offset(),
+        v.lists.finder.offset(),
         0.0,
         "a new opening starts at the top"
     );
-    let _: Task<Msg> = v.finder_list.scroll_to_row(50, 100);
+    let _: Task<Msg> = v.lists.finder.scroll_to_row(50, 100);
     let _ = v.effect(model::Effect::Focus(model::Focus::Finder));
-    assert_eq!(v.finder_list.offset(), 0.0);
+    assert_eq!(v.lists.finder.offset(), 0.0);
     let _ = v.apply(model::Msg::Search(model::SearchMsg::Open));
-    assert!(v.search_was_shown);
-    let _: Task<Msg> = v.search_list.scroll_to_row(30, 100);
-    let before = v.search_list.offset();
+    assert!(v.last_shown.search_was_shown);
+    let _: Task<Msg> = v.lists.search.scroll_to_row(30, 100);
+    let before = v.lists.search.offset();
     let _ = v.apply(model::Msg::OpenAt("a.txt".into(), 1));
-    assert!(!v.search_was_shown, "another tab is shown");
+    assert!(!v.last_shown.search_was_shown, "another tab is shown");
     let _ = v.apply(model::Msg::FocusTab(Tab::Search));
-    assert!(v.search_was_shown);
-    assert_eq!(v.search_list.offset(), before);
+    assert!(v.last_shown.search_was_shown);
+    assert_eq!(v.lists.search.offset(), before);
 }
 
 #[test]

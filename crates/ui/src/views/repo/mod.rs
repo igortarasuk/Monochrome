@@ -11,6 +11,7 @@ pub(crate) mod chrome;
 pub(crate) mod ci_view;
 pub(crate) mod commit_panel;
 pub(crate) mod diff;
+mod diff_pane;
 pub(crate) mod diff_view;
 pub(crate) mod editor;
 mod effects;
@@ -22,23 +23,29 @@ mod follow_act;
 mod group_view;
 mod history_view;
 pub(crate) mod jobs;
+mod last_shown;
 mod lint_view;
+mod lists;
 pub(crate) mod log;
 pub(crate) mod merge_panel;
 pub(crate) mod model;
 pub(crate) mod mr_view;
+mod opening;
 pub(crate) mod panel;
 mod plexus;
+mod pointer;
 pub(crate) mod preview_view;
 pub(crate) mod rebase_panel;
 pub(crate) mod remote;
 mod review_view;
 pub(crate) mod search_view;
 mod usage_view;
+mod view_env;
 pub(crate) use search_view::accent_runs;
 #[cfg(test)]
 pub(crate) use search_view::{FINDER_CARD_ID, FINDER_W};
 mod session_host;
+mod session_state;
 pub(crate) mod sessions;
 mod sessions_tab;
 mod sidebar;
@@ -57,15 +64,19 @@ use mono_core::domain::RepoId;
 use mono_core::events::{Bus, Event};
 use mono_core::zone::LocalZone;
 
+use self::diff_pane::DiffPane;
 use self::effects::{Lanes, LintWiring};
 use self::jobs::{Session, SessionRef};
+use self::last_shown::LastShown;
+use self::lists::Lists;
 use self::model::{ErrorCard, RepoAction, RepoModel, WorkspaceTab};
-use crate::kit;
+use self::pointer::Pointer;
+use self::session_state::SessionState;
+use self::view_env::ViewEnv;
 use crate::pool::Pool;
 use crate::tabs::{Tab, TabIcon};
 use crate::theme::{self, Look, color};
 use crate::views::session::{self, SessionEnv, SessionView};
-use crate::widgets::virtual_list::VirtualList;
 use crate::wiring::AgentWiring;
 
 const TREE_FLOOR_ROWS: usize = 3;
@@ -184,69 +195,28 @@ pub(crate) struct RepoView {
     bus: Bus,
     session: Option<Arc<Session>>,
     pub(crate) model: RepoModel,
-    tree_list: VirtualList,
-    diff_list: VirtualList,
-    history_list: VirtualList,
-    detail_list: VirtualList,
-    history_hover: Option<String>,
-    history_hover_at: Option<(usize, HistoryRows)>,
-    history_was_shown: bool,
-    branch_list: VirtualList,
-    stash_list: VirtualList,
-    conflict_list: VirtualList,
-    explorer_list: VirtualList,
-    explorer_hover: Option<String>,
-    in_explorer: bool,
-    changes_hover: Option<(model::Section, String)>,
-    in_changes: bool,
-    session_list: VirtualList,
-    orphan_list: VirtualList,
-    mr_files_list: VirtualList,
-    ci_list: VirtualList,
+    lists: Lists,
+    pointer: Pointer,
+    last_shown: LastShown,
+    pub(crate) session_state: SessionState,
     usage: usage_view::Usage,
     context_open: bool,
-    search_list: VirtualList,
-    search_was_shown: bool,
-    session_was_shown: bool,
-    previews_drawn: std::collections::HashMap<String, Option<u64>>,
-    finder_list: VirtualList,
-    problems_list: VirtualList,
-    review_list: VirtualList,
-    pdf_list: VirtualList,
-    follow: Option<follow::Follow>,
-    follow_epoch: u64,
-    term_dirs: std::collections::HashMap<session::model::TabId, PathBuf>,
-    session_lines: std::collections::HashMap<session::model::TabId, (u64, u64)>,
-    lines_reading: std::collections::HashMap<session::model::TabId, bool>,
     search_stamp: u64,
-    follow_tree_list: VirtualList,
-    follow_files_list: VirtualList,
-    watched: std::collections::HashMap<mono_core::domain::SessionId, Arc<jobs::Watched>>,
-    comment_box: text_editor::Content,
-    box_seq: Option<u64>,
-    cards: comments_view::Cards,
-    wraps: diff_view::Wraps,
+    pub(crate) diff_pane: DiffPane,
     look: Look,
     lint: Option<LintWiring>,
-    lint_runner: Arc<dyn mono_agents::lint::ToolRun>,
-    lint_stamps: Arc<std::sync::Mutex<Option<mono_agents::lint::Stamps>>>,
     finder_opened: u64,
-    runners: RunnerFor,
-    search_path: Option<std::ffi::OsString>,
-    launch_env: mono_core::environment::Launch,
-    zone: LocalZone,
+    env: ViewEnv,
     message: text_editor::Content,
     message_epoch: u32,
     layout_seq: u64,
     layout_gate: Arc<std::sync::Mutex<u64>>,
     pub(crate) session_page: SessionView,
     pub(crate) term_page: SessionView,
-    term: terminal::TermPane,
+    pub(crate) term: terminal::TermPane,
     pub(crate) start: start::Start,
     pub(crate) wiring: AgentWiring,
     clip: Option<crate::widgets::clip::Open<clip::EditorAt>>,
-    diff_clip: Option<crate::widgets::clip::Open<Option<String>>>,
-    diff_all: u64,
 }
 
 fn died<T>() -> Result<T, ErrorCard> {
@@ -282,8 +252,9 @@ impl RepoView {
         let harness = start::harness(&wiring, launch_env.exe.as_deref());
         let ties = (wiring.clone(), bus.clone());
         let term_page = SessionView::new(&name, session_env.clone(), harness.clone(), ties.clone())
-            .for_terminal();
-        let session_page = SessionView::new(&name, session_env, harness, ties);
+            .for_terminal()
+            .for_project(id);
+        let session_page = SessionView::new(&name, session_env, harness, ties).for_project(id);
         Self {
             id,
             name,
@@ -294,57 +265,25 @@ impl RepoView {
             bus,
             session: None,
             model: RepoModel::default(),
-            tree_list: VirtualList::rows(TREE_LIST),
-            diff_list: VirtualList::rows(DIFF_LIST).tracking_width(),
-            history_list: VirtualList::rows(HISTORY_LIST),
-            detail_list: VirtualList::rows(DETAIL_LIST),
-            history_hover: None,
-            history_hover_at: None,
-            history_was_shown: false,
-            branch_list: VirtualList::token(BRANCH_LIST, Look::row2),
-            stash_list: VirtualList::token(STASH_LIST, Look::row2),
-            conflict_list: VirtualList::rows(CONFLICT_LIST),
-            explorer_list: VirtualList::rows(EXPLORER_LIST),
-            explorer_hover: None,
-            in_explorer: false,
-            changes_hover: None,
-            in_changes: false,
-            session_list: VirtualList::token(SESSION_LIST, kit::row::row3),
-            orphan_list: VirtualList::scaled(ORPHAN_LIST, 2.0),
-            mr_files_list: VirtualList::rows(MR_FILES_LIST),
-            ci_list: VirtualList::rows(CI_LIST),
+            lists: Lists::new(id),
+            pointer: Pointer::default(),
+            last_shown: LastShown::default(),
             usage: usage_view::Usage::default(),
             context_open: false,
-            search_list: VirtualList::rows(SEARCH_LIST),
-            search_was_shown: false,
-            session_was_shown: false,
-            previews_drawn: std::collections::HashMap::new(),
-            finder_list: VirtualList::rows(FINDER_LIST),
-            problems_list: VirtualList::rows(PROBLEMS_LIST),
-            review_list: VirtualList::token(REVIEW_LIST, Look::row2),
-            pdf_list: VirtualList::rows(PDF_LIST).tracking_width(),
-            watched: std::collections::HashMap::new(),
-            follow: None,
-            follow_epoch: 0,
-            term_dirs: std::collections::HashMap::new(),
-            session_lines: std::collections::HashMap::new(),
-            lines_reading: std::collections::HashMap::new(),
+            session_state: SessionState::default(),
             search_stamp: 0,
-            follow_tree_list: VirtualList::rows(FOLLOW_TREE_LIST),
-            follow_files_list: VirtualList::rows(FOLLOW_FILES_LIST),
-            comment_box: text_editor::Content::new(),
-            box_seq: None,
-            cards: comments_view::Cards::default(),
-            wraps: diff_view::Wraps::default(),
+            diff_pane: DiffPane::default(),
             look: Look::DEFAULT,
             lint: None,
-            lint_runner: Arc::new(mono_agents::lint::ProgramRunner),
-            lint_stamps: Arc::default(),
             finder_opened: 0,
-            runners: mono_agents::forge::path_runners(launch_env.search_path()),
-            search_path,
-            launch_env,
-            zone: LocalZone::utc(),
+            env: ViewEnv {
+                lint_runner: Arc::new(mono_agents::lint::ProgramRunner),
+                lint_stamps: Arc::default(),
+                runners: mono_agents::forge::path_runners(launch_env.search_path()),
+                search_path,
+                launch_env,
+                zone: LocalZone::utc(),
+            },
             message: text_editor::Content::new(),
             message_epoch: 0,
             layout_seq: 0,
@@ -356,8 +295,6 @@ impl RepoView {
             pending_row: None,
             wiring,
             clip: None,
-            diff_clip: None,
-            diff_all: 0,
         }
     }
 
@@ -368,19 +305,20 @@ impl RepoView {
         env: SessionEnv,
     ) -> Self {
         let ties = (self.wiring.clone(), self.bus.clone());
-        self.term_page =
-            SessionView::new(&self.name, env.clone(), harness.clone(), ties.clone()).for_terminal();
-        self.session_page = SessionView::new(&self.name, env, harness, ties);
+        self.term_page = SessionView::new(&self.name, env.clone(), harness.clone(), ties.clone())
+            .for_terminal()
+            .for_project(self.id);
+        self.session_page = SessionView::new(&self.name, env, harness, ties).for_project(self.id);
         self
     }
 
     pub(crate) fn with_runners(mut self, runners: RunnerFor) -> Self {
-        self.runners = runners;
+        self.env.runners = runners;
         self
     }
 
     pub(crate) fn with_zone(mut self, zone: LocalZone) -> Self {
-        self.zone = zone;
+        self.env.zone = zone;
         self
     }
 
@@ -400,13 +338,13 @@ impl RepoView {
 
     #[cfg(test)]
     pub(crate) fn with_lint_runner(mut self, runner: Arc<dyn mono_agents::lint::ToolRun>) -> Self {
-        self.lint_runner = runner;
+        self.env.lint_runner = runner;
         self
     }
 
     #[cfg(test)]
     pub(crate) fn with_search_path(mut self, path: std::ffi::OsString) -> Self {
-        self.search_path = Some(path);
+        self.env.search_path = Some(path);
         self
     }
 
@@ -448,7 +386,7 @@ impl RepoView {
             .iter()
             .filter(|t| match &t.kind {
                 session::model::Kind::Agent(a) => {
-                    session::same_profile(a.profile.as_deref(), profile)
+                    session::same_profile(a.origin.profile.as_deref(), profile)
                 }
                 session::model::Kind::Shell(_) => false,
             })
@@ -556,7 +494,7 @@ impl RepoView {
             return 0;
         };
         let extra = self.diff_extras(&shown);
-        self.diff_list.visible_sparse(shown.count(), &extra).start
+        self.lists.diff.visible_sparse(shown.count(), &extra).start
     }
 
     pub(crate) fn split(&mut self, act: model::SplitAct) -> Task<Msg> {
@@ -594,8 +532,8 @@ impl RepoView {
             return Task::none();
         }
         if matches!(msg, model::Msg::Escape)
-            && let Some(f) = self.follow.as_ref()
-            && f.model.changes_menu.is_some()
+            && let Some(f) = self.session_state.follow.as_ref()
+            && f.model.changes.changes_menu.is_some()
         {
             let epoch = f.epoch();
             return self.follow_apply(epoch, msg);
@@ -603,7 +541,7 @@ impl RepoView {
         let moved = matches!(msg, model::Msg::ExplorerKey(_));
         let branches = matches!(msg, model::Msg::Branches(..));
         let forge = if matches!(msg, model::Msg::Opened { .. }) {
-            effects::forge::read_forge(&self.jobs(), self.runners.clone())
+            effects::forge::read_forge(&self.jobs(), self.env.runners.clone())
         } else {
             Task::none()
         };
@@ -645,7 +583,7 @@ impl RepoView {
             .iter()
             .position(|line| matches!(line, model::Line::Row(r) if doc.rows[*r].id.path == sel));
         match at {
-            Some(ix) => self.explorer_list.reveal(ix, all.len()),
+            Some(ix) => self.lists.explorer.reveal(ix, all.len()),
             None => Task::none(),
         }
     }
@@ -669,8 +607,8 @@ impl RepoView {
         if shown.is_empty() {
             return Task::none();
         }
-        let width = (self.pdf_list.width().unwrap_or(0.0) - Self::PDF_MARGIN).max(0.0);
-        let (offset, height) = (self.pdf_list.offset(), self.pdf_list.height());
+        let width = (self.lists.pdf.width().unwrap_or(0.0) - Self::PDF_MARGIN).max(0.0);
+        let (offset, height) = (self.lists.pdf.offset(), self.lists.pdf.height());
         let mut tasks = Vec::new();
         for rel in shown {
             let fx = self.model.update(model::Msg::PdfWanted {
@@ -686,30 +624,30 @@ impl RepoView {
 
     fn sync_sources(&mut self) -> Task<Msg> {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let shown = self.model.search_shown();
-        let back = if shown && !self.search_was_shown {
-            self.search_list.restore()
+        let shown = self.model.tabs.search_shown();
+        let back = if shown && !self.last_shown.search_was_shown {
+            self.lists.search.restore()
         } else {
             Task::none()
         };
-        self.search_was_shown = shown;
-        let history = self.model.history_shown();
-        let again = if history && !self.history_was_shown {
-            self.history_list.restore()
+        self.last_shown.search_was_shown = shown;
+        let history = self.model.tabs.history_shown();
+        let again = if history && !self.last_shown.history_was_shown {
+            self.lists.history.restore()
         } else {
             Task::none()
         };
-        self.history_was_shown = history;
+        self.last_shown.history_was_shown = history;
         let session = self.session_shown();
-        let again = if session && !self.session_was_shown {
+        let again = if session && !self.last_shown.session_was_shown {
             Task::batch([again, self.session_page.restore().map(Msg::Session)])
         } else {
             again
         };
-        self.session_was_shown = session;
+        self.last_shown.session_was_shown = session;
         let mut files = DefaultHasher::new();
         self.model.history.selected.hash(&mut files);
-        let files = self.detail_list.set_source(files.finish());
+        let files = self.lists.detail.set_source(files.finish());
         let back = Task::batch([back, again, files, self.restore_previews(), self.pdf_look()]);
         let Some(tab) = self.model.tabs.active().cloned() else {
             return back;
@@ -720,12 +658,12 @@ impl RepoView {
             Tab::Diff(super::repo::diff::DiffKey::Session(_)) => {
                 let key = h.finish();
                 let lists = [
-                    self.diff_list.set_source(key),
-                    self.review_list.set_source(key),
+                    self.lists.diff.set_source(key),
+                    self.lists.review.set_source(key),
                 ];
                 Task::batch([back, Task::batch(lists)])
             }
-            Tab::Diff(_) => Task::batch([back, self.diff_list.set_source(h.finish())]),
+            Tab::Diff(_) => Task::batch([back, self.lists.diff.set_source(h.finish())]),
             Tab::File(_)
             | Tab::Page(_)
             | Tab::Search
@@ -766,35 +704,35 @@ impl RepoView {
             .collect();
         let mut back: Vec<(String, f32)> = now
             .iter()
-            .filter(|(rel, v)| self.previews_drawn.get(*rel) != Some(*v))
+            .filter(|(rel, v)| self.last_shown.previews_drawn.get(*rel) != Some(*v))
             .map(|(rel, _)| {
                 let y = m.previews.get(rel).map_or(0.0, |p| p.scroll);
                 (rel.clone(), y)
             })
             .collect();
         back.sort_by(|a, b| a.0.cmp(&b.0));
-        self.previews_drawn = now;
+        self.last_shown.previews_drawn = now;
         back
     }
 
     pub(crate) fn relayout(&mut self) -> Task<Msg> {
         for l in [
-            &mut self.tree_list,
-            &mut self.diff_list,
-            &mut self.history_list,
-            &mut self.detail_list,
-            &mut self.branch_list,
-            &mut self.stash_list,
-            &mut self.conflict_list,
-            &mut self.explorer_list,
-            &mut self.session_list,
-            &mut self.orphan_list,
-            &mut self.mr_files_list,
-            &mut self.ci_list,
-            &mut self.search_list,
-            &mut self.finder_list,
-            &mut self.problems_list,
-            &mut self.review_list,
+            &mut self.lists.tree,
+            &mut self.lists.diff,
+            &mut self.lists.history,
+            &mut self.lists.detail,
+            &mut self.lists.branch,
+            &mut self.lists.stash,
+            &mut self.lists.conflict,
+            &mut self.lists.explorer,
+            &mut self.lists.session,
+            &mut self.lists.orphan,
+            &mut self.lists.mr_files,
+            &mut self.lists.ci,
+            &mut self.lists.search,
+            &mut self.lists.finder,
+            &mut self.lists.problems,
+            &mut self.lists.review,
         ] {
             l.reset_height();
         }
@@ -803,7 +741,7 @@ impl RepoView {
 
     #[cfg(test)]
     pub(crate) fn row_height(&self) -> f32 {
-        self.history_list.row_height()
+        self.lists.history.row_height()
     }
 
     pub(crate) fn holding(&self) -> Option<crate::views::session::model::TabId> {
@@ -812,22 +750,22 @@ impl RepoView {
 
     pub(crate) fn follow(&mut self, look: Look) {
         for l in [
-            &mut self.tree_list,
-            &mut self.diff_list,
-            &mut self.history_list,
-            &mut self.detail_list,
-            &mut self.branch_list,
-            &mut self.stash_list,
-            &mut self.conflict_list,
-            &mut self.explorer_list,
-            &mut self.session_list,
-            &mut self.orphan_list,
-            &mut self.mr_files_list,
-            &mut self.ci_list,
-            &mut self.search_list,
-            &mut self.finder_list,
-            &mut self.problems_list,
-            &mut self.review_list,
+            &mut self.lists.tree,
+            &mut self.lists.diff,
+            &mut self.lists.history,
+            &mut self.lists.detail,
+            &mut self.lists.branch,
+            &mut self.lists.stash,
+            &mut self.lists.conflict,
+            &mut self.lists.explorer,
+            &mut self.lists.session,
+            &mut self.lists.orphan,
+            &mut self.lists.mr_files,
+            &mut self.lists.ci,
+            &mut self.lists.search,
+            &mut self.lists.finder,
+            &mut self.lists.problems,
+            &mut self.lists.review,
         ] {
             l.follow(look);
         }
@@ -841,22 +779,22 @@ impl RepoView {
         let transcript = self.session_page.restore().map(Msg::Session);
         Task::batch([
             transcript,
-            self.tree_list.restore(),
-            self.diff_list.restore(),
-            self.history_list.restore(),
-            self.detail_list.restore(),
-            self.branch_list.restore(),
-            self.stash_list.restore(),
-            self.conflict_list.restore(),
-            self.explorer_list.restore(),
-            self.session_list.restore(),
-            self.orphan_list.restore(),
-            self.mr_files_list.restore(),
-            self.ci_list.restore(),
-            self.search_list.restore(),
-            self.finder_list.restore(),
-            self.problems_list.restore(),
-            self.review_list.restore(),
+            self.lists.tree.restore(),
+            self.lists.diff.restore(),
+            self.lists.history.restore(),
+            self.lists.detail.restore(),
+            self.lists.branch.restore(),
+            self.lists.stash.restore(),
+            self.lists.conflict.restore(),
+            self.lists.explorer.restore(),
+            self.lists.session.restore(),
+            self.lists.orphan.restore(),
+            self.lists.mr_files.restore(),
+            self.lists.ci.restore(),
+            self.lists.search.restore(),
+            self.lists.finder.restore(),
+            self.lists.problems.restore(),
+            self.lists.review.restore(),
         ])
     }
 
@@ -875,46 +813,7 @@ impl RepoView {
 
     fn update_msg(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
-            Msg::Started(Ok(SessionRef(s))) => {
-                let snapshot = s.handle.latest();
-                let policy = Some(s.policy.clone());
-                let watch_error = s.watch_error.clone();
-                self.session = Some(s);
-                let opened = self.apply(model::Msg::Opened {
-                    snapshot,
-                    policy,
-                    watch_error,
-                });
-                let layout = match &self.db {
-                    Some(db) => {
-                        let (db, id) = (db.clone(), self.id);
-                        job(
-                            &self.pool,
-                            move || jobs::read_layout(&db, id).map(Box::new),
-                            |r| model::Msg::LayoutLoaded(r.flatten()).into(),
-                        )
-                    }
-                    _ => Task::none(),
-                };
-                let who = match self.session.as_ref() {
-                    Some(s) => {
-                        let (git, root) = (s.git.clone(), s.root.clone());
-                        job(
-                            &self.pool,
-                            move || mono_git::read::user_name(&git, &root),
-                            |r| Msg::Initials(r.flatten()),
-                        )
-                    }
-                    None => Task::none(),
-                };
-                let lint = self.apply(model::Msg::Lint(model::Trigger::Open));
-                let agents = self.start_opened();
-                let row = match self.pending_row.take() {
-                    Some(key) => self.open_row(key),
-                    None => Task::none(),
-                };
-                Task::batch([opened, layout, who, lint, agents, row])
-            }
+            Msg::Started(Ok(SessionRef(s))) => self.started(s),
             Msg::Started(Err(e)) => {
                 self.session_page.unpark_failed(e.title.clone());
                 self.apply(model::Msg::OpenFailed(e))
@@ -929,40 +828,11 @@ impl RepoView {
             }
             Msg::Model(m) => self.apply(m),
             Msg::EditorClip(m) => self.editor_clip(m),
-            Msg::DiffClipOpen(at, text) => {
-                let selected = text.is_some();
-                self.diff_clip = Some(crate::widgets::clip::Open::new(
-                    text,
-                    crate::widgets::clip::Surface::Text,
-                    at,
-                    selected,
-                ));
-                Task::none()
-            }
-            Msg::DiffClip(m) => self.diff_clip_act(m),
+            Msg::DiffClipOpen(at, text) => self.diff_pane.diff_menu(at, text),
+            Msg::DiffClip(m) => self.diff_pane.diff_clip_act(m),
             Msg::DiffCopy(text) => iced::clipboard::write(text),
             Msg::Scrolled(list, v) => {
-                match list {
-                    List::Tree => self.tree_list.scrolled(v),
-                    List::Diff => self.diff_list.scrolled(v),
-                    List::History => self.history_list.scrolled(v),
-                    List::HistoryFiles => self.detail_list.scrolled(v),
-                    List::Branches => self.branch_list.scrolled(v),
-                    List::Stashes => self.stash_list.scrolled(v),
-                    List::Conflicts => self.conflict_list.scrolled(v),
-                    List::Explorer => self.explorer_list.scrolled(v),
-                    List::Sessions => self.session_list.scrolled(v),
-                    List::Orphans => self.orphan_list.scrolled(v),
-                    List::MrFiles => self.mr_files_list.scrolled(v),
-                    List::Ci => self.ci_list.scrolled(v),
-                    List::Search => self.search_list.scrolled(v),
-                    List::Finder => self.finder_list.scrolled(v),
-                    List::Problems => self.problems_list.scrolled(v),
-                    List::Review => self.review_list.scrolled(v),
-                    List::Pdf => self.pdf_list.scrolled(v),
-                    List::FollowTree => self.follow_tree_list.scrolled(v),
-                    List::FollowFiles => self.follow_files_list.scrolled(v),
-                }
+                self.lists.scrolled(list, v);
                 if list == List::Diff {
                     self.refresh_cards();
                 }
@@ -971,45 +841,22 @@ impl RepoView {
                 }
                 Task::none()
             }
-            Msg::Editor(action) => {
-                let edit = action.is_edit();
-                self.message.perform(action);
-                if edit {
-                    self.apply(model::Msg::MessageEdited(self.message.text()))
-                } else {
-                    Task::none()
-                }
-            }
+            Msg::Editor(action) => self.message_action(action),
             Msg::OpenRepoSettings | Msg::ShowPanel | Msg::Why(_) => Task::none(),
             Msg::Hover(path, on) => {
-                if on {
-                    self.explorer_hover = Some(path);
-                } else if self.explorer_hover.as_ref() == Some(&path) {
-                    self.explorer_hover = None;
-                }
+                self.pointer.explorer_row(path, on);
                 Task::none()
             }
             Msg::InExplorer(inside) => {
-                self.in_explorer = inside;
-                if !inside {
-                    self.explorer_hover = None;
-                }
+                self.pointer.explorer_inside(inside);
                 Task::none()
             }
             Msg::ChangesHover(section, path, on) => {
-                let key = (section, path);
-                if on {
-                    self.changes_hover = Some(key);
-                } else if self.changes_hover.as_ref() == Some(&key) {
-                    self.changes_hover = None;
-                }
+                self.pointer.changes_row(section, path, on);
                 Task::none()
             }
             Msg::InChanges(inside) => {
-                self.in_changes = inside;
-                if !inside {
-                    self.changes_hover = None;
-                }
+                self.pointer.changes_inside(inside);
                 Task::none()
             }
             Msg::PdfsKept(n) => {
@@ -1022,17 +869,7 @@ impl RepoView {
                 }
                 Task::none()
             }
-            Msg::HistoryHover(id, on) => {
-                if on {
-                    let rows = self.history_rows_key();
-                    self.history_hover_at = self.history_slot(&id).map(|s| (s, rows));
-                    self.history_hover = Some(id);
-                } else if self.history_hover.as_ref() == Some(&id) {
-                    self.history_hover = None;
-                    self.history_hover_at = None;
-                }
-                Task::none()
-            }
+            Msg::HistoryHover(id, on) => self.history_pointed(id, on),
             Msg::Session(session::Msg::SendText(text)) => self.send_to_terminal(text),
             Msg::Session(m) => {
                 let task = self.session_hooked(m);
@@ -1042,19 +879,12 @@ impl RepoView {
             }
             Msg::Term(m) => self.term_msg(m, None),
             Msg::TermResize(first, total) => {
-                self.terminal_resized(first, total);
+                self.term.terminal_resized(first, total);
                 Task::none()
             }
             Msg::ToggleTerminal => self.toggle_terminal(),
-            Msg::ShowProblems => self.show_problems(),
-            Msg::ToggleUsage => {
-                if self.model.ci_open() {
-                    let _ = self.apply(model::Msg::ToggleCi);
-                }
-                self.context_open = false;
-                self.usage.toggle();
-                Task::none()
-            }
+            Msg::ShowProblems => self.term.show_problems(),
+            Msg::ToggleUsage => self.toggle_usage(),
             Msg::RefreshUsage => self.reread_usage(),
             Msg::UsageRead(read) => {
                 self.usage_read(read);
@@ -1065,14 +895,7 @@ impl RepoView {
                     name.as_deref().map(crate::views::session::model::initials);
                 Task::none()
             }
-            Msg::ToggleContext => {
-                if self.model.ci_open() {
-                    let _ = self.apply(model::Msg::ToggleCi);
-                }
-                self.usage.close();
-                self.context_open = !self.context_open && self.session_page.model.gauge().is_some();
-                Task::none()
-            }
+            Msg::ToggleContext => self.toggle_context(),
             Msg::Watched(session, r) => self.watched(session, r),
             Msg::Start(m) => self.start_msg(m),
             Msg::CommentBox(action) => self.comment_box(action),
@@ -1080,7 +903,7 @@ impl RepoView {
             Msg::FollowWatched(epoch, r) => self.follow_watched(epoch, r),
             Msg::FollowRead(epoch, seq, r) => self.follow_done(epoch, seq, r),
             Msg::FollowToggle(dir) => self.follow_toggle(dir),
-            Msg::FollowFold(fold, id) => self.follow_fold(fold, id),
+            Msg::FollowFold(fold, id) => self.session_state.follow_fold(fold, id),
             Msg::FollowReview(tab, file) => self.open_review(tab, Some(file)),
             Msg::FollowOpen(inner) => self.follow_open(&inner),
             Msg::SessionLines(tab, lines) => self.lines_counted(tab, lines),
@@ -1115,7 +938,9 @@ impl RepoView {
     }
 
     fn drop_shifted_history_hover(&mut self) {
-        let (Some(id), Some((slot, rows))) = (&self.history_hover, self.history_hover_at) else {
+        let (Some(id), Some((slot, rows))) =
+            (&self.pointer.history_hover, self.pointer.history_hover_at)
+        else {
             return;
         };
         let now = self.history_rows_key();
@@ -1123,18 +948,18 @@ impl RepoView {
             return;
         }
         if self.history_slot(id) == Some(slot) {
-            self.history_hover_at = Some((slot, now));
+            self.pointer.history_hover_at = Some((slot, now));
         } else {
-            self.history_hover = None;
-            self.history_hover_at = None;
+            self.pointer.history_hover = None;
+            self.pointer.history_hover_at = None;
         }
     }
 
     pub(crate) fn pressed(&mut self) {
-        if !self.in_explorer {
+        if !self.pointer.in_explorer {
             self.model.update(model::Msg::ExplorerBlur);
         }
-        if !self.in_changes {
+        if !self.pointer.in_changes {
             self.model.update(model::Msg::ChangesBlur);
         }
     }
@@ -1369,23 +1194,23 @@ mod tests {
             };
             let _ = v.update(Msg::Scrolled(list, port));
             let held = [
-                v.tree_list.offset(),
-                v.diff_list.offset(),
-                v.history_list.offset(),
-                v.detail_list.offset(),
-                v.branch_list.offset(),
-                v.stash_list.offset(),
-                v.conflict_list.offset(),
-                v.explorer_list.offset(),
-                v.session_list.offset(),
-                v.orphan_list.offset(),
-                v.mr_files_list.offset(),
-                v.ci_list.offset(),
-                v.search_list.offset(),
-                v.finder_list.offset(),
-                v.problems_list.offset(),
-                v.review_list.offset(),
-                v.pdf_list.offset(),
+                v.lists.tree.offset(),
+                v.lists.diff.offset(),
+                v.lists.history.offset(),
+                v.lists.detail.offset(),
+                v.lists.branch.offset(),
+                v.lists.stash.offset(),
+                v.lists.conflict.offset(),
+                v.lists.explorer.offset(),
+                v.lists.session.offset(),
+                v.lists.orphan.offset(),
+                v.lists.mr_files.offset(),
+                v.lists.ci.offset(),
+                v.lists.search.offset(),
+                v.lists.finder.offset(),
+                v.lists.problems.offset(),
+                v.lists.review.offset(),
+                v.lists.pdf.offset(),
             ];
             let same: Vec<usize> = (0..held.len())
                 .filter(|i| (held[*i] - offset).abs() < f32::EPSILON)
@@ -1399,11 +1224,15 @@ mod tests {
         let (mut v, _rt) = view_with(loaded());
         let row = |p: &str| (Section::Staged, p.to_owned());
         let _ = v.update(Msg::ChangesHover(Section::Staged, "a.rs".into(), true));
-        assert_eq!(v.changes_hover, Some(row("a.rs")));
+        assert_eq!(v.pointer.changes_hover, Some(row("a.rs")));
         let _ = v.update(Msg::ChangesHover(Section::Staged, "b.rs".into(), false));
-        assert_eq!(v.changes_hover, Some(row("a.rs")), "another row's leave");
+        assert_eq!(
+            v.pointer.changes_hover,
+            Some(row("a.rs")),
+            "another row's leave"
+        );
         let _ = v.update(Msg::ChangesHover(Section::Staged, "a.rs".into(), false));
-        assert_eq!(v.changes_hover, None);
+        assert_eq!(v.pointer.changes_hover, None);
     }
 
     #[test]
@@ -1445,7 +1274,7 @@ mod tests {
         let n = v.model.log.get().unwrap().commits.len();
         let _ = v.effect(Effect::RevealHistory(0, n));
         assert!(
-            v.history_list.offset().abs() < f32::EPSILON,
+            v.lists.history.offset().abs() < f32::EPSILON,
             "the first row is in view: revealing it scrolls nothing"
         );
     }
@@ -1561,10 +1390,10 @@ mod tests {
                 ..sessions::tests::fake()[0].clone()
             })
             .collect();
-        let mut b = (**m.branches.get().unwrap()).clone();
+        let mut b = (**m.branch_state.branches.get().unwrap()).clone();
         b.cards = std::iter::repeat_n(b.cards[0].clone(), 12).collect();
         b.orphans = std::iter::repeat_n(b.orphans[0].clone(), 12).collect();
-        m.branches = model::Gen::default();
+        m.branch_state.branches = model::Gen::default();
         m.update(model::Msg::Branches(1, Ok(Arc::new(b))));
         let (mut v, _rt) = view_with(m);
         let mut seen = Vec::new();
@@ -1574,7 +1403,7 @@ mod tests {
         seen.extend(wheel(|| main(&v)));
         seen.extend(wheel(|| v.sessions(Look::DEFAULT)));
         seen.extend(wheel(|| v.orphans_section(Look::DEFAULT)));
-        v.model.branches = model::Gen::default();
+        v.model.branch_state.branches = model::Gen::default();
         seen.extend(crate::testing::scroll(
             v.changes(Look::DEFAULT),
             iced::Size::new(400.0, 240.0),
@@ -1593,7 +1422,7 @@ mod tests {
         for m in seen {
             let _ = v.update(m);
         }
-        assert!(v.history_list.offset() > 0.0 && v.diff_list.offset() > 0.0);
+        assert!(v.lists.history.offset() > 0.0 && v.lists.diff.offset() > 0.0);
     }
 
     #[test]
@@ -1707,20 +1536,20 @@ mod tests {
         let cached = diff_doc(unstaged_key(), CACHED, diff::HunkOp::Stage);
         m.update(model::Msg::Diff(1, unstaged_key(), Ok(cached)));
         let (mut v, _rt) = view_with(m);
-        let doc = v.model.diff.get().unwrap().clone();
+        let doc = v.model.diff_state.diff.get().unwrap().clone();
         let rows = doc.rows(Mode::Mirror);
         let note = rows
             .iter()
             .position(|r| matches!(r, diff::Row::Note(_)))
             .unwrap();
-        let _: Task<Msg> = v.diff_list.scroll_to_row(note, rows.len());
+        let _: Task<Msg> = v.lists.diff.scroll_to_row(note, rows.len());
         {
             let mut ui = simulator(main(&v));
             assert!(ui.find("binary file, not shown").is_ok());
             assert!(ui.snapshot(&iced::Theme::Dark).is_ok());
         }
-        v.model.diff_tabs.default = Mode::Stacked;
-        let _: Task<Msg> = v.diff_list.scroll_to_row(0, doc.len(Mode::Stacked));
+        v.model.diff_state.diff_tabs.default = Mode::Stacked;
+        let _: Task<Msg> = v.lists.diff.scroll_to_row(0, doc.len(Mode::Stacked));
         assert!(simulator(main(&v)).snapshot(&iced::Theme::Dark).is_ok());
         let gone = DiffKey::Path {
             section: Section::Staged,
@@ -1743,7 +1572,7 @@ mod tests {
             1,
             Ok(Arc::new(model::BranchDoc {
                 policy: p,
-                ..(**m.branches.get().unwrap()).clone()
+                ..(**m.branch_state.branches.get().unwrap()).clone()
             })),
         ));
         m.update(model::Msg::Primary {
@@ -1791,7 +1620,7 @@ mod tests {
             g,
             Ok(Arc::new(model::BranchDoc {
                 policy: p,
-                ..(**m.branches.get().unwrap()).clone()
+                ..(**m.branch_state.branches.get().unwrap()).clone()
             })),
         ));
         m.update(model::Msg::MessageEdited("Fix it".into()));
@@ -1842,7 +1671,10 @@ mod tests {
             side: diff::Side::Top,
         };
         let _ = v.apply(model::Msg::DiffView(press));
-        assert!(!v.model.diff_tabs.expanding, "not stuck in flight");
+        assert!(
+            !v.model.diff_state.diff_tabs.expanding,
+            "not stuck in flight"
+        );
         assert_eq!(v.model.errors.len(), 1, "the lost read is a card");
     }
 
@@ -1876,7 +1708,7 @@ mod tests {
     #[test]
     fn the_mirror_is_the_default_and_shows_both_sides() {
         let (v, _rt) = view_with(loaded());
-        assert_eq!(v.model.mode(), Mode::Mirror);
+        assert_eq!(v.model.diff_state.mode(), Mode::Mirror);
         let mut ui = simulator(main(&v));
         assert!(ui.find("letters.txt").is_ok());
         let stage = crate::testing::ph(crate::icons::ui::Ui::PlusCircle);
@@ -1991,7 +1823,7 @@ mod tests {
         });
         let fx = m.update(model::Msg::Pop(model::PopMsg::Toggle));
         assert!(fx.is_empty(), "{fx:?}");
-        assert!(m.popover().is_none(), "nothing opened");
+        assert!(m.branch_state.popover().is_none(), "nothing opened");
         let fx = m.update(model::Msg::Opened {
             snapshot: Arc::new(mono_git::state::Snapshot::no_repo(2)),
             policy: None,
@@ -2043,9 +1875,9 @@ mod tests {
         let _ = v.effect(Effect::RevealHistory(0, 50));
         assert_eq!(v.top(), 0);
         assert!(v.available(RepoAction::StageHunk));
-        let before = v.model.mode();
+        let before = v.model.diff_state.mode();
         let _ = v.perform(RepoAction::ToggleDiffMode);
-        assert_eq!(v.model.mode(), before.other());
+        assert_eq!(v.model.diff_state.mode(), before.other());
         let _ = v.update(model::Msg::Select(unstaged_key()).into());
         assert_eq!(v.id(), v.id);
     }
@@ -2678,7 +2510,7 @@ mod tests {
                 ..
             }) = v.session_page.model.tabs.iter_mut().find(|t| t.id == id)
             {
-                a.profile = Some(profile.into());
+                a.origin.profile = Some(profile.into());
             }
             id
         };

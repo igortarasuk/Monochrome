@@ -22,7 +22,7 @@ fn the_commit_sparkle_asks_once_and_lays_the_message_down_as_a_draft() {
     assert_eq!(m.generate_refusal(Generate::Commit), None);
     let fx = press(&mut m, Generate::Commit);
     assert_eq!(kinds(&fx), ["generate"]);
-    assert_eq!(m.generating(), Some(Generate::Commit));
+    assert_eq!(m.commit.generating(), Some(Generate::Commit));
     assert_eq!(m.generate_refusal(Generate::Commit), Some(GENERATING));
     assert!(press(&mut m, Generate::Commit).is_empty(), "one at a time");
     answer(
@@ -30,7 +30,7 @@ fn the_commit_sparkle_asks_once_and_lays_the_message_down_as_a_draft() {
         Generate::Commit,
         Ok(Generated::Commit("Add b\n\n- b".into())),
     );
-    assert_eq!(m.generating(), None);
+    assert_eq!(m.commit.generating(), None);
     assert_eq!(m.message(), "Add b\n\n- b");
     assert_ne!(m.message_epoch(), epoch, "the box shows it");
     assert!(m.pending.is_none(), "nothing is committed");
@@ -46,8 +46,11 @@ fn nothing_staged_refuses_with_a_line() {
     };
     m.update(Msg::Changed(Arc::new(clean)));
     assert!(press(&mut m, Generate::Commit).is_empty());
-    assert_eq!(m.generate_note(Generate::Commit), Some(NOTHING_STAGED));
-    assert_eq!(m.generate_note(Generate::Mr), None);
+    assert_eq!(
+        m.commit.generate_note(Generate::Commit),
+        Some(NOTHING_STAGED)
+    );
+    assert_eq!(m.commit.generate_note(Generate::Mr), None);
 }
 
 #[test]
@@ -56,13 +59,16 @@ fn a_refused_or_failed_fork_is_said_in_the_field_row() {
     m.update(Msg::MessageEdited("kept".into()));
     press(&mut m, Generate::Commit);
     answer(&mut m, Generate::Commit, Err("Model replied: no".into()));
-    assert_eq!(m.generate_note(Generate::Commit), Some("Model replied: no"));
+    assert_eq!(
+        m.commit.generate_note(Generate::Commit),
+        Some("Model replied: no")
+    );
     assert_eq!(m.message(), "kept", "the draft stays");
-    assert_eq!(m.generating(), None);
+    assert_eq!(m.commit.generating(), None);
     let fx = press(&mut m, Generate::Commit);
     assert_eq!(kinds(&fx), ["generate"]);
     assert_eq!(
-        m.generate_note(Generate::Commit),
+        m.commit.generate_note(Generate::Commit),
         None,
         "a new ask clears it"
     );
@@ -79,7 +85,7 @@ fn an_answer_nobody_asked_for_is_dropped() {
 fn the_merge_request_text_fills_the_open_card() {
     let mut m = loaded();
     assert!(press(&mut m, Generate::Mr).is_empty());
-    assert_eq!(m.generate_note(Generate::Mr), Some(NO_CARD));
+    assert_eq!(m.commit.generate_note(Generate::Mr), Some(NO_CARD));
     let snap = m.snapshot.clone().unwrap();
     m.ask_mr(m.latest(), &snap);
     let fx = press(&mut m, Generate::Mr);
@@ -92,7 +98,7 @@ fn the_merge_request_text_fills_the_open_card() {
             body: "## Summary".into(),
         }),
     );
-    let ask = m.mr_ask().unwrap();
+    let ask = m.remote.mr_ask().unwrap();
     assert_eq!(
         (ask.title.as_str(), ask.body.as_str()),
         ("Add b", "## Summary")
@@ -106,7 +112,7 @@ fn a_merge_request_text_for_a_closed_card_says_so() {
     let snap = m.snapshot.clone().unwrap();
     m.ask_mr(m.latest(), &snap);
     press(&mut m, Generate::Mr);
-    m.confirm_mr = None;
+    m.remote.confirm_mr = None;
     answer(
         &mut m,
         Generate::Mr,
@@ -115,5 +121,5 @@ fn a_merge_request_text_for_a_closed_card_says_so() {
             body: String::new(),
         }),
     );
-    assert_eq!(m.generate_note(Generate::Mr), Some(CARD_GONE));
+    assert_eq!(m.commit.generate_note(Generate::Mr), Some(CARD_GONE));
 }

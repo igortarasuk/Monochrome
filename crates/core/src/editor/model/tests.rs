@@ -1,3 +1,4 @@
+use super::saving::{Facts, Reaction, decide, trailing_fix};
 use super::*;
 use crate::editor::hunks::HunkKind;
 use Reaction::{Ask, Ignore, Reload, Same};
@@ -16,12 +17,12 @@ fn typed(m: &mut EditorModel, s: &str) {
 #[test]
 fn a_rust_file_loads_parsed_with_its_language_and_indent() {
     let m = model("fn main() {\n    let x = 1;\n}\n", "src/main.rs");
-    assert_eq!(m.lang, Some(Lang::Rust));
-    assert!(m.tree.is_some());
+    assert_eq!(m.syntax_state.lang, Some(Lang::Rust));
+    assert!(m.syntax_state.tree.is_some());
     assert_eq!(m.indent(), Indent::Spaces(4));
     assert!(!m.read_only() && !m.is_dirty());
     let plain = model("notes\n", "notes.txt");
-    assert_eq!(plain.lang, None);
+    assert_eq!(plain.syntax_state.lang, None);
     let mut plain = plain;
     assert!(plain.parse_job(0..10).is_none(), "no grammar, no parse");
     let map = plain.minimap_job().expect("plain text still has bars");
@@ -143,7 +144,7 @@ fn a_late_parse_for_an_older_version_neither_wins_nor_touches_undo() {
     typed(&mut m, " x = 1;");
     m.command(Command::Undo);
     m.command(Command::Redo);
-    m.parsing = false;
+    m.syntax_state.parsing = false;
     let new = m.parse_job(0..10).unwrap();
     let newest = m.doc().version();
     m.parsed(new.run());
@@ -152,7 +153,7 @@ fn a_late_parse_for_an_older_version_neither_wins_nor_touches_undo() {
     let text_before = m.doc().text().to_string();
     m.parsed(old.run());
     assert_eq!(m.spans(1), spans_before.as_slice(), "older spans dropped");
-    assert_eq!(m.tree_version, newest);
+    assert_eq!(m.syntax_state.tree_version, newest);
     assert!(old_version < newest);
     assert_eq!(m.doc().can_undo(), undo_before);
     assert_eq!(m.doc().text().to_string(), text_before);
@@ -169,15 +170,15 @@ fn an_older_tree_is_kept_as_a_base_and_newer_edits_stay_pending() {
     let v = m.doc().version();
     typed(&mut m, " b() {}");
     m.parsed(job.run());
-    assert_eq!(m.tree_version, v);
-    assert!(m.pending.iter().all(|(pv, _)| *pv > v));
-    assert!(!m.pending.is_empty());
+    assert_eq!(m.syntax_state.tree_version, v);
+    assert!(m.syntax_state.pending.iter().all(|(pv, _)| *pv > v));
+    assert!(!m.syntax_state.pending.is_empty());
     let next = m.parse_job(0..5).unwrap().run();
     m.parsed(next);
-    assert!(m.pending.is_empty());
+    assert!(m.syntax_state.pending.is_empty());
     let full = syntax::parse(Lang::Rust, m.doc().text(), None).unwrap();
     assert_eq!(
-        m.tree.as_ref().unwrap().root_node().to_sexp(),
+        m.syntax_state.tree.as_ref().unwrap().root_node().to_sexp(),
         full.root_node().to_sexp()
     );
 }
@@ -578,7 +579,7 @@ fn a_big_replace_all_drops_the_highlights_until_the_next_parse() {
     assert!(m.highlighted(0..40));
     let f = found(&m, "x");
     m.replace_all(&f, "y");
-    assert!(m.highlights.is_none());
+    assert!(m.syntax_state.highlights.is_none());
     let job = m.parse_job(0..40).unwrap();
     m.parsed(job.run());
     assert!(m.highlighted(0..40), "undo survives and parsing goes on");
@@ -801,7 +802,7 @@ fn a_reload_that_cannot_read_the_file_says_why_and_keep_mine_overwrites() {
     assert_eq!(m.external(), External::Changed);
     let job = m.save_job(TrailingNewline::Keep).unwrap().unwrap();
     unreadable(&path);
-    m.external = External::None;
+    m.disk_state.external = External::None;
     assert_eq!(m.checked(m.check_job(3, false).run(&path)), CheckEnd::Done);
     assert_eq!(m.external(), External::None);
     drop(job);
@@ -950,7 +951,7 @@ fn plain_text_folds_by_indentation_through_a_parse_job() {
     m.parsed(done);
     assert_eq!(m.fold_range_at(0).map(|r| r.end_line), Some(1));
     assert!(m.parse_job(0..10).is_none(), "current now");
-    assert!(m.pending.is_empty(), "no tree keeps no edits");
+    assert!(m.syntax_state.pending.is_empty(), "no tree keeps no edits");
     m.set_lang(Some(Lang::Rust));
     m.set_lang(None);
     assert!(m.parse_job(0..10).is_some(), "a language change asks again");
@@ -1060,7 +1061,7 @@ fn buffer_lines_map_back_to_the_saved_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.txt");
     std::fs::write(&path, &text).unwrap();
-    m.disk = Some(crate::editor::file::DiskStamp::of(text.as_bytes()));
+    m.disk_state.disk = Some(crate::editor::file::DiskStamp::of(text.as_bytes()));
     save(&mut m, &path).unwrap();
     assert_eq!(m.saved_line(9), Some(9), "saved: the file is the buffer");
     assert_eq!(m.saved_lines(), Some(13));

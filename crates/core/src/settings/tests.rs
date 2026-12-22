@@ -331,7 +331,12 @@ fn open_at_creates_the_directory() {
     drop(s);
     let again = Settings::open_at(&path).unwrap();
     assert_eq!(again.get(&Scope::Global, &general::EDITOR).unwrap(), "vim");
-    assert!(Settings::open_at(Path::new("/proc/nope/x.db")).is_err());
+    let plain = dir.0.join("plain");
+    std::fs::write(&plain, b"").unwrap();
+    assert!(
+        Settings::open_at(&plain.join("x.db")).is_err(),
+        "a file, not a folder"
+    );
 }
 
 #[test]

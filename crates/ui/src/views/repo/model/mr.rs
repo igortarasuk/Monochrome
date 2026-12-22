@@ -7,7 +7,7 @@ use mono_git::state::{HeadState, Op, Snapshot};
 use super::branches::Binding;
 use super::panels::{OpEnd, Pending, STALE};
 use super::primary::{BUSY, refusal};
-use super::{Effect, ErrorCard, Primary, RepoModel, WorkspaceTab};
+use super::{Effect, ErrorCard, Primary, RemoteState, RepoModel, WorkspaceTab};
 
 const URL_MAX: usize = 2048;
 
@@ -106,15 +106,11 @@ pub(crate) fn failure(e: &CreateMrError) -> ErrorCard {
 }
 
 impl RepoModel {
-    pub(crate) fn mr_ask(&self) -> Option<&MrAsk> {
-        self.confirm_mr.as_ref()
-    }
-
     pub(crate) fn mr_link(&self) -> Option<&MrLink> {
         let HeadState::OnBranch { name } = &self.snapshot.as_ref()?.head else {
             return None;
         };
-        self.mr_link.as_ref().filter(|l| l.branch == *name)
+        self.remote.mr_link.as_ref().filter(|l| l.branch == *name)
     }
 
     pub(crate) fn mr_running(&self) -> bool {
@@ -122,7 +118,7 @@ impl RepoModel {
     }
 
     pub(crate) fn branches_live(&self) -> bool {
-        self.branches.live(self.latest()).is_some()
+        self.branch_state.branches.live(self.latest()).is_some()
     }
 
     pub(super) fn nothing_ahead(&self) -> Option<String> {
@@ -130,6 +126,7 @@ impl RepoModel {
             return None;
         };
         let card = self
+            .branch_state
             .branches
             .get()?
             .cards
@@ -148,6 +145,7 @@ impl RepoModel {
             return None;
         };
         let card = self
+            .branch_state
             .branches
             .get()?
             .cards
@@ -163,17 +161,20 @@ impl RepoModel {
         let HeadState::OnBranch { name } = &snap.head else {
             return Vec::new();
         };
-        if self.branches.get().is_some() && self.branches.live(generation).is_none() {
+        if self.branch_state.branches.get().is_some()
+            && self.branch_state.branches.live(generation).is_none()
+        {
             self.set_notice(STALE);
             return Vec::new();
         }
         let binding = self
+            .branch_state
             .branches
             .get()
             .and_then(|b| b.cards.iter().find(|c| c.name == *name))
             .map(|c| &c.binding);
         let (title, linear_ids) = prefill(name, binding, &self.message);
-        self.confirm_mr = Some(MrAsk {
+        self.remote.confirm_mr = Some(MrAsk {
             generation,
             branch: name.clone(),
             title,
@@ -183,13 +184,13 @@ impl RepoModel {
             linear_ids,
             composer: self.message.clone(),
         });
-        self.confirm_push = None;
+        self.commit.confirm_push = None;
         self.workspace = WorkspaceTab::Changes;
         Vec::new()
     }
 
     pub(super) fn follow_mr_ask(&mut self, snap: &Snapshot) {
-        let Some(ask) = &self.confirm_mr else {
+        let Some(ask) = &self.remote.confirm_mr else {
             return;
         };
         if snap.generation <= ask.generation {
@@ -202,13 +203,13 @@ impl RepoModel {
             _ => Some(format!("Create MR: {} is no longer the branch", ask.branch)),
         };
         if let Some(text) = why {
-            self.confirm_mr = None;
+            self.remote.confirm_mr = None;
             self.notice = Some((snap.generation, text));
             return;
         }
         let files = files_of(snap);
         let changed = files != ask.files;
-        if let Some(ask) = &mut self.confirm_mr {
+        if let Some(ask) = &mut self.remote.confirm_mr {
             ask.generation = snap.generation;
             ask.files = files;
         }
@@ -222,10 +223,10 @@ impl RepoModel {
 
     pub(super) fn confirm_mr(&mut self, generation: u64, yes: bool) -> Vec<Effect> {
         if !yes {
-            self.confirm_mr = None;
+            self.remote.confirm_mr = None;
             return Vec::new();
         }
-        let Some(ask) = self.confirm_mr.clone() else {
+        let Some(ask) = self.remote.confirm_mr.clone() else {
             self.set_notice(STALE);
             return Vec::new();
         };
@@ -242,7 +243,7 @@ impl RepoModel {
         }
         let policy = self.policy();
         if let Some(why) = self.act_refusal(Primary::CreateMr, &snap) {
-            self.confirm_mr = None;
+            self.remote.confirm_mr = None;
             self.set_notice(why);
             return Vec::new();
         }
@@ -251,7 +252,7 @@ impl RepoModel {
             self.set_notice("Create MR: the title and the base branch cannot be empty");
             return Vec::new();
         }
-        self.confirm_mr = None;
+        self.remote.confirm_mr = None;
         self.notice = None;
         self.pending = Some(Pending {
             op: Op::CreateMr,
@@ -272,7 +273,7 @@ impl RepoModel {
     pub(super) fn mr_end(&mut self, done: MrEnd) -> Vec<Effect> {
         let url = done.created.as_ref().map(|l| l.url.clone());
         if let Some(link) = done.created {
-            self.mr_link = Some(link);
+            self.remote.mr_link = Some(link);
         }
         let _ = self.panel_end(done.end);
         url.map_or_else(Vec::new, |u| self.open_url(u))
@@ -291,16 +292,26 @@ impl RepoModel {
     }
 
     pub(super) fn open_mr(&mut self, generation: u64, url: String) -> Vec<Effect> {
-        let known = self.branches.live(self.latest()).is_some_and(|b| {
-            b.cards
-                .iter()
-                .any(|c| matches!(&c.binding, Binding::Task { mr: Some(m), .. } if m.url == url))
-        });
+        let known = self
+            .branch_state
+            .branches
+            .live(self.latest())
+            .is_some_and(|b| {
+                b.cards.iter().any(
+                    |c| matches!(&c.binding, Binding::Task { mr: Some(m), .. } if m.url == url),
+                )
+            });
         if generation != self.latest() || !known {
             self.set_notice(STALE);
             return Vec::new();
         }
         self.open_url(url)
+    }
+}
+
+impl RemoteState {
+    pub(crate) fn mr_ask(&self) -> Option<&MrAsk> {
+        self.confirm_mr.as_ref()
     }
 }
 
@@ -480,7 +491,7 @@ mod tests {
         let mut m = on_feature(linear(None));
         m.update(Msg::MessageEdited("Why it matters".into()));
         assert!(press(&mut m).is_empty());
-        let ask = m.mr_ask().unwrap();
+        let ask = m.remote.mr_ask().unwrap();
         assert_eq!(ask.generation, 1);
         assert_eq!(ask.branch, "feat/x");
         assert_eq!(ask.title, "[ENG-1] fix the thing");
@@ -500,20 +511,20 @@ mod tests {
         let mut m = on_feature(Binding::Orphan);
         m.update(Msg::MessageEdited("Fix flags\n\nbody".into()));
         press(&mut m);
-        let ask = m.mr_ask().unwrap();
+        let ask = m.remote.mr_ask().unwrap();
         assert_eq!((ask.title.as_str(), ask.linear_ids.len()), ("Fix flags", 0));
         let mut m = on_feature(Binding::Orphan);
         press(&mut m);
-        assert_eq!(m.mr_ask().unwrap().title, "Update feat/x");
-        assert_eq!(m.mr_ask().unwrap().body, "");
+        assert_eq!(m.remote.mr_ask().unwrap().title, "Update feat/x");
+        assert_eq!(m.remote.mr_ask().unwrap().body, "");
     }
 
     #[test]
     fn a_press_before_any_cards_still_opens_the_card() {
         let mut m = on_feature(linear(None));
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         press(&mut m);
-        assert_eq!(m.mr_ask().unwrap().title, "Update feat/x");
+        assert_eq!(m.remote.mr_ask().unwrap().title, "Update feat/x");
     }
 
     #[test]
@@ -521,7 +532,7 @@ mod tests {
         let mut m = on_feature(linear(None));
         m.update(Msg::Changed(Arc::new((*at(2)).clone())));
         assert!(press(&mut m).is_empty());
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
         assert_eq!(m.notice(), Some(STALE));
     }
 
@@ -534,7 +545,7 @@ mod tests {
             }
         }));
         assert!(press(&mut m).is_empty());
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
         assert!(m.notice().unwrap().contains("read-only"));
         let mut m = on_feature(linear(None));
         m.update(Msg::Primary {
@@ -542,7 +553,7 @@ mod tests {
             act: Primary::CreateMr,
         });
         assert_eq!(m.notice(), Some(STALE));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
     }
 
     #[test]
@@ -552,16 +563,16 @@ mod tests {
         press(&mut m);
         m.update(Msg::MrTitle("[ENG-1] better".into()));
         m.update(Msg::MrBase("release".into()));
-        let ask = m.mr_ask().unwrap();
+        let ask = m.remote.mr_ask().unwrap();
         assert_eq!(
             (ask.title.as_str(), ask.base.as_str()),
             ("[ENG-1] better", "release")
         );
         m.update(Msg::MrBase("x".into()));
         assert!(answer(&mut m, 1, false).is_empty());
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
         m.update(Msg::MrBase("lost".into()));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
     }
 
     #[test]
@@ -569,7 +580,7 @@ mod tests {
         let mut m = on_feature(linear(None));
         press(&mut m);
         assert!(m.update(Msg::Escape).is_empty());
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
     }
 
     #[test]
@@ -588,10 +599,10 @@ mod tests {
             (&["ENG-1".to_owned()][..], "Why")
         );
         assert_eq!(j.policy.default_branch, "main");
-        assert!(m.mr_ask().is_none(), "the card is answered");
+        assert!(m.remote.mr_ask().is_none(), "the card is answered");
         assert!(press(&mut m).is_empty());
         assert_eq!(m.notice(), Some(BUSY));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
     }
 
     #[test]
@@ -606,7 +617,7 @@ mod tests {
         });
         assert!(answer(&mut m, 1, true).is_empty());
         assert_eq!(m.notice(), Some(BUSY));
-        assert!(m.mr_ask().is_some());
+        assert!(m.remote.mr_ask().is_some());
     }
 
     #[test]
@@ -615,10 +626,10 @@ mod tests {
         press(&mut m);
         m.update(Msg::MrTitle("[ENG-1] my words".into()));
         m.update(Msg::Changed(Arc::new((*at(2)).clone())));
-        assert_eq!(m.mr_ask().unwrap().generation, 2);
+        assert_eq!(m.remote.mr_ask().unwrap().generation, 2);
         assert!(answer(&mut m, 1, true).is_empty());
         assert_eq!(m.notice(), Some(STALE));
-        assert_eq!(m.mr_ask().unwrap().title, "[ENG-1] my words");
+        assert_eq!(m.remote.mr_ask().unwrap().title, "[ENG-1] my words");
         assert_eq!(kinds(&answer(&mut m, 2, true)), ["push-mr"]);
     }
 
@@ -628,7 +639,7 @@ mod tests {
         press(&mut m);
         assert!(answer(&mut m, 0, true).is_empty());
         assert_eq!(m.notice(), Some(STALE));
-        assert!(m.mr_ask().is_some());
+        assert!(m.remote.mr_ask().is_some());
     }
 
     #[test]
@@ -642,7 +653,7 @@ mod tests {
         m.snapshot = Some(Arc::new(s));
         assert!(answer(&mut m, 1, true).is_empty());
         assert!(m.notice().unwrap().contains("HEAD is detached"));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
     }
 
     #[test]
@@ -654,7 +665,7 @@ mod tests {
             m.update(Msg::MrBase(base.into()));
             assert!(answer(&mut m, 1, true).is_empty(), "{title:?} {base:?}");
             assert!(m.notice().unwrap().contains("cannot be empty"));
-            assert!(m.mr_ask().is_some());
+            assert!(m.remote.mr_ask().is_some());
         }
     }
 
@@ -727,7 +738,7 @@ mod tests {
         assert!(m.errors[0].detail.contains("cannot be found"));
         assert_eq!(m.mr_link(), None);
         assert!(press(&mut m).is_empty());
-        assert!(m.mr_ask().is_some(), "a new press is not busy");
+        assert!(m.remote.mr_ask().is_some(), "a new press is not busy");
     }
 
     #[test]
@@ -787,7 +798,7 @@ mod tests {
         let m = on_feature(linear(None));
         assert_eq!(m.current_mr(), None);
         let mut m = on_feature(linear(Some(open_mr())));
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         assert_eq!(m.current_mr(), None);
         assert!(!m.branches_live());
         m.snapshot = None;
@@ -815,11 +826,17 @@ mod tests {
         press(&mut m);
         m.update(Msg::MrTitle("[ENG-1] mine".into()));
         m.update(snapshot_with(2, |_| {}));
-        let ask = m.mr_ask().unwrap();
+        let ask = m.remote.mr_ask().unwrap();
         assert_eq!((ask.generation, ask.title.as_str()), (2, "[ENG-1] mine"));
         assert_eq!(m.notice(), None, "same files: nothing to say");
         m.update(snapshot_with(3, |s| s.untracked.push("zzz.txt".into())));
-        assert!(m.mr_ask().unwrap().files.contains(&"zzz.txt".to_owned()));
+        assert!(
+            m.remote
+                .mr_ask()
+                .unwrap()
+                .files
+                .contains(&"zzz.txt".to_owned())
+        );
         assert!(m.notice().unwrap().contains("files changed"));
         let fx = answer(&mut m, 3, true);
         assert_eq!(kinds(&fx), ["push-mr"]);
@@ -835,19 +852,19 @@ mod tests {
                 name: "other".into(),
             }
         }));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
         assert!(m.notice().unwrap().contains("no longer the branch"));
         let mut m = on_feature(linear(None));
         press(&mut m);
         m.update(Msg::MrTitle("mine".into()));
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.store_policy = Some(Policy {
             default_branch: "feat/x".into(),
             direct_commits_allowed: false,
             remote: None,
         });
         m.update(snapshot_with(2, |_| {}));
-        assert!(m.mr_ask().is_none());
+        assert!(m.remote.mr_ask().is_none());
         assert!(m.notice().unwrap().contains("read-only"));
     }
 
@@ -857,10 +874,10 @@ mod tests {
         press(&mut m);
         m.update(Msg::MrTitle("mine".into()));
         m.follow_mr_ask(&at(1));
-        assert_eq!(m.mr_ask().unwrap().generation, 1);
+        assert_eq!(m.remote.mr_ask().unwrap().generation, 1);
         let mut none = RepoModel::default();
         none.follow_mr_ask(&at(5));
-        assert!(none.mr_ask().is_none() && none.notice().is_none());
+        assert!(none.remote.mr_ask().is_none() && none.notice().is_none());
     }
 
     #[test]

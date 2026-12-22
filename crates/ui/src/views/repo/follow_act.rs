@@ -9,7 +9,7 @@ use mono_git::state::Snapshot;
 
 use super::follow::Follow;
 use super::model::{self, Effect, Group, Section, TreeId};
-use super::{Msg, RepoView, jobs};
+use super::{Msg, RepoView, SessionState, jobs};
 use crate::icons::ui::Ui;
 use crate::kit;
 use crate::theme::{self, Look, color};
@@ -113,37 +113,49 @@ impl RepoView {
                 self.follow_op(g, OpRequest::Unstage { paths: vec![path] })
             }
             FollowMsg::StageAll(g) => {
-                let paths = self.fresh(g).map(|(snap, ..)| unstaged_paths(&snap));
+                let paths = self
+                    .session_state
+                    .fresh(g)
+                    .map(|(snap, ..)| unstaged_paths(&snap));
                 match paths {
                     Ok(paths) if !paths.is_empty() => self.follow_op(g, OpRequest::Stage { paths }),
                     Ok(_) => Task::none(),
-                    Err(why) => self.follow_say(why),
+                    Err(why) => self.session_state.follow_say(why),
                 }
             }
             FollowMsg::Discard(g, path) => {
-                if let Err(why) = self.fresh(g) {
-                    return self.follow_say(why);
+                if let Err(why) = self.session_state.fresh(g) {
+                    return self.session_state.follow_say(why);
                 }
-                if let Some(f) = self.follow.as_mut() {
+                if let Some(f) = self.session_state.follow.as_mut() {
                     f.act.discard = Some(path);
                 }
                 Task::none()
             }
             FollowMsg::DiscardYes(g) => {
-                let path = self.follow.as_mut().and_then(|f| f.act.discard.take());
+                let path = self
+                    .session_state
+                    .follow
+                    .as_mut()
+                    .and_then(|f| f.act.discard.take());
                 match path {
                     Some(p) => self.follow_op(g, OpRequest::Discard { paths: vec![p] }),
                     None => Task::none(),
                 }
             }
             FollowMsg::DiscardNo => {
-                if let Some(f) = self.follow.as_mut() {
+                if let Some(f) = self.session_state.follow.as_mut() {
                     f.act.discard = None;
                 }
                 Task::none()
             }
             FollowMsg::Done(epoch, r) => {
-                if let Some(f) = self.follow.as_mut().filter(|f| f.epoch() == epoch) {
+                if let Some(f) = self
+                    .session_state
+                    .follow
+                    .as_mut()
+                    .filter(|f| f.epoch() == epoch)
+                {
                     f.act.busy = false;
                     match r {
                         Ok(t) => f.act.said = (!t.is_empty()).then_some(t),
@@ -155,33 +167,13 @@ impl RepoView {
         }
     }
 
-    fn fresh(&self, generation: u64) -> Result<(Arc<Snapshot>, PathBuf, u64), String> {
-        let f = self.follow.as_ref().ok_or(STALE)?;
-        if f.act.busy || f.model.panel().is_some_and(|p| p.running) {
-            return Err(BUSY.to_owned());
-        }
-        let doc = f.doc.as_ref().ok_or(STALE)?;
-        let snap = f.latest().ok_or(STALE)?;
-        if doc.generation != generation || !same_state(&doc.snapshot, &snap) {
-            return Err(STALE.to_owned());
-        }
-        Ok((snap, f.target.path.clone(), f.epoch()))
-    }
-
-    fn follow_say(&mut self, why: String) -> Task<Msg> {
-        if let Some(f) = self.follow.as_mut() {
-            f.act.notice = Some(why);
-        }
-        Task::none()
-    }
-
     fn follow_op(&mut self, generation: u64, req: OpRequest) -> Task<Msg> {
-        let (snap, path, epoch) = match self.fresh(generation) {
+        let (snap, path, epoch) = match self.session_state.fresh(generation) {
             Ok(v) => v,
-            Err(why) => return self.follow_say(why),
+            Err(why) => return self.session_state.follow_say(why),
         };
         let policy = self.model.policy();
-        if let Some(f) = self.follow.as_mut() {
+        if let Some(f) = self.session_state.follow.as_mut() {
             f.act.busy = true;
             f.act.notice = None;
             f.act.said = None;
@@ -198,7 +190,12 @@ impl RepoView {
     }
 
     pub(super) fn follow_apply(&mut self, epoch: u64, msg: model::Msg) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut().filter(|f| f.epoch() == epoch) else {
+        let Some(f) = self
+            .session_state
+            .follow
+            .as_mut()
+            .filter(|f| f.epoch() == epoch)
+        else {
             return Task::none();
         };
         let fx = f.model.update(msg);
@@ -215,7 +212,12 @@ impl RepoView {
     }
 
     pub(super) fn follow_editor(&mut self, epoch: u64, action: text_editor::Action) -> Task<Msg> {
-        let Some(f) = self.follow.as_mut().filter(|f| f.epoch() == epoch) else {
+        let Some(f) = self
+            .session_state
+            .follow
+            .as_mut()
+            .filter(|f| f.epoch() == epoch)
+        else {
             return Task::none();
         };
         let edit = action.is_edit();
@@ -229,8 +231,8 @@ impl RepoView {
     }
 
     pub(super) fn follow_branches(&mut self) -> Task<Msg> {
-        match self.follow.as_ref() {
-            Some(f) if self.model.branches.get().is_some() => {
+        match self.session_state.follow.as_ref() {
+            Some(f) if self.model.branch_state.branches.get().is_some() => {
                 self.follow_apply(f.epoch(), model::Msg::TasksChanged)
             }
             _ => Task::none(),
@@ -253,7 +255,7 @@ impl RepoView {
                 },
             ),
             Effect::PushMr(work) => {
-                let runners = self.runners.clone();
+                let runners = self.env.runners.clone();
                 self.jobs().with_session(
                     move |s| jobs::push_mr_in(s, &at, &runners, &work),
                     move |r| back(M::MrEnd(Box::new(r.unwrap_or_else(mr_died)))),
@@ -261,7 +263,7 @@ impl RepoView {
             }
             Effect::LoadBranches(snap, read) => {
                 let g = snap.generation;
-                match self.model.branches.get() {
+                match self.model.branch_state.branches.get() {
                     Some(d) => {
                         let mut d = (**d).clone();
                         d.read = read;
@@ -272,7 +274,7 @@ impl RepoView {
             }
             Effect::OpenUrl(url) => self.effect(Effect::OpenUrl(url)),
             Effect::Generate(kind) => {
-                let tab = self.follow.as_ref().map(|f| f.target.tab);
+                let tab = self.session_state.follow.as_ref().map(|f| f.target.tab);
                 self.generate_task(tab, kind, back)
             }
             _ => Task::none(),
@@ -310,6 +312,28 @@ impl RepoView {
             col = col.push(say(l, "running…", l.ink_muted()));
         }
         col.into()
+    }
+}
+
+impl SessionState {
+    fn fresh(&self, generation: u64) -> Result<(Arc<Snapshot>, PathBuf, u64), String> {
+        let f = self.follow.as_ref().ok_or(STALE)?;
+        if f.act.busy || f.model.panel().is_some_and(|p| p.running) {
+            return Err(BUSY.to_owned());
+        }
+        let doc = f.doc.as_ref().ok_or(STALE)?;
+        let snap = f.latest().ok_or(STALE)?;
+        if doc.generation != generation || !same_state(&doc.snapshot, &snap) {
+            return Err(STALE.to_owned());
+        }
+        Ok((snap, f.target.path.clone(), f.epoch()))
+    }
+
+    fn follow_say(&mut self, why: String) -> Task<Msg> {
+        if let Some(f) = self.follow.as_mut() {
+            f.act.notice = Some(why);
+        }
+        Task::none()
     }
 }
 

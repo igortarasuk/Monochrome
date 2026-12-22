@@ -3,7 +3,7 @@ use mono_agents::forge::{Pipeline, StageStatus, Status};
 use mono_git::state::HeadState;
 
 use super::panels::STALE;
-use super::{Effect, RepoModel};
+use super::{Effect, RemoteState, RepoModel};
 use crate::theme;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,13 +109,33 @@ impl RepoModel {
         let HeadState::OnBranch { name } = &self.snapshot.as_ref()?.head else {
             return None;
         };
-        self.pipeline.as_ref().filter(|(_, p)| p.branch == *name)
+        self.remote
+            .pipeline
+            .as_ref()
+            .filter(|(_, p)| p.branch == *name)
     }
 
     pub(crate) fn ci_open(&self) -> bool {
-        self.ci_open && self.pipeline().is_some()
+        self.remote.ci_open && self.pipeline().is_some()
     }
 
+    pub(super) fn toggle_ci(&mut self) {
+        self.remote.ci_open = !self.ci_open() && self.pipeline().is_some();
+    }
+
+    pub(super) fn open_ci(&mut self, generation: u64, url: String) -> Vec<Effect> {
+        let known = self.pipeline().is_some_and(|(g, p)| {
+            *g == generation && (p.url == url || p.jobs.iter().any(|j| j.url == url))
+        });
+        if !known {
+            self.set_notice(STALE);
+            return Vec::new();
+        }
+        self.open_url(url)
+    }
+}
+
+impl RemoteState {
     pub(super) fn set_pipeline(&mut self, entry: Option<(u64, Pipeline)>) {
         match entry {
             None => {
@@ -135,21 +155,6 @@ impl RepoModel {
         if !self.ci_folded.remove(&stage) {
             self.ci_folded.insert(stage);
         }
-    }
-
-    pub(super) fn toggle_ci(&mut self) {
-        self.ci_open = !self.ci_open() && self.pipeline().is_some();
-    }
-
-    pub(super) fn open_ci(&mut self, generation: u64, url: String) -> Vec<Effect> {
-        let known = self.pipeline().is_some_and(|(g, p)| {
-            *g == generation && (p.url == url || p.jobs.iter().any(|j| j.url == url))
-        });
-        if !known {
-            self.set_notice(STALE);
-            return Vec::new();
-        }
-        self.open_url(url)
     }
 }
 

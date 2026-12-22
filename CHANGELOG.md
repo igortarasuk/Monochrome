@@ -8,6 +8,16 @@ a minor release can contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The log names every sudden move of a list: from where, to where, and what asked for it.
+- Settings → Sync can unlink a profile: the service stops, the server revokes the device, and its key
+  and queue are removed. Sessions, memory and notes stay.
+
+### Fixed
+
+- An agent writing in another open project no longer scrolls the transcript on screen.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

@@ -1,11 +1,13 @@
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Instant;
 
 use iced::advanced::widget::{self, Operation, Tree, operation::Scrollable, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::widget::scrollable::{AbsoluteOffset, Viewport};
 use iced::widget::{column, keyed_column, space};
 use iced::{Element, Event, Length, Rectangle, Size, Task, Vector};
+use mono_core::domain::RepoId;
 
 #[allow(
     clippy::cast_precision_loss,
@@ -145,7 +147,8 @@ enum Follow {
 
 #[derive(Debug, Clone)]
 pub(crate) struct VirtualList {
-    id: &'static str,
+    id: widget::Id,
+    asked: Option<Instant>,
     row_h: f32,
     scale: Option<Follow>,
     offset: f32,
@@ -181,7 +184,8 @@ impl VirtualList {
 
     fn with(id: &'static str, row_h: f32, scale: Option<Follow>) -> Self {
         Self {
-            id,
+            id: widget::Id::new(id),
+            asked: None,
             row_h,
             scale,
             offset: 0.0,
@@ -192,6 +196,16 @@ impl VirtualList {
             barred: false,
             track_width: false,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn of_project(mut self, name: &'static str, project: RepoId) -> Self {
+        self.id = widget::Id::from(format!("{name}-{}", project.0));
+        self
+    }
+
+    pub(crate) fn id(&self) -> &widget::Id {
+        &self.id
     }
 
     #[must_use]
@@ -221,7 +235,7 @@ impl VirtualList {
         self.width = None;
         self.offset = 0.0;
         iced::widget::operation::scroll_to(
-            self.id,
+            self.id.clone(),
             AbsoluteOffset {
                 x: None,
                 y: Some(0.0),
@@ -310,7 +324,7 @@ impl VirtualList {
 
     pub(crate) fn restore<M: Send + 'static>(&self) -> Task<M> {
         iced::widget::operation::scroll_to(
-            self.id,
+            self.id.clone(),
             AbsoluteOffset {
                 x: None,
                 y: Some(self.offset),
@@ -321,7 +335,7 @@ impl VirtualList {
     pub(crate) fn scroll_to_row<M: Send + 'static>(&mut self, ix: usize, n: usize) -> Task<M> {
         self.offset = offset_for_row(ix, self.height(), n, self.row_height());
         iced::widget::operation::scroll_to(
-            self.id,
+            self.id.clone(),
             AbsoluteOffset {
                 x: None,
                 y: Some(self.offset),
@@ -361,7 +375,7 @@ impl VirtualList {
         };
         self.offset = want.clamp(0.0, (total - view).max(0.0));
         iced::widget::operation::scroll_to(
-            self.id,
+            self.id.clone(),
             AbsoluteOffset {
                 x: None,
                 y: Some(self.offset),
@@ -410,8 +424,9 @@ impl VirtualList {
 
     fn set_offset<M: Send + 'static>(&mut self, offset: f32) -> Task<M> {
         self.offset = offset;
+        self.asked = Some(Instant::now());
         iced::widget::operation::scroll_to(
-            self.id,
+            self.id.clone(),
             AbsoluteOffset {
                 x: None,
                 y: Some(self.offset),
@@ -487,13 +502,15 @@ impl VirtualList {
             rows,
             space().height(below)
         ])
-        .id(self.id)
+        .id(self.id.clone())
         .on_scroll(move |v| report(v.into()))
         .width(Length::Fill)
         .height(Length::Fill);
         Element::new(Watched {
             content: list.into(),
-            id: self.id,
+            id: self.id.clone(),
+            want: self.offset,
+            asked: self.asked,
             on_scroll,
             built: above..total - below,
             content_h: total,
@@ -503,9 +520,20 @@ impl VirtualList {
     }
 }
 
+pub(crate) fn leaps(from: f32, to: f32, height: f32) -> bool {
+    (from - to).abs() > height / 2.0
+}
+
+fn strayed(want: f32, port: Port) -> Option<f32> {
+    let want = want.clamp(0.0, (port.content - port.height).max(0.0));
+    leaps(want, port.offset, port.height).then_some(want)
+}
+
 struct Watched<'a, M> {
     content: Element<'a, M>,
-    id: &'static str,
+    id: widget::Id,
+    want: f32,
+    asked: Option<Instant>,
     on_scroll: Rc<dyn Fn(Port) -> M + 'a>,
     built: Range<f32>,
     content_h: f32,
@@ -514,7 +542,7 @@ struct Watched<'a, M> {
 }
 
 struct Probe {
-    id: &'static str,
+    id: widget::Id,
     found: Option<Port>,
 }
 
@@ -531,7 +559,7 @@ impl Operation for Probe {
         translation: Vector,
         _state: &mut dyn Scrollable,
     ) {
-        if id == Some(&widget::Id::new(self.id)) {
+        if id == Some(&self.id) {
             self.found = Some(Port {
                 offset: translation.y,
                 height: bounds.height,
@@ -593,13 +621,24 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Watched<'_, M> {
             return;
         }
         let mut probe = Probe {
-            id: self.id,
+            id: self.id.clone(),
             found: None,
         };
         self.content
             .as_widget_mut()
             .operate(tree, layout, renderer, &mut probe);
         let Some(port) = probe.found else { return };
+        if let Some(want) = strayed(self.want, port) {
+            tracing::info!(
+                list = ?self.id,
+                from = want,
+                to = port.offset,
+                height = port.height,
+                content = port.content,
+                asked_ms_ago = ?self.asked.map(|t| t.elapsed().as_millis()),
+                "a list moved without input"
+            );
+        }
         let bottom = (port.offset + port.height).min(self.content_h);
         let covered = port.offset >= self.built.start - 0.5 && bottom <= self.built.end + 0.5;
         let resized = self.track_width && self.width.is_none_or(|w| (w - port.width).abs() > 0.5);
@@ -674,6 +713,17 @@ mod tests {
             width: 300.0,
             content: 0.0,
         }
+    }
+
+    #[test]
+    fn only_a_leap_from_the_wanted_offset_counts_as_a_stray_move() {
+        let at = |offset| Port {
+            content: 1000.0,
+            ..port(offset, 200.0)
+        };
+        assert_eq!(strayed(f32::MAX, at(800.0)), None, "the end is where asked");
+        assert_eq!(strayed(800.0, at(740.0)), None, "a few rows");
+        assert_eq!(strayed(800.0, at(0.0)), Some(800.0), "reset to the start");
     }
 
     #[test]

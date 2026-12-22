@@ -2,20 +2,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use mono_agents::harness::{Profile, Recorder, SessionEvent};
+use mono_agents::harness::SessionEvent;
 use mono_core::domain::SessionId;
 
 use super::approval::decided;
-use super::{
-    ApprovalCard, Effect, Header, LEASE_LOST, Lookup, QuestionAsk, RunState, TabId, WORDS_MAX,
-    about_line,
-};
+use super::asks::Asks;
+use super::knobs::Knobs;
+use super::origin::Origin;
+use super::page_layout::PageLayout;
+use super::wire::Wire;
+use super::{Effect, Header, LEASE_LOST, Lookup, RunState, TabId, WORDS_MAX, about_line};
 
 use crate::kit::activity::Mark;
 use crate::kit::avatar;
-use crate::views::session::agent::{AgentLink, OwnWorktree, Paused};
 use crate::views::session::choice::{Choice, Knob};
-use crate::views::session::transcript::{self, Laid, Transcript};
+use crate::views::session::transcript::{self, Transcript};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ModeBefore(pub(super) Option<String>);
@@ -25,48 +26,18 @@ pub(crate) struct AgentTab {
     pub(super) unseen: bool,
     pub(crate) header: Header,
     pub(crate) transcript: Transcript,
-    pub(crate) laid: Arc<Laid>,
-    pub(super) laid_rev: u64,
-    pub(super) rev: u64,
-    pub(super) laying: Option<u64>,
-    pub(crate) cols: usize,
-    pub(super) link: Option<AgentLink>,
+    pub(crate) page: PageLayout,
+    pub(crate) wire: Wire,
     pub(crate) state: RunState,
-    pub(super) seq: u64,
-    pub(crate) approval: std::collections::VecDeque<ApprovalCard>,
-    pub(crate) resolve: bool,
+    pub(crate) asks: Asks,
+    pub(crate) origin: Origin,
     pub(crate) fresh: bool,
-    pub(crate) branch: Option<String>,
-    pub(crate) spawn_model: Option<String>,
-    pub(crate) profile: Option<String>,
-    pub(crate) launch_profile: Option<Profile>,
-    pub(crate) resume_id: Option<String>,
-    pub(crate) cwd: Option<PathBuf>,
-    pub(crate) gone: Option<PathBuf>,
-    pub(super) pid: Option<u32>,
     pub(crate) commands: Vec<String>,
-    pub(super) run: u64,
-    pub(super) launch: u64,
-    pub(crate) choice: Choice,
-    pub(crate) picked: bool,
-    pub(super) asked: Choice,
-    pub(super) launched: Choice,
-    pub(super) first: Choice,
-    pub(crate) reported: Choice,
+    pub(crate) knobs: Knobs,
     pub(super) messaged: bool,
     pub(super) learn_due: bool,
     pub(crate) session: Option<SessionId>,
-    pub(super) recorder: Option<Recorder>,
-    pub(crate) worktree: Option<OwnWorktree>,
-    pub(super) adopted: bool,
     pub(super) sent_about: Option<String>,
-    pub(crate) waiting: Option<(u64, Box<Paused>)>,
-    pub(super) answering: std::collections::VecDeque<(ApprovalCard, bool)>,
-    pub(super) mode_before: Option<ModeBefore>,
-    pub(crate) fork: bool,
-    pub(crate) questions: std::collections::HashMap<String, QuestionAsk>,
-    pub(crate) picks: Vec<String>,
-    pub(crate) typed: String,
     pub(crate) cache: Option<mono_agents::audit::CacheState>,
     pub(crate) lost: Option<String>,
     pub(crate) refused: Option<String>,
@@ -78,58 +49,61 @@ impl AgentTab {
             unseen: false,
             header: Header::default(),
             transcript: Transcript::default(),
-            laid: Arc::default(),
-            laid_rev: 0,
-            rev: 0,
-            laying: None,
-            cols: transcript::DEFAULT_COLS,
-            link: None,
+            page: PageLayout {
+                laid: Arc::default(),
+                laid_rev: 0,
+                rev: 0,
+                laying: None,
+                cols: transcript::DEFAULT_COLS,
+            },
+            wire: Wire {
+                link: None,
+                launch: 0,
+                seq: 0,
+                pid: None,
+                run: 0,
+                recorder: None,
+            },
             state: RunState::Starting,
-            launch: 0,
-            seq: 0,
-            approval: std::collections::VecDeque::new(),
-            questions: std::collections::HashMap::new(),
-            picks: Vec::new(),
-            typed: String::new(),
+            asks: Asks {
+                approval: std::collections::VecDeque::new(),
+                questions: std::collections::HashMap::new(),
+                picks: Vec::new(),
+                typed: String::new(),
+                waiting: None,
+                answering: std::collections::VecDeque::new(),
+            },
             cache: None,
             lost: None,
             refused: None,
-            resolve,
+            origin: Origin {
+                resolve,
+                branch: None,
+                spawn_model: None,
+                profile: None,
+                launch_profile: None,
+                resume_id: None,
+                cwd: None,
+                gone: None,
+                worktree: None,
+                adopted: false,
+                fork: false,
+            },
             fresh: false,
-            branch: None,
-            spawn_model: None,
-            profile: None,
-            launch_profile: None,
-            resume_id: None,
-            cwd: None,
-            gone: None,
-            pid: None,
             commands: Vec::new(),
-            run: 0,
-            choice: Choice::default(),
-            picked: false,
-            asked: Choice::default(),
-            launched: Choice::default(),
-            first: Choice::default(),
-            reported: Choice::default(),
+            knobs: Knobs {
+                choice: Choice::default(),
+                picked: false,
+                asked: Choice::default(),
+                launched: Choice::default(),
+                first: Choice::default(),
+                reported: Choice::default(),
+                mode_before: None,
+            },
             messaged: false,
             learn_due: false,
             session: None,
-            recorder: None,
-            worktree: None,
-            adopted: false,
             sent_about: None,
-            waiting: None,
-            answering: std::collections::VecDeque::new(),
-            mode_before: None,
-            fork: false,
-        }
-    }
-
-    pub(crate) fn work_branch(&self) -> Option<String> {
-        match &self.worktree {
-            Some(w) => w.branch.clone().or_else(|| Some("detached".into())),
-            None => self.branch.clone(),
         }
     }
 
@@ -141,8 +115,8 @@ impl AgentTab {
     pub(crate) fn avatar_state(&self) -> avatar::State {
         use avatar::State;
         match &self.state {
-            RunState::Running if self.question_pending() => State::Question,
-            RunState::Running if self.asking() => State::Waiting,
+            RunState::Running if self.asks.question_pending() => State::Question,
+            RunState::Running if self.asks.asking() => State::Waiting,
             RunState::Starting | RunState::Running => State::Working,
             RunState::Done(true) if self.unseen => State::Done,
             RunState::Done(true) => State::Idle,
@@ -172,8 +146,8 @@ impl AgentTab {
         }
         let (mark, words) = match &self.state {
             RunState::Starting => (Mark::Thinking, "starting…"),
-            RunState::Running if self.question_pending() => (Mark::Question, "Question"),
-            RunState::Running if self.asking() => (Mark::Waiting, "waiting for you"),
+            RunState::Running if self.asks.question_pending() => (Mark::Question, "Question"),
+            RunState::Running if self.asks.asking() => (Mark::Waiting, "waiting for you"),
             RunState::Running => match self.transcript.running() {
                 Some((name, what)) => {
                     let words = format!("{name} {what}");
@@ -206,24 +180,14 @@ impl AgentTab {
             return false;
         }
         let live =
-            self.link.is_some() && matches!(self.state, RunState::Running | RunState::Done(_));
-        (live && !self.asking()) || self.resumable()
-    }
-
-    pub(crate) fn question_pending(&self) -> bool {
-        self.approval
-            .front()
-            .is_some_and(|c| self.questions.contains_key(&c.request_id))
-    }
-
-    pub(crate) fn asking(&self) -> bool {
-        !self.approval.is_empty() || !self.answering.is_empty()
+            self.wire.link.is_some() && matches!(self.state, RunState::Running | RunState::Done(_));
+        (live && !self.asks.asking()) || self.resumable()
     }
 
     pub(super) fn drop_asks(&mut self, id: TabId) -> (bool, Vec<Effect>) {
-        let had = self.asking();
-        let front = self.approval.front().map(|c| c.request_id.clone());
-        self.approval.retain(|c| match &c.gate {
+        let had = self.asks.asking();
+        let front = self.asks.approval.front().map(|c| c.request_id.clone());
+        self.asks.approval.retain(|c| match &c.gate {
             Some(g) if !g.own => true,
             Some(g) => {
                 g.end_run();
@@ -231,14 +195,14 @@ impl AgentTab {
             }
             None => false,
         });
-        if let Some(c) = self.approval.front_mut()
+        if let Some(c) = self.asks.approval.front_mut()
             && Some(&c.request_id) != front.as_ref()
         {
             c.front_since = Some(Instant::now());
         }
         self.transcript.close_asks();
-        self.questions.clear();
-        let lost = self.answering.drain(..);
+        self.asks.questions.clear();
+        let lost = self.asks.answering.drain(..);
         let fx = lost.map(|(c, allowed)| decided(id, c, allowed, false));
         (had, fx.collect())
     }
@@ -249,33 +213,26 @@ impl AgentTab {
             RunState::Done(_) | RunState::Stopped | RunState::Failed(_) | RunState::Refused(_)
         );
         ended
-            && self.link.is_none()
-            && self.waiting.is_none()
-            && self.resume_id.is_some()
-            && self.gone.is_none()
-    }
-
-    pub(crate) fn resume_cwd(&self, root: &std::path::Path) -> Result<PathBuf, &'static str> {
-        if self.gone.is_some() {
-            return Err(crate::views::session::agent::WORKTREE_DELETED);
-        }
-        Ok(self.cwd.clone().unwrap_or_else(|| root.to_owned()))
+            && self.wire.link.is_none()
+            && self.asks.waiting.is_none()
+            && self.origin.resume_id.is_some()
+            && self.origin.gone.is_none()
     }
 
     pub(super) fn live(&self) -> bool {
-        self.link.is_some() && matches!(self.state, RunState::Running | RunState::Done(_))
+        self.wire.link.is_some() && matches!(self.state, RunState::Running | RunState::Done(_))
     }
 
     pub(super) fn catch_up(&mut self) {
-        let Some(link) = self.link.as_ref().filter(|_| self.live()) else {
+        let Some(link) = self.wire.link.as_ref().filter(|_| self.live()) else {
             return;
         };
-        for c in self.choice.changes(&self.asked) {
+        for c in self.knobs.choice.changes(&self.knobs.asked) {
             link.control(c.clone());
             if matches!(c, mono_agents::harness::Change::Mode(_)) {
-                self.mode_before = Some(ModeBefore(self.asked.mode.clone()));
+                self.knobs.mode_before = Some(ModeBefore(self.knobs.asked.mode.clone()));
             }
-            self.asked.apply(&c);
+            self.knobs.asked.apply(&c);
         }
     }
 
@@ -288,21 +245,22 @@ impl AgentTab {
         } = e
         {
             for (k, v) in [(Knob::Model, model), (Knob::Mode, mode)] {
-                if self.first.get(k).is_none() && !v.is_empty() {
-                    self.first.set(k, Some(v.clone()));
+                if self.knobs.first.get(k).is_none() && !v.is_empty() {
+                    self.knobs.first.set(k, Some(v.clone()));
                 }
                 let launch = self
+                    .knobs
                     .first
                     .get(k)
                     .map(|f| crate::views::session::choice::canon(k, f));
-                let picked = self.choice.get(k) != self.launched.get(k);
+                let picked = self.knobs.choice.get(k) != self.knobs.launched.get(k);
                 let repeat = picked && launch == Some(crate::views::session::choice::canon(k, v));
                 let kept = !v.is_empty() && !repeat;
-                self.reported.set(k, kept.then(|| v.clone()));
+                self.knobs.reported.set(k, kept.then(|| v.clone()));
             }
             if mono_agents::harness::is_conversation_id(session) {
-                self.resume_id = Some(session.clone());
-                self.fork = false;
+                self.origin.resume_id = Some(session.clone());
+                self.origin.fork = false;
             }
             if !commands.is_empty() {
                 self.commands.clone_from(commands);
@@ -311,12 +269,45 @@ impl AgentTab {
         self.header.absorb(e);
     }
 
-    pub(crate) fn unasked(&self, k: Knob) -> bool {
-        self.asked.get(k).is_none() && self.choice.get(k).is_none()
+    pub(crate) fn model_name(&self) -> Option<&str> {
+        self.header
+            .model
+            .as_deref()
+            .or(self.origin.spawn_model.as_deref())
+    }
+}
+
+impl Origin {
+    pub(crate) fn work_branch(&self) -> Option<String> {
+        match &self.worktree {
+            Some(w) => w.branch.clone().or_else(|| Some("detached".into())),
+            None => self.branch.clone(),
+        }
     }
 
-    pub(crate) fn run_no(&self) -> u64 {
-        self.run
+    pub(crate) fn resume_cwd(&self, root: &std::path::Path) -> Result<PathBuf, &'static str> {
+        if self.gone.is_some() {
+            return Err(crate::views::session::agent::WORKTREE_DELETED);
+        }
+        Ok(self.cwd.clone().unwrap_or_else(|| root.to_owned()))
+    }
+}
+
+impl Asks {
+    pub(crate) fn question_pending(&self) -> bool {
+        self.approval
+            .front()
+            .is_some_and(|c| self.questions.contains_key(&c.request_id))
+    }
+
+    pub(crate) fn asking(&self) -> bool {
+        !self.approval.is_empty() || !self.answering.is_empty()
+    }
+}
+
+impl Knobs {
+    pub(crate) fn unasked(&self, k: Knob) -> bool {
+        self.asked.get(k).is_none() && self.choice.get(k).is_none()
     }
 
     pub(crate) fn knobs(&self) -> Vec<(Knob, String)> {
@@ -333,8 +324,10 @@ impl AgentTab {
             })
             .collect()
     }
+}
 
-    pub(crate) fn model_name(&self) -> Option<&str> {
-        self.header.model.as_deref().or(self.spawn_model.as_deref())
+impl Wire {
+    pub(crate) fn run_no(&self) -> u64 {
+        self.run
     }
 }

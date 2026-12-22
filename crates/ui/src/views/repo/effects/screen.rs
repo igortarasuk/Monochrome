@@ -18,7 +18,7 @@ impl RepoView {
             Focus::Search(field) => focus_on(search_view::field_id(field)),
             Focus::Finder => {
                 self.finder_opened += 1;
-                let top = self.finder_list.set_source(self.finder_opened);
+                let top = self.lists.finder.set_source(self.finder_opened);
                 top.chain(focus_on(search_view::FINDER_BOX_ID))
             }
         }
@@ -30,12 +30,12 @@ impl RepoView {
             .shown()
             .map(|s| self.diff_extras(&s))
             .unwrap_or_default();
-        self.diff_list.scroll_to_sparse(row, n, &extra)
+        self.lists.diff.scroll_to_sparse(row, n, &extra)
     }
 
     pub(super) fn reveal_search(&mut self, row: usize) -> Task<Msg> {
         let n = self.model.search.rows().len();
-        self.search_list.reveal(row, n)
+        self.lists.search.reveal(row, n)
     }
 
     pub(super) fn copy_path(&self, rel: &str) -> Task<Msg> {

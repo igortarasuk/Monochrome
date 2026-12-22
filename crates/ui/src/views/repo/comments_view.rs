@@ -12,7 +12,7 @@ use super::diff_view::{BAR_W, Ctx, LINE_REL};
 use super::model::{
     self, CommentCard, ENDED, NOTHING_TO_SEND, Review, ReviewDoc, ReviewMsg, Target,
 };
-use super::{Msg, NO_W, RepoView};
+use super::{DiffPane, Msg, NO_W, RepoView};
 use crate::icons::ui::Ui;
 use crate::kit;
 use crate::layout::elide_to;
@@ -223,11 +223,11 @@ impl RepoView {
         self.refresh_wraps();
         let l = self.look;
         let Some((r, doc)) = self.model.review_shown() else {
-            self.cards = Cards::default();
+            self.diff_pane.cards = Cards::default();
             return;
         };
-        let mode = self.model.mode();
-        let width = self.diff_list.width();
+        let mode = self.model.diff_state.mode();
+        let width = self.lists.diff.width();
         let key = Key {
             doc: Arc::as_ptr(doc) as usize,
             mode,
@@ -236,11 +236,11 @@ impl RepoView {
             mono: l.mono.to_bits(),
             editing: r.draft.as_ref().map(|d| d.seq),
         };
-        if self.cards.key.as_ref() == Some(&key) {
+        if self.diff_pane.cards.key.as_ref() == Some(&key) {
             return;
         }
         let laid = lay(l, width.unwrap_or_else(|| boot_width(l)), mode, doc, r);
-        self.cards = Cards {
+        self.diff_pane.cards = Cards {
             key: Some(key),
             laid,
         };
@@ -252,7 +252,12 @@ impl RepoView {
             .extras()
             .filter_map(|(pos, e)| match e {
                 Entry::Card(k) => {
-                    let h = self.cards.laid.get(k).map_or(fallback, |x| x.height);
+                    let h = self
+                        .diff_pane
+                        .cards
+                        .laid
+                        .get(k)
+                        .map_or(fallback, |x| x.height);
                     Some((pos, h))
                 }
                 Entry::Note | Entry::Row(_) => None,
@@ -266,8 +271,8 @@ impl RepoView {
         let (Some((r, doc)), Some((session, pair))) = (self.model.review_shown(), c.review) else {
             return space().into();
         };
-        let width = self.diff_list.width().unwrap_or_else(|| boot_width(l));
-        let laid = self.cards.laid.get(k);
+        let width = self.lists.diff.width().unwrap_or_else(|| boot_width(l));
+        let laid = self.diff_pane.cards.laid.get(k);
         let height = laid.map_or_else(|| editing_height(l), |x| x.height);
         let (side, inner) = if let Some(card) = doc.comments.get(k) {
             let edited = r
@@ -275,7 +280,7 @@ impl RepoView {
                 .as_ref()
                 .is_some_and(|d| d.target == Target::Edit(card.comment.id));
             let inner = if edited {
-                self.editing_card(l, session, pair)
+                self.diff_pane.editing_card(l, session, pair)
             } else {
                 let lines = laid.map_or(&[][..], |x| x.lines.as_slice());
                 comment_card(l, card, lines, (session, pair), width, c.mode)
@@ -285,7 +290,7 @@ impl RepoView {
             let Some(Target::New(n)) = r.draft.as_ref().map(|d| &d.target) else {
                 return space().into();
             };
-            (n.side, self.editing_card(l, session, pair))
+            (n.side, self.diff_pane.editing_card(l, session, pair))
         };
         let (left, w) = card_box(c.mode, side, width, l);
         let placed = row![space().width(left), container(inner).width(w)];
@@ -295,27 +300,6 @@ impl RepoView {
             .width(Length::Fill)
             .clip(true)
             .into()
-    }
-
-    fn editing_card(&self, l: Look, session: SessionId, pair: (u64, u64)) -> Element<'_, Msg> {
-        let area = kit::input::area(l, &self.comment_box, &PLACEHOLDER, AREA_ROWS)
-            .id(COMMENT_ID)
-            .key_binding(move |kp| comment_keys(session, pair, kp))
-            .on_action(Msg::CommentBox);
-        let review = |m| -> Msg { model::Msg::Review(m).into() };
-        let buttons = row![
-            space::horizontal(),
-            kit::button::ghost(l, "Cancel", Some(review(ReviewMsg::CancelDraft(session)))),
-            kit::button::secondary(
-                l,
-                "Save",
-                Some(review(ReviewMsg::SaveDraft { session, pair }))
-            ),
-        ]
-        .spacing(GAP)
-        .height(l.ctrl())
-        .align_y(iced::alignment::Vertical::Center);
-        kit::card::card(l, column![area, buttons].spacing(GAP))
     }
 
     pub(super) fn outdated_note<'a>(&self, l: Look) -> Element<'a, Msg> {
@@ -350,7 +334,11 @@ impl RepoView {
         doc: &ReviewDoc,
     ) -> Element<'a, Msg> {
         let (n, out) = (doc.comments.len(), doc.outdated());
-        let wide = self.diff_list.width().is_some_and(|w| w >= l.ui * WIDE_EMS);
+        let wide = self
+            .lists
+            .diff
+            .width()
+            .is_some_and(|w| w >= l.ui * WIDE_EMS);
         let label = count_label(n, out, wide);
         let next = (n > 0).then_some(Msg::NextComment);
         let chat = kit::button::tool_count(l, Ui::ChatCircle, label, "Next comment".into(), next);
@@ -380,7 +368,7 @@ impl RepoView {
         };
         let extra = self.diff_extras(&shown);
         let n = shown.count();
-        let top = self.diff_list.visible_sparse(n, &extra).start;
+        let top = self.lists.diff.visible_sparse(n, &extra).start;
         let cards: Vec<usize> = shown
             .extras()
             .filter(|(_, e)| matches!(e, Entry::Card(_)))
@@ -389,19 +377,19 @@ impl RepoView {
         let Some(&to) = cards.iter().find(|p| **p > top).or(cards.first()) else {
             return Task::none();
         };
-        self.diff_list.scroll_to_sparse(to, n, &extra)
+        self.lists.diff.scroll_to_sparse(to, n, &extra)
     }
 
     pub(super) fn comment_box(&mut self, action: text_editor::Action) -> Task<Msg> {
         let edit = action.is_edit();
-        self.comment_box.perform(action);
-        let Some(super::diff::DiffKey::Session(session)) = self.model.selection else {
+        self.diff_pane.comment_box.perform(action);
+        let Some(super::diff::DiffKey::Session(session)) = self.model.diff_state.selection else {
             return Task::none();
         };
         if !edit {
             return Task::none();
         }
-        let text = self.comment_box.text();
+        let text = self.diff_pane.comment_box.text();
         self.apply(model::Msg::Review(ReviewMsg::DraftText { session, text }))
     }
 
@@ -412,12 +400,12 @@ impl RepoView {
             .and_then(|(r, _)| r.draft.as_ref())
             .map(|d| (d.seq, d.text.clone()));
         let seq = draft.as_ref().map(|d| d.0);
-        if seq == self.box_seq {
+        if seq == self.diff_pane.box_seq {
             return Task::none();
         }
-        self.box_seq = seq;
+        self.diff_pane.box_seq = seq;
         let text = draft.map(|d| d.1).unwrap_or_default();
-        self.comment_box = text_editor::Content::with_text(&text);
+        self.diff_pane.comment_box = text_editor::Content::with_text(&text);
         self.refresh_cards();
         self.reveal_draft()
     }
@@ -442,7 +430,7 @@ impl RepoView {
             return Task::none();
         };
         let extra = self.diff_extras(&shown);
-        self.diff_list.reveal_sparse(pos, shown.count(), &extra)
+        self.lists.diff.reveal_sparse(pos, shown.count(), &extra)
     }
 
     pub(super) fn send_comments(
@@ -490,6 +478,29 @@ impl RepoView {
             move |s| super::jobs::comment(s, session, act, &doc),
             move |r| done(r.unwrap_or_else(super::died)),
         )
+    }
+}
+
+impl DiffPane {
+    fn editing_card(&self, l: Look, session: SessionId, pair: (u64, u64)) -> Element<'_, Msg> {
+        let area = kit::input::area(l, &self.comment_box, &PLACEHOLDER, AREA_ROWS)
+            .id(COMMENT_ID)
+            .key_binding(move |kp| comment_keys(session, pair, kp))
+            .on_action(Msg::CommentBox);
+        let review = |m| -> Msg { model::Msg::Review(m).into() };
+        let buttons = row![
+            space::horizontal(),
+            kit::button::ghost(l, "Cancel", Some(review(ReviewMsg::CancelDraft(session)))),
+            kit::button::secondary(
+                l,
+                "Save",
+                Some(review(ReviewMsg::SaveDraft { session, pair }))
+            ),
+        ]
+        .spacing(GAP)
+        .height(l.ctrl())
+        .align_y(iced::alignment::Vertical::Center);
+        kit::card::card(l, column![area, buttons].spacing(GAP))
     }
 }
 

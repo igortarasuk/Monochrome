@@ -31,5 +31,5 @@ fn a_sent_line_starts_its_run_and_other_messages_reach_the_model() {
     ))));
     assert_eq!(app.quick.model.picked, Some(a));
     let _ = app.update(Message::Quick(QuickMsg::Start(99)));
-    assert!(app.mono_handoff.is_none());
+    assert!(app.carried.mono_handoff.is_none());
 }

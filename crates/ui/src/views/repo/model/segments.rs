@@ -173,13 +173,13 @@ pub(crate) fn menu_items(seg: Segment, m: &EditorModel) -> Vec<Item<Choice, ()>>
 
 impl RepoModel {
     pub(super) fn menu_key(&mut self, key: Key) -> Vec<Effect> {
-        if self.attach_menu.is_some() {
+        if self.branch_state.attach_menu.is_some() {
             return self.attach_key(key);
         }
-        if self.finder.is_some() {
+        if self.finding.finder.is_some() {
             return self.finder_key(key);
         }
-        if self.pop.is_some() {
+        if self.branch_state.pop.is_some() {
             return self.pop_key(key);
         }
         if self.explorer.menu.is_some() {
@@ -188,7 +188,7 @@ impl RepoModel {
         if self.history.menu.is_some() {
             return self.history_menu_key(key);
         }
-        if self.changes_menu.is_some() {
+        if self.changes.changes_menu.is_some() {
             return self.changes_menu_key(key);
         }
         let Some(menu) = &self.menu else {

@@ -47,7 +47,7 @@ impl SessionView {
                 .as_ref()
                 .and_then(|r| r.repo_row.as_ref())
                 .map(|r| r.id),
-            a.and_then(|a| a.cwd.as_deref()),
+            a.and_then(|a| a.origin.cwd.as_deref()),
             ctx.root,
         );
         let entry = mono_agents::audit::sources::engineer_message_with(&audit_ctx, text, images);
@@ -72,7 +72,7 @@ impl SessionView {
                 .as_ref()
                 .and_then(|r| r.repo_row.as_ref())
                 .map(|r| r.id),
-            a.and_then(|a| a.cwd.as_deref()),
+            a.and_then(|a| a.origin.cwd.as_deref()),
             ctx.root,
         );
         let entry = mono_agents::audit::sources::engineer_permission(

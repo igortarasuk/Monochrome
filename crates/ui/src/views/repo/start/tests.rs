@@ -728,7 +728,7 @@ fn the_first_init_line_fills_an_empty_project_and_the_pool_keeps_a_saved_value()
     AgentSettings::choose_mode(&settings, repo, Some("plan")).unwrap();
     AgentSettings::choose_model(&settings, repo, Some("opus")).unwrap();
     let id = v.session_page.model.active.unwrap();
-    let run = v.session_page.model.agent(id).unwrap().run_no();
+    let run = v.session_page.model.agent(id).unwrap().wire.run_no();
     settle(&mut v, vec![init_msg(AUTO, id, run)]);
     assert_eq!(
         v.start.launch().mode.as_deref(),
@@ -801,9 +801,14 @@ fn a_confirmed_fill_then_not_set_is_not_refilled_by_the_next_turn() {
     settle(&mut v, drain(knobs));
     assert_eq!(v.start.launch().mode, None, "memory read not set");
     let id = v.session_page.model.active.unwrap();
-    let run = v.session_page.model.agent(id).unwrap().run_no();
+    let run = v.session_page.model.agent(id).unwrap().wire.run_no();
     assert!(
-        v.session_page.model.agent(id).unwrap().unasked(Knob::Mode),
+        v.session_page
+            .model
+            .agent(id)
+            .unwrap()
+            .knobs
+            .unasked(Knob::Mode),
         "this run asked no mode, so the turn proposes a fill"
     );
     settle(&mut v, vec![init_msg(AUTO, id, run)]);
@@ -858,7 +863,7 @@ fn a_failed_fill_is_tried_again_by_the_next_init_line() {
     assert!(notice.starts_with("not saved:"), "{notice}");
     assert_eq!(saved(), Chosen::default(), "nothing was written");
     let id = v.session_page.model.active.unwrap();
-    let run = v.session_page.model.agent(id).unwrap().run_no();
+    let run = v.session_page.model.agent(id).unwrap().wire.run_no();
     settle(&mut v, vec![init_msg(AUTO, id, run)]);
     let (model, auto) = init_of(AUTO);
     let got = saved();
@@ -912,8 +917,8 @@ fn a_session_pick_or_a_bypass_report_never_becomes_the_project_setting() {
         settle(&mut v, vec![open, RepoMsg::Session(act)]);
     }
     let a = v.session_page.model.agent(id).unwrap();
-    assert_eq!(a.choice.mode.as_deref(), Some("plan"), "picked");
-    let run = a.run_no();
+    assert_eq!(a.knobs.choice.mode.as_deref(), Some("plan"), "picked");
+    let run = a.wire.run_no();
     settle(&mut v, vec![init_msg(AUTO, id, run)]);
     assert_eq!(
         saved(),
@@ -956,14 +961,14 @@ fn a_stored_bypass_session_reopened_under_auto_shows_auto() {
     let a = v.session_page.model.agent(id).unwrap();
     assert!(a.model_name().is_some(), "the replay still names its model");
     let project = v.start.launch().choice();
-    let shown = session::choice::shown(Knob::Mode, &a.choice, &a.reported, &project);
+    let shown = session::choice::shown(Knob::Mode, &a.knobs.choice, &a.knobs.reported, &project);
     assert_eq!(
         (shown.value.as_deref(), shown.source),
         (Some("auto"), session::choice::Source::Project),
         "not the old run's bypass"
     );
     assert_eq!(
-        a.choice.mode.as_deref(),
+        a.knobs.choice.mode.as_deref(),
         Some("auto"),
         "a continue asks for what the chip said"
     );
@@ -987,7 +992,7 @@ fn a_composer_choice_is_stored_and_reaches_the_next_start_and_continue() {
     settle(&mut v, vec![RepoMsg::Session(act)]);
     assert!(v.session_menu_view(Look::DEFAULT).is_none(), "closed");
     let a = v.session_page.model.agent(id).unwrap();
-    assert_eq!(a.choice.effort.as_deref(), Some(level.as_str()));
+    assert_eq!(a.knobs.choice.effort.as_deref(), Some(level.as_str()));
     let settings = Settings::open_at(&dir.path().join("mono.db")).unwrap();
     let repo = v.session.as_ref().unwrap().repo_row.as_ref().unwrap().id;
     let chosen = AgentSettings::chosen(&settings, repo).unwrap();
@@ -1038,7 +1043,7 @@ fn a_conversation_resumes_under_the_profile_it_started_with() {
     settle(&mut v, vec![RepoMsg::Start(Msg::Press)]);
     let id = v.session_page.model.active.unwrap();
     let a = v.session_page.model.agent(id).unwrap();
-    assert_eq!(a.profile.as_deref(), Some("work"));
+    assert_eq!(a.origin.profile.as_deref(), Some("work"));
     let typed = iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Paste(
         Arc::new("go on".into()),
     ));
@@ -1061,7 +1066,7 @@ fn the_session_page_shown_again_puts_its_transcript_back() {
     let rt = runtime();
     let (_dir, mut v, _fake) = opened(&rt);
     settle(&mut v, vec![RepoMsg::Start(Msg::Press)]);
-    assert!(v.session_was_shown);
+    assert!(v.last_shown.session_was_shown);
     let id = v.session_page.model.active.unwrap();
     let port = crate::widgets::virtual_list::Port {
         offset: 40.0,
@@ -1090,14 +1095,14 @@ fn the_session_page_shown_again_puts_its_transcript_back() {
             page,
         ))],
     );
-    assert!(!v.session_was_shown, "another page shows");
+    assert!(!v.last_shown.session_was_shown, "another page shows");
     settle(
         &mut v,
         vec![RepoMsg::Model(crate::views::repo::model::Msg::FocusTab(
             Tab::Session,
         ))],
     );
-    assert!(v.session_was_shown);
+    assert!(v.last_shown.session_was_shown);
     assert_eq!(
         v.session_page.transcript_at(),
         (40.0, false),
@@ -2109,7 +2114,7 @@ fn a_fill_shows_only_once_saved_and_an_older_load_never_hides_it() {
     let older = v.reload_start();
     let older = drain(older);
     let id = v.session_page.model.active.unwrap();
-    let run = v.session_page.model.agent(id).unwrap().run_no();
+    let run = v.session_page.model.agent(id).unwrap().wire.run_no();
     let fx = drain(v.update(init_msg(AUTO, id, run)));
     assert_eq!(saved().mode.as_deref(), Some("auto"), "the pool wrote it");
     assert_eq!(

@@ -5,7 +5,7 @@ use mono_core::layout::splits::Axis;
 use mono_core::syntax::{Lang, detect};
 
 use super::markdown::{self, LinkTo, MdDoc};
-use super::{Doc, Effect, ErrorCard, RepoModel, SplitAct, Tab};
+use super::{Doc, Effect, ErrorCard, RepoModel, SplitAct, Tab, Tabs};
 
 #[derive(Debug, Default)]
 pub(crate) struct Preview {
@@ -144,7 +144,8 @@ impl RepoModel {
                 if file {
                     return self.open_found(&target, 1, 1, false);
                 }
-                self.preview_notice(&rel, format!("{target} is not a file in this repository"));
+                self.previews
+                    .preview_notice(&rel, format!("{target} is not a file in this repository"));
                 Vec::new()
             }
             PreviewMsg::Scrolled { rel, y } => {
@@ -188,11 +189,6 @@ impl RepoModel {
         }
     }
 
-    fn group_holds(&self, group: u32, tab: &Tab) -> bool {
-        let layout = self.tabs.layout();
-        layout.group(group).is_some_and(|g| g.tabs.contains(tab))
-    }
-
     fn open_preview(&mut self, rel: &str, group: u32, split: bool) -> Vec<Effect> {
         if !is_markdown(rel) {
             return Vec::new();
@@ -203,7 +199,7 @@ impl RepoModel {
             return self.activated();
         }
         let file = Tab::File(rel.to_owned());
-        if !self.group_holds(group, &file) {
+        if !self.tabs.group_holds(group, &file) {
             return Vec::new();
         }
         self.tabs.focus_in(group);
@@ -238,7 +234,7 @@ impl RepoModel {
             return self.activated();
         }
         let preview = Tab::Preview(rel.to_owned());
-        if !self.group_holds(group, &preview) {
+        if !self.tabs.group_holds(group, &preview) {
             return Vec::new();
         }
         self.tabs.focus_in(group);
@@ -296,19 +292,14 @@ impl RepoModel {
                 }]
             }
             LinkTo::File(target) => {
-                self.preview_notice(rel, format!("cannot open {target}"));
+                self.previews
+                    .preview_notice(rel, format!("cannot open {target}"));
                 Vec::new()
             }
             LinkTo::Nowhere(why) => {
-                self.preview_notice(rel, why);
+                self.previews.preview_notice(rel, why);
                 Vec::new()
             }
-        }
-    }
-
-    fn preview_notice(&mut self, rel: &str, why: String) {
-        if let Some(p) = self.previews.map.get_mut(rel) {
-            p.notice = Some(why);
         }
     }
 
@@ -346,7 +337,7 @@ impl RepoModel {
             .previews
             .map
             .keys()
-            .filter(|rel| is_markdown(rel) && self.file_open(rel))
+            .filter(|rel| is_markdown(rel) && self.tabs.file_open(rel))
             .cloned()
             .collect();
         self.previews.map.retain(|rel, _| kept.contains(rel));
@@ -372,6 +363,21 @@ impl RepoModel {
             }));
         }
         fx
+    }
+}
+
+impl Tabs {
+    fn group_holds(&self, group: u32, tab: &Tab) -> bool {
+        let layout = self.layout();
+        layout.group(group).is_some_and(|g| g.tabs.contains(tab))
+    }
+}
+
+impl Previews {
+    fn preview_notice(&mut self, rel: &str, why: String) {
+        if let Some(p) = self.map.get_mut(rel) {
+            p.notice = Some(why);
+        }
     }
 }
 

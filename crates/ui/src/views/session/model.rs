@@ -14,10 +14,15 @@ use crate::kit::avatar::{self, Face};
 mod about;
 mod agent_tab;
 mod approval;
+mod asks;
 mod command;
 mod events;
 mod header;
+mod knobs;
+mod origin;
+mod page_layout;
 mod shell;
+mod wire;
 
 pub(crate) use self::about::{WORDS_MAX, about_line, describe};
 pub(crate) use self::agent_tab::AgentTab;
@@ -293,8 +298,8 @@ impl SessionModel {
 
     pub(super) fn set_profile(&mut self, id: TabId, profile: Option<Profile>) {
         if let Some(a) = self.agent_mut(id) {
-            a.profile = profile.as_ref().map(|p| p.name.clone());
-            a.launch_profile = profile;
+            a.origin.profile = profile.as_ref().map(|p| p.name.clone());
+            a.origin.launch_profile = profile;
         }
     }
 
@@ -340,7 +345,7 @@ impl SessionModel {
         };
         let working = matches!(
             &self.tabs[ix].kind,
-            Kind::Agent(a) if a.link.is_some()
+            Kind::Agent(a) if a.wire.link.is_some()
                 && matches!(a.state, RunState::Starting | RunState::Running)
         );
         let fx = if working {
@@ -380,8 +385,8 @@ impl SessionModel {
         let mut fx = self.stop(id);
         let mut tab = self.tabs.remove(ix);
         if let Kind::Agent(a) = &mut tab.kind
-            && !a.adopted
-            && let Some(w) = a.worktree.take()
+            && !a.origin.adopted
+            && let Some(w) = a.origin.worktree.take()
         {
             match fx.iter_mut().find_map(|e| match e {
                 Effect::Learn(l) => Some(l),
@@ -489,8 +494,8 @@ impl SessionModel {
         let fx = self.start_titled(title, false);
         if let Some(a) = self.active.and_then(|id| self.agent_mut(id)) {
             a.fresh = true;
-            a.branch = branch;
-            a.spawn_model = model;
+            a.origin.branch = branch;
+            a.origin.spawn_model = model;
         }
         Ok(fx)
     }
@@ -517,7 +522,7 @@ impl SessionModel {
 
     #[cfg(test)]
     pub(crate) fn age_asks(&mut self, id: TabId, by: std::time::Duration) {
-        if let Some(c) = self.agent_mut(id).and_then(|a| a.approval.front_mut()) {
+        if let Some(c) = self.agent_mut(id).and_then(|a| a.asks.approval.front_mut()) {
             c.front_since = std::time::Instant::now().checked_sub(by);
         }
     }
@@ -529,7 +534,7 @@ impl SessionModel {
     ) -> tokio::sync::mpsc::UnboundedReceiver<super::agent::Cmd> {
         let (link, rx) = AgentLink::new();
         if let Some(a) = self.agent_mut(id) {
-            a.link = Some(link);
+            a.wire.link = Some(link);
         }
         rx
     }
@@ -545,7 +550,7 @@ impl SessionModel {
         let id = self.tab_of(session)?;
         let a = self.agent(id)?;
         let open = matches!(a.state, RunState::Running | RunState::Done(_));
-        (open && a.link.is_some()).then_some(id)
+        (open && a.wire.link.is_some()).then_some(id)
     }
 
     pub(crate) fn open_stored(
@@ -561,11 +566,11 @@ impl SessionModel {
         }
         let mut a = AgentTab::new(false);
         a.session = Some(session);
-        a.cwd = origin.cwd;
-        a.gone = origin.gone;
+        a.origin.cwd = origin.cwd;
+        a.origin.gone = origin.gone;
         let profile = origin.profile;
-        a.profile = profile.as_ref().map(|p| p.name.clone());
-        a.launch_profile = profile;
+        a.origin.profile = profile.as_ref().map(|p| p.name.clone());
+        a.origin.launch_profile = profile;
         let mut success = false;
         for r in replayed {
             match r {
@@ -575,12 +580,12 @@ impl SessionModel {
                     a.transcript.sent(text);
                 }
                 Replayed::Picks(p) => {
-                    a.choice = Choice {
+                    a.knobs.choice = Choice {
                         model: p.model,
                         mode: p.mode,
                         effort: p.effort,
                     };
-                    a.picked = true;
+                    a.knobs.picked = true;
                 }
                 Replayed::Event(e) => {
                     if let SessionEvent::Done { success: ok, .. } = &e {
@@ -591,12 +596,12 @@ impl SessionModel {
                 }
             }
         }
-        if a.gone.is_some() {
+        if a.origin.gone.is_some() {
             a.transcript.note(super::agent::WORKTREE_DELETED.to_owned());
         }
-        a.reported = Choice::default();
-        a.first = Choice::default();
-        a.state = RunState::Done(success && a.gone.is_none());
+        a.knobs.reported = Choice::default();
+        a.knobs.first = Choice::default();
+        a.state = RunState::Done(success && a.origin.gone.is_none());
         a.transcript.close_asks();
         let id = self.add(title, Kind::Agent(Box::new(a)));
         let mut fx = self.relayout(id);
@@ -610,24 +615,29 @@ impl SessionModel {
         source: TabId,
     ) -> Result<(TabId, Vec<Effect>), &'static str> {
         let a = self.agent(source).ok_or("no such session")?;
-        if a.gone.is_some() {
+        if a.origin.gone.is_some() {
             return Err(super::agent::WORKTREE_DELETED);
         }
         let resume_id = a
+            .origin
             .resume_id
             .clone()
             .ok_or("the harness has not named this conversation yet")?;
         let mut b = AgentTab::new(false);
-        b.resume_id = Some(resume_id);
-        b.fork = true;
-        b.cwd.clone_from(&a.cwd);
-        b.branch = a.work_branch();
-        b.spawn_model = a.spawn_model.clone().or_else(|| a.header.model.clone());
+        b.origin.resume_id = Some(resume_id);
+        b.origin.fork = true;
+        b.origin.cwd.clone_from(&a.origin.cwd);
+        b.origin.branch = a.origin.work_branch();
+        b.origin.spawn_model = a
+            .origin
+            .spawn_model
+            .clone()
+            .or_else(|| a.header.model.clone());
         b.header.model.clone_from(&a.header.model);
-        b.profile.clone_from(&a.profile);
-        b.launch_profile.clone_from(&a.launch_profile);
-        b.choice = a.choice.clone();
-        b.picked = true;
+        b.origin.profile.clone_from(&a.origin.profile);
+        b.origin.launch_profile.clone_from(&a.origin.launch_profile);
+        b.knobs.choice = a.knobs.choice.clone();
+        b.knobs.picked = true;
         b.transcript = a.transcript.clone();
         b.sent_about.clone_from(&a.sent_about);
         b.commands.clone_from(&a.commands);
@@ -647,17 +657,21 @@ impl SessionModel {
                     tab: t.id,
                     session: a.session,
                     title: t.title.clone(),
-                    model: a.spawn_model.clone().or_else(|| a.header.model.clone()),
-                    branch: a.work_branch(),
+                    model: a
+                        .origin
+                        .spawn_model
+                        .clone()
+                        .or_else(|| a.header.model.clone()),
+                    branch: a.origin.work_branch(),
                     about: a.about(),
-                    profile: a.profile.clone(),
+                    profile: a.origin.profile.clone(),
                     state: a.state.clone(),
                     working: matches!(a.state, RunState::Starting | RunState::Running),
                     hidden: t.hidden,
-                    question: a.question_pending(),
+                    question: a.asks.question_pending(),
                     avatar: a.avatar_state(),
                     face: self.face,
-                    knobs: a.knobs(),
+                    knobs: a.knobs.knobs(),
                 }),
                 Kind::Shell(_) => None,
             })
@@ -665,11 +679,11 @@ impl SessionModel {
     }
 
     pub(super) fn launch_of(&self, id: TabId) -> u64 {
-        self.agent(id).map_or(0, |a| a.launch)
+        self.agent(id).map_or(0, |a| a.wire.launch)
     }
 
     pub(super) fn superseded(&self, id: TabId, launch: u64) -> bool {
-        self.agent(id).is_some_and(|a| a.launch != launch)
+        self.agent(id).is_some_and(|a| a.wire.launch != launch)
     }
 
     pub(super) fn agent_ready(
@@ -701,20 +715,20 @@ impl SessionModel {
             changed: old.changed,
             requests: old.requests,
         };
-        a.link = Some(link);
+        a.wire.link = Some(link);
         a.session = recorder.as_ref().map(Recorder::id).or(a.session);
-        a.recorder = recorder;
+        a.wire.recorder = recorder;
         a.state = RunState::Running;
-        a.run += 1;
-        a.seq = 0;
-        let run = a.run;
+        a.wire.run += 1;
+        a.wire.seq = 0;
+        let run = a.wire.run;
         a.catch_up();
         Some(run)
     }
 
     pub(super) fn set_choice(&mut self, id: TabId, choice: Choice) {
         if let Some(a) = self.agent_mut(id) {
-            a.choice = choice;
+            a.knobs.choice = choice;
         }
     }
 
@@ -722,16 +736,16 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Choice::default();
         };
-        a.asked = a.choice.clone();
-        a.launched = a.choice.clone();
-        a.first = Choice::default();
-        a.choice.clone()
+        a.knobs.asked = a.knobs.choice.clone();
+        a.knobs.launched = a.knobs.choice.clone();
+        a.knobs.first = Choice::default();
+        a.knobs.choice.clone()
     }
 
     pub(super) fn choose(&mut self, id: TabId, knob: Knob, value: Option<String>) {
         if let Some(a) = self.agent_mut(id) {
-            a.choice.set(knob, value);
-            a.reported.set(knob, None);
+            a.knobs.choice.set(knob, value);
+            a.knobs.reported.set(knob, None);
             a.catch_up();
         }
     }
@@ -792,7 +806,7 @@ impl SessionModel {
 
     pub(super) fn set_cwd(&mut self, id: TabId, cwd: PathBuf) {
         if let Some(a) = self.agent_mut(id) {
-            a.cwd = Some(cwd);
+            a.origin.cwd = Some(cwd);
         }
     }
 
@@ -800,7 +814,7 @@ impl SessionModel {
         self.tabs.iter().any(|t| match &t.kind {
             Kind::Agent(a) => {
                 matches!(a.state, RunState::Starting | RunState::Running)
-                    && a.cwd.as_deref() == Some(dir)
+                    && a.origin.cwd.as_deref() == Some(dir)
             }
             Kind::Shell(_) => false,
         })
@@ -810,9 +824,9 @@ impl SessionModel {
         self.tabs.iter().find_map(|t| match &t.kind {
             Kind::Agent(a)
                 if matches!(a.state, RunState::Starting | RunState::Running)
-                    && a.cwd.as_deref() == Some(dir) =>
+                    && a.origin.cwd.as_deref() == Some(dir) =>
             {
-                a.profile.clone()
+                a.origin.profile.clone()
             }
             _ => None,
         })
@@ -846,7 +860,12 @@ impl SessionModel {
 
     pub(crate) fn tab_owning(&self, session: SessionId) -> Option<TabId> {
         self.tabs.iter().find_map(|t| match &t.kind {
-            Kind::Agent(a) if a.worktree.as_ref().is_some_and(|w| w.session == session) => {
+            Kind::Agent(a)
+                if a.origin
+                    .worktree
+                    .as_ref()
+                    .is_some_and(|w| w.session == session) =>
+            {
                 Some(t.id)
             }
             _ => None,
@@ -855,14 +874,14 @@ impl SessionModel {
 
     pub(crate) fn set_worktree(&mut self, id: TabId, w: OwnWorktree) {
         if let Some(a) = self.agent_mut(id) {
-            a.worktree = Some(w);
+            a.origin.worktree = Some(w);
         }
     }
 
     pub(crate) fn adopt_worktree(&mut self, id: TabId, w: OwnWorktree) {
-        if let Some(a) = self.agent_mut(id).filter(|a| a.worktree.is_none()) {
-            a.worktree = Some(w);
-            a.adopted = true;
+        if let Some(a) = self.agent_mut(id).filter(|a| a.origin.worktree.is_none()) {
+            a.origin.worktree = Some(w);
+            a.origin.adopted = true;
         }
     }
 
@@ -872,7 +891,7 @@ impl SessionModel {
         match self.agent_mut(id) {
             Some(a) if a.state == RunState::Starting => {
                 a.session = paused.session();
-                a.waiting = Some((seq, paused));
+                a.asks.waiting = Some((seq, paused));
                 Vec::new()
             }
             _ => vec![Effect::Abandon(paused)],
@@ -883,10 +902,10 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        match a.waiting.take() {
+        match a.asks.waiting.take() {
             Some((s, paused)) if s == seq => vec![Effect::Resume { id, paused, answer }],
             other => {
-                a.waiting = other;
+                a.asks.waiting = other;
                 Vec::new()
             }
         }
@@ -962,9 +981,9 @@ impl SessionModel {
         let (lead, note) = match r {
             Ok(Outcome::Keep) => return (None, Vec::new()),
             Ok(Outcome::Switched(b)) => {
-                let was = a.work_branch().unwrap_or_default();
-                a.branch = Some(b.clone());
-                if let Some(w) = a.worktree.as_mut() {
+                let was = a.origin.work_branch().unwrap_or_default();
+                a.origin.branch = Some(b.clone());
+                if let Some(w) = a.origin.worktree.as_mut() {
                     w.branch = Some(b.clone());
                 }
                 (Some(told(b)), format!("{was} is merged: now on {b}"))
@@ -1023,14 +1042,14 @@ impl SessionModel {
             return None;
         }
         let resume = a.resumable();
-        match &a.link {
+        match &a.wire.link {
             Some(link) if !resume => {
                 link.send(wire.clone(), images.clone());
                 a.state = RunState::Running;
             }
             _ => {
                 a.state = RunState::Starting;
-                a.launch += 1;
+                a.wire.launch += 1;
             }
         }
         let marks: Vec<String> = images.iter().map(Attachment::mark).collect();
@@ -1063,7 +1082,7 @@ impl SessionModel {
 
     pub(super) fn set_pid(&mut self, id: TabId, pid: Option<u32>) {
         if let Some(a) = self.agent_mut(id) {
-            a.pid = pid;
+            a.wire.pid = pid;
         }
     }
 
@@ -1076,7 +1095,12 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        let Some(link) = a.link.as_ref().filter(|_| a.state == RunState::Running) else {
+        let Some(link) = a
+            .wire
+            .link
+            .as_ref()
+            .filter(|_| a.state == RunState::Running)
+        else {
             return Vec::new();
         };
         link.interrupt();
@@ -1090,7 +1114,7 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        if let Some(link) = a.link.take() {
+        if let Some(link) = a.wire.link.take() {
             link.kill();
         }
         a.transcript.unqueue();
@@ -1098,7 +1122,7 @@ impl SessionModel {
             a.state = RunState::Stopped;
         }
         let (had, mut lost) = a.drop_asks(id);
-        let waiting = a.waiting.take();
+        let waiting = a.asks.waiting.take();
         let mut fx = self.finish(id);
         fx.append(&mut lost);
         if had {
@@ -1111,7 +1135,8 @@ impl SessionModel {
     pub(crate) fn resolve_live(&self) -> Option<TabId> {
         self.tabs.iter().find_map(|t| match &t.kind {
             Kind::Agent(a)
-                if a.resolve && matches!(a.state, RunState::Starting | RunState::Running) =>
+                if a.origin.resolve
+                    && matches!(a.state, RunState::Starting | RunState::Running) =>
             {
                 Some(t.id)
             }
@@ -1122,7 +1147,7 @@ impl SessionModel {
     pub(crate) fn resolving(&self) -> bool {
         self.active
             .and_then(|id| self.agent(id))
-            .is_some_and(|a| a.resolve)
+            .is_some_and(|a| a.origin.resolve)
     }
 }
 

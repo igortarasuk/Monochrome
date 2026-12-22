@@ -129,7 +129,7 @@ impl RepoView {
             col = col.push(container(t).padding([4.0, theme::MAX_PAD]));
         }
         let lists = iced::widget::responsive(move |size| {
-            let each = self.review_list.row_height();
+            let each = self.lists.review.row_height();
             let h = commits_height(doc.commits.len(), each, size.height);
             let list = self.diff_rows(c);
             if doc.commits.is_empty() {
@@ -137,7 +137,7 @@ impl RepoView {
             }
             let commits = &doc.commits;
             let width = size.width;
-            let rows = self.review_list.view(
+            let rows = self.lists.review.view(
                 commits.len(),
                 move |ix| commit_row(l, &commits[ix], width),
                 |v| Msg::Scrolled(List::Review, v),
@@ -223,7 +223,7 @@ impl RepoView {
                 file,
                 hunk,
             } => {
-                let Some(w) = self.watched.get(&session).cloned() else {
+                let Some(w) = self.session_state.watched.get(&session).cloned() else {
                     return Task::none();
                 };
                 self.jobs().with_session(
@@ -264,7 +264,7 @@ impl RepoView {
     }
 
     fn unwatch(&mut self, session: SessionId) -> Task<Msg> {
-        match self.watched.remove(&session) {
+        match self.session_state.watched.remove(&session) {
             Some(w) => Task::perform(self.pool.run(move || drop(w)), |_| ()).discard(),
             None => Task::none(),
         }
@@ -278,7 +278,7 @@ impl RepoView {
         let out = match r {
             Ok(w) if self.model.review(session).is_some() => {
                 let snap = w.handle.latest();
-                let old = self.watched.insert(session, w);
+                let old = self.session_state.watched.insert(session, w);
                 let drop_old = match old {
                     Some(o) => Task::perform(self.pool.run(move || drop(o)), |_| ()).discard(),
                     None => Task::none(),
@@ -305,7 +305,11 @@ impl RepoView {
         let Event::RepoChanged { repo, .. } = event else {
             return None;
         };
-        let (session, w) = self.watched.iter().find(|(_, w)| w.handle.id() == *repo)?;
+        let (session, w) = self
+            .session_state
+            .watched
+            .iter()
+            .find(|(_, w)| w.handle.id() == *repo)?;
         let snapshot = w.handle.latest();
         let msg = ReviewMsg::Changed {
             session: *session,
@@ -315,10 +319,10 @@ impl RepoView {
     }
 
     pub(super) fn review_lag(&mut self) -> Task<Msg> {
-        let ids: Vec<SessionId> = self.watched.keys().copied().collect();
+        let ids: Vec<SessionId> = self.session_state.watched.keys().copied().collect();
         let mut tasks = Vec::with_capacity(ids.len());
         for session in ids {
-            let Some(w) = self.watched.get(&session) else {
+            let Some(w) = self.session_state.watched.get(&session) else {
                 continue;
             };
             let snapshot = w.handle.latest();

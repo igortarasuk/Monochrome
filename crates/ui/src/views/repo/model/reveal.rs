@@ -3,20 +3,20 @@ use super::{Effect, ErrorCard, RepoModel};
 
 impl RepoModel {
     pub(super) fn reveal_branch(&mut self, branch: String) -> Vec<Effect> {
-        self.reveal = Some(branch);
+        self.branch_state.reveal = Some(branch);
         self.reveal_pending()
     }
 
     #[cfg(test)]
     pub(crate) fn revealing(&self) -> Option<&str> {
-        self.reveal.as_deref()
+        self.branch_state.reveal.as_deref()
     }
 
     pub(super) fn reveal_pending(&mut self) -> Vec<Effect> {
         let Some(log) = self.log.live(self.latest()).cloned() else {
             return Vec::new();
         };
-        let Some(name) = self.reveal.take() else {
+        let Some(name) = self.branch_state.reveal.take() else {
             return Vec::new();
         };
         let row = log.refs.iter().position(|chips| {
@@ -55,7 +55,7 @@ mod tests {
         let tip = log_doc().commits[3].id.clone();
         assert_eq!(m.history.selected.as_deref(), Some(tip.as_str()));
         assert_eq!(m.tabs.active(), Some(&Tab::History));
-        assert!(m.reveal.is_none());
+        assert!(m.branch_state.reveal.is_none());
     }
 
     #[test]
@@ -74,7 +74,7 @@ mod tests {
         m.update(Msg::Log(1, Ok(log_doc())));
         assert!(m.update(Msg::RevealBranch("origin/main".into())).is_empty());
         assert_eq!(m.errors.last().unwrap().title, "Branch not in the history");
-        assert!(m.reveal.is_none());
+        assert!(m.branch_state.reveal.is_none());
         let fx = m.update(Msg::RevealBranch("main".into()));
         assert!(fx.iter().any(|e| matches!(e, Effect::RevealHistory(0, _))));
     }

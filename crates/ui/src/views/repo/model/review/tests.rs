@@ -304,7 +304,7 @@ fn reviewing() -> (RepoModel, SessionId) {
         ["watch", "scroll"],
         "no read before the worktree"
     );
-    assert_eq!(m.selection, Some(DiffKey::Session(id)));
+    assert_eq!(m.diff_state.selection, Some(DiffKey::Session(id)));
     assert!(m.tabs.shows(&Tab::Diff(DiffKey::Session(id))));
     let fx = m.update(Msg::Review(ReviewMsg::Watched {
         session: id,
@@ -344,7 +344,7 @@ fn a_result_older_on_either_side_is_dropped_and_a_newer_read_runs() {
     assert!(m.review(id).unwrap().doc.is_none(), "main side older");
     load(&mut m, id, (3, 6), vec![row(TIP, false)]);
     assert!(m.review_live(id).is_some());
-    assert!(m.diff.get().is_some(), "the diff view draws it");
+    assert!(m.diff_state.diff.get().is_some(), "the diff view draws it");
     let fx = m.update(Msg::Review(ReviewMsg::Changed {
         session: id,
         snapshot: Arc::new(main_on(on("task"), 4)),
@@ -465,7 +465,7 @@ fn a_hunk_press_stages_in_the_worktree_only_while_both_are_live() {
     let (mut m, id) = reviewing();
     load(&mut m, id, (2, 5), vec![row(TIP, false)]);
     assert_eq!(m.hunk_label_for(HunkOp::Stage), Some("Stage hunk"));
-    let rev = m.diff.get().unwrap().revision;
+    let rev = m.diff_state.diff.get().unwrap().revision;
     let fx = m.update(Msg::Hunk(rev, 0, 0));
     let [Effect::Review(ReviewFx::Hunk { worktree, file, .. })] = &fx[..] else {
         panic!("{:?}", kinds(&fx))
@@ -527,7 +527,7 @@ fn a_reopened_layout_has_no_review_tab_and_a_file_never_opens_from_one() {
     let (mut m, id) = reviewing();
     load(&mut m, id, (2, 5), vec![row(TIP, false)]);
     assert_eq!(
-        m.open_file_refusal(0),
+        m.diff_state.open_file_refusal(0),
         Some("the file lives in the session's worktree")
     );
     let layout = Box::new(m.tabs.layout().clone());
@@ -591,8 +591,8 @@ fn a_file_picked_in_the_worktree_opens_the_review_at_that_file() {
         out: Ok(Arc::new(doc)),
     }));
     let shown = m.shown().unwrap();
-    let doc = m.diff.get().unwrap().clone();
-    let head = doc.header_row(m.mode(), want).unwrap();
+    let doc = m.diff_state.diff.get().unwrap().clone();
+    let head = doc.header_row(m.diff_state.mode(), want).unwrap();
     assert_eq!(
         scrolled(&fx),
         shown.position(head),
@@ -609,7 +609,9 @@ fn a_file_picked_in_the_worktree_opens_the_review_at_that_file() {
         .files
         .iter()
         .position(|f| f.new_path.as_deref() == Some("renamed.txt"));
-    let head = doc.header_row(m.mode(), renamed.unwrap()).unwrap();
+    let head = doc
+        .header_row(m.diff_state.mode(), renamed.unwrap())
+        .unwrap();
     assert_eq!(
         scrolled(&fx),
         m.shown().unwrap().position(head),

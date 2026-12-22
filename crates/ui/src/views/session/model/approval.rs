@@ -211,13 +211,13 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return Vec::new();
         };
-        let first = a.approval.front();
+        let first = a.asks.approval.front();
         let current =
             first.is_some_and(|c| c.run == run && c.request_id == request_id && c.armed(now));
         if current && first.is_some_and(|c| c.gate.is_some()) {
-            let gate = a.approval.pop_front().and_then(|c| c.gate);
+            let gate = a.asks.approval.pop_front().and_then(|c| c.gate);
             let late = gate.and_then(|g| g.answer(allowed)) == Some(false);
-            if let Some(next) = a.approval.front_mut() {
+            if let Some(next) = a.asks.approval.front_mut() {
                 next.front_since = Some(now);
             }
             return if late {
@@ -226,16 +226,16 @@ impl SessionModel {
                 Vec::new()
             };
         }
-        if run != a.run || !a.live() || !current {
+        if run != a.wire.run || !a.live() || !current {
             return Vec::new();
         }
-        if allowed && a.question_pending() {
+        if allowed && a.asks.question_pending() {
             return Vec::new();
         }
-        let (Some(card), Some(link)) = (a.approval.pop_front(), a.link.as_ref()) else {
+        let (Some(card), Some(link)) = (a.asks.approval.pop_front(), a.wire.link.as_ref()) else {
             return Vec::new();
         };
-        a.questions.remove(&card.request_id);
+        a.asks.questions.remove(&card.request_id);
         let answer = if allowed {
             Permission::Allow
         } else {
@@ -244,8 +244,8 @@ impl SessionModel {
             }
         };
         link.answer(card.request_id.clone(), answer);
-        a.answering.push_back((card, allowed));
-        if let Some(next) = a.approval.front_mut() {
+        a.asks.answering.push_back((card, allowed));
+        if let Some(next) = a.asks.approval.front_mut() {
             next.front_since = Some(now);
         }
         Vec::new()
@@ -263,13 +263,14 @@ impl SessionModel {
             return Vec::new();
         };
         let current = a
+            .asks
             .approval
             .front()
             .is_some_and(|c| c.run == run && c.request_id == request_id && c.armed(now));
-        if run != a.run || !a.live() || !current || answer.trim().is_empty() {
+        if run != a.wire.run || !a.live() || !current || answer.trim().is_empty() {
             return Vec::new();
         }
-        let Some(asked) = a.questions.get_mut(request_id) else {
+        let Some(asked) = a.asks.questions.get_mut(request_id) else {
             return Vec::new();
         };
         let Some(next) = asked.questions.get(asked.given.len()) else {
@@ -281,16 +282,16 @@ impl SessionModel {
         if asked.given.len() < asked.questions.len() {
             return Vec::new();
         }
-        let given = a.questions.remove(request_id).map(|q| q.given);
+        let given = a.asks.questions.remove(request_id).map(|q| q.given);
         let (Some(card), Some(link), Some(given)) =
-            (a.approval.pop_front(), a.link.as_ref(), given)
+            (a.asks.approval.pop_front(), a.wire.link.as_ref(), given)
         else {
             return Vec::new();
         };
         a.transcript.answered(&card.request_id, &given);
         link.answer(card.request_id.clone(), Permission::Answer(given));
-        a.answering.push_back((card, true));
-        if let Some(next) = a.approval.front_mut() {
+        a.asks.answering.push_back((card, true));
+        if let Some(next) = a.asks.approval.front_mut() {
             next.front_since = Some(now);
         }
         Vec::new()
@@ -306,26 +307,26 @@ impl SessionModel {
     ) -> Vec<Effect> {
         let fx = self.answer_question(id, run, request_id, answer, now);
         if let Some(a) = self.agent_mut(id) {
-            a.picks.clear();
-            a.typed.clear();
+            a.asks.picks.clear();
+            a.asks.typed.clear();
         }
         fx
     }
 
     pub(crate) fn pick(&mut self, id: TabId, label: String) {
         if let Some(a) = self.agent_mut(id) {
-            match a.picks.iter().position(|p| *p == label) {
+            match a.asks.picks.iter().position(|p| *p == label) {
                 Some(at) => {
-                    a.picks.remove(at);
+                    a.asks.picks.remove(at);
                 }
-                None => a.picks.push(label),
+                None => a.asks.picks.push(label),
             }
         }
     }
 
     pub(crate) fn type_answer(&mut self, id: TabId, text: String) {
         if let Some(a) = self.agent_mut(id) {
-            a.typed = text;
+            a.asks.typed = text;
         }
     }
 
@@ -345,9 +346,9 @@ impl SessionModel {
         let Some(a) = self.agent_mut(id) else {
             return;
         };
-        let mut card = gate::card(a.run, pending, !own);
-        card.front_since = a.approval.is_empty().then_some(now);
-        a.approval.push_back(card);
+        let mut card = gate::card(a.wire.run, pending, !own);
+        card.front_since = a.asks.approval.is_empty().then_some(now);
+        a.asks.approval.push_back(card);
     }
 
     pub(crate) fn close_gate(&mut self, gate: u64, now: Instant) -> bool {
@@ -356,15 +357,16 @@ impl SessionModel {
                 continue;
             };
             let at = a
+                .asks
                 .approval
                 .iter()
                 .position(|c| c.gate.as_ref().is_some_and(|g| g.id == gate));
             let Some(at) = at else {
                 continue;
             };
-            a.approval.remove(at);
+            a.asks.approval.remove(at);
             if at == 0
-                && let Some(next) = a.approval.front_mut()
+                && let Some(next) = a.asks.approval.front_mut()
             {
                 next.front_since = Some(now);
             }

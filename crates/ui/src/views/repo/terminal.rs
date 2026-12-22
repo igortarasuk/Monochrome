@@ -40,14 +40,6 @@ pub(crate) fn send_text(doc: &mono_core::editor::document::Document) -> Option<S
 }
 
 impl RepoView {
-    pub(crate) fn terminal_open(&self) -> bool {
-        self.term.open
-    }
-
-    pub(crate) fn terminal_ratio(&self) -> f32 {
-        self.term.ratio
-    }
-
     pub(crate) fn bottom_keys(&self) -> bool {
         self.term.open && self.term_page.terminal_focused()
     }
@@ -61,13 +53,6 @@ impl RepoView {
         self.session
             .as_ref()
             .map_or(self.path.as_path(), |s| s.root.as_path())
-    }
-
-    pub(crate) fn show_problems(&mut self) -> Task<Msg> {
-        self.term.open = true;
-        self.term.problems = true;
-        self.term.problems_open = true;
-        Task::none()
     }
 
     pub(crate) fn hide_problems(&mut self) -> Task<Msg> {
@@ -156,11 +141,12 @@ impl RepoView {
             Some((_, other)) if page.second => Some(other),
             _ => page.active,
         };
-        let shown = picked.and_then(|t| self.term_dirs.get(&t));
+        let shown = picked.and_then(|t| self.session_state.term_dirs.get(&t));
         if shown == Some(&dir) {
             return Task::none();
         }
         let kept = self
+            .session_state
             .term_dirs
             .iter()
             .find(|(t, d)| **d == dir && page.tab(**t).is_some())
@@ -181,7 +167,7 @@ impl RepoView {
 
     pub(crate) fn term_msg(&mut self, m: session::Msg, cwd: Option<&Path>) -> Task<Msg> {
         match m {
-            session::Msg::Lead => return self.show_problems(),
+            session::Msg::Lead => return self.term.show_problems(),
             session::Msg::LeadClose => return self.hide_problems(),
             session::Msg::HideDock => return self.hide_dock(),
             session::Msg::Select(_) | session::Msg::NewShell => self.term.problems = false,
@@ -201,10 +187,12 @@ impl RepoView {
         };
         let task = self.term_page.update(m, &ctx).map(Msg::Term);
         if let Some(t) = self.term_page.model.active.filter(|_| fresh) {
-            self.term_dirs.insert(t, root);
+            self.session_state.term_dirs.insert(t, root);
         }
         let page = &self.term_page.model;
-        self.term_dirs.retain(|t, _| page.tab(*t).is_some());
+        self.session_state
+            .term_dirs
+            .retain(|t, _| page.tab(*t).is_some());
         if self.term.open && page.tabs.is_empty() && !self.term.problems_open {
             return Task::batch([task, self.hide_dock()]);
         }
@@ -221,12 +209,6 @@ impl RepoView {
         let shell = |f: Focus| matches!(f, Focus::Terminal(_));
         if shell(on.model.focus) && shell(off.model.focus) {
             off.model.set_focus(Focus::None);
-        }
-    }
-
-    pub(crate) fn terminal_resized(&mut self, first: f32, total: f32) {
-        if total > 0.0 {
-            self.term.ratio = (first / total).clamp(0.1, 0.9);
         }
     }
 
@@ -255,6 +237,29 @@ impl RepoView {
         let mut out = self.session_page.end_all();
         out.extend(self.term_page.end_all());
         out
+    }
+}
+
+impl TermPane {
+    pub(crate) fn terminal_open(self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn terminal_ratio(self) -> f32 {
+        self.ratio
+    }
+
+    pub(crate) fn show_problems(&mut self) -> Task<Msg> {
+        self.open = true;
+        self.problems = true;
+        self.problems_open = true;
+        Task::none()
+    }
+
+    pub(crate) fn terminal_resized(&mut self, first: f32, total: f32) {
+        if total > 0.0 {
+            self.ratio = (first / total).clamp(0.1, 0.9);
+        }
     }
 }
 

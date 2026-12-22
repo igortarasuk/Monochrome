@@ -4,7 +4,7 @@ use iced::widget::{button, container, mouse_area, row, space};
 use iced::{Element, Length, Point, Task};
 use mono_core::domain::RepoId;
 
-use super::{App, Message, keyed};
+use super::{App, Message, TabStrip, keyed};
 use crate::icons::ui::{self, Ui};
 use crate::keymap::Action;
 use crate::keymap::GroupAction;
@@ -460,7 +460,7 @@ pub(super) type StripSig = (Vec<(u32, Option<Tab>, usize)>, Option<Tab>);
 
 impl App {
     pub(super) fn strip_nav(&mut self, m: menu::Msg<StripAct>) -> Task<Message> {
-        let Some(open) = &mut self.strip_menu else {
+        let Some(open) = &mut self.tab_strip.strip_menu else {
             return Task::none();
         };
         match m {
@@ -475,14 +475,14 @@ impl App {
                 Task::none()
             }
             menu::Msg::Dismiss => {
-                self.strip_menu = None;
+                self.tab_strip.strip_menu = None;
                 Task::none()
             }
         }
     }
 
     pub(super) fn strip_pick(&mut self, act: StripAct) -> Task<Message> {
-        let Some(open) = self.strip_menu.take() else {
+        let Some(open) = self.tab_strip.strip_menu.take() else {
             return Task::none();
         };
         if self.rail.model.selected() != Some(open.project) {
@@ -557,7 +557,7 @@ impl App {
                     slot: slot(ix),
                     icon: v.tab_icon(t),
                     hits: match t {
-                        Tab::Search => v.model.search_hits(),
+                        Tab::Search => v.model.search.search_hits(),
                         _ => None,
                     },
                     label: matches!(t, Tab::History).then(|| v.name().to_owned()),
@@ -570,7 +570,7 @@ impl App {
                         _ => false,
                     },
                     preview: v.model.tabs.is_preview(t),
-                    hovered: self.hovered(slot(ix), t),
+                    hovered: self.tab_strip.hovered(slot(ix), t),
                     on: ix == g.active && !(focused && page.is_some()),
                     press: project(repo_model::Msg::Split(SplitAct::Press { group, ix })),
                     close: project(repo_model::Msg::Split(SplitAct::Close { group, ix })),
@@ -581,12 +581,6 @@ impl App {
             items.extend(self.page_tabs(Some(g.id), g.tabs.len()));
         }
         items
-    }
-
-    pub(super) fn hovered(&self, slot: TabSlot, tab: &Tab) -> bool {
-        self.tab_hover
-            .as_ref()
-            .is_some_and(|(s, t)| *s == slot && t == tab)
     }
 
     pub(super) fn tab_at(&self, slot: TabSlot) -> Option<Tab> {
@@ -640,14 +634,16 @@ impl App {
             .collect();
         let l = self.look;
         let live: Vec<u32> = groups.iter().map(|(g, _)| *g).collect();
-        self.strips.retain(|(p, g), _| *p != id || live.contains(g));
+        self.tab_strip
+            .strips
+            .retain(|(p, g), _| *p != id || live.contains(g));
         let mut tasks = Vec::new();
         for (group, items) in groups {
             let active = items
                 .iter()
                 .find(|i| i.on)
                 .map(|i| (i.tab.clone(), items.len()));
-            let st = self.strips.entry((id, group)).or_default();
+            let st = self.tab_strip.strips.entry((id, group)).or_default();
             if st.seen != active {
                 st.seen = active;
                 st.pending = true;
@@ -689,12 +685,32 @@ impl App {
                     on: active == Some(&tab),
                     dirty: false,
                     preview: false,
-                    hovered: self.hovered(slot, &tab),
+                    hovered: self.tab_strip.hovered(slot, &tab),
                     press: Message::FocusPage(*p),
                     close: Message::ClosePage(*p),
                     tab,
                 }
             })
             .collect()
+    }
+    pub(super) fn strip_zoom(&mut self, id: RepoId, group: u32) -> Task<Message> {
+        if self.rail.model.selected() != Some(id) {
+            return Task::none();
+        }
+        let focus = keyed(
+            id,
+            self.projects.get_mut(&id).map_or_else(Task::none, |v| {
+                v.apply(repo_model::Msg::Split(SplitAct::FocusGroup(group)))
+            }),
+        );
+        focus.chain(self.perform(Action::Group(GroupAction::Zoom)))
+    }
+}
+
+impl TabStrip {
+    pub(super) fn hovered(&self, slot: TabSlot, tab: &Tab) -> bool {
+        self.tab_hover
+            .as_ref()
+            .is_some_and(|(s, t)| *s == slot && t == tab)
     }
 }

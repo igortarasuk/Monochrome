@@ -12,8 +12,8 @@ use crate::views::repo::{self, RepoView};
 
 impl App {
     pub(super) fn open_project(&mut self, id: RepoId) -> Task<Message> {
-        self.handoff.take_if(|h| h.repo != id);
-        self.mono_handoff.take_if(|h| h.repo != id);
+        self.carried.handoff.take_if(|h| h.repo != id);
+        self.carried.mono_handoff.take_if(|h| h.repo != id);
         for (other, v) in &mut self.projects {
             if *other != id {
                 let _ = v.apply(repo_model::Msg::Pop(repo_model::PopMsg::Close));
@@ -23,8 +23,8 @@ impl App {
             v.relayout()
         } else {
             let Some(p) = self.rail.model.project(id) else {
-                self.handoff = None;
-                self.mono_handoff = None;
+                self.carried.handoff = None;
+                self.carried.mono_handoff = None;
                 return Task::none();
             };
             let mut v = RepoView::new(
@@ -37,34 +37,37 @@ impl App {
                 self.agents.clone(),
             );
             v = v
-                .with_runners(self.runners.clone())
-                .with_lint(self.diag_cache.clone(), self.lint_cancel.clone())
+                .with_runners(self.background.runners.clone())
+                .with_lint(
+                    self.background.diag_cache.clone(),
+                    self.background.lint_cancel.clone(),
+                )
                 .with_zone(self.zone.clone());
             v.follow(self.look);
-            let _ = v.apply(repo_model::Msg::ShowIgnored(self.show_ignored));
-            let _ = v.apply(repo_model::Msg::Trailing(self.trailing));
-            let _ = v.apply(repo_model::Msg::InlineBlame(self.inline_blame));
-            let _ = v.apply(repo_model::Msg::SoftWrap(self.soft_wrap));
-            let layout = repo_model::DiffMsg::Default(self.diff_layout);
+            let _ = v.apply(repo_model::Msg::ShowIgnored(self.code_prefs.show_ignored));
+            let _ = v.apply(repo_model::Msg::Trailing(self.code_prefs.trailing));
+            let _ = v.apply(repo_model::Msg::InlineBlame(self.code_prefs.inline_blame));
+            let _ = v.apply(repo_model::Msg::SoftWrap(self.code_prefs.soft_wrap));
+            let layout = repo_model::DiffMsg::Default(self.code_prefs.diff_layout);
             let _ = v.apply(repo_model::Msg::DiffView(layout));
             let wrap = repo_model::DiffMsg::Wrap {
-                on: self.diff_wrap,
+                on: self.code_prefs.diff_wrap,
                 top: None,
             };
             let _ = v.apply(repo_model::Msg::DiffView(wrap));
             let mut boot = v.boot();
-            if let Some((_, branch)) = self.reveal.take_if(|(r, _)| *r == id) {
+            if let Some((_, branch)) = self.carried.reveal.take_if(|(r, _)| *r == id) {
                 boot = Task::batch([boot, v.apply(repo_model::Msg::RevealBranch(branch))]);
             }
-            if let Some(h) = self.handoff.take_if(|h| h.repo == id) {
+            if let Some(h) = self.carried.handoff.take_if(|h| h.repo == id) {
                 boot = Task::batch([boot, v.send_to_agent(h.title, h.prompt, h.checkout)]);
             }
-            if let Some(h) = self.mono_handoff.take_if(|h| h.repo == id) {
+            if let Some(h) = self.carried.mono_handoff.take_if(|h| h.repo == id) {
                 boot = Task::batch([boot, v.send_mono(h.title, *h.start)]);
             }
-            let known = self.pipelines.get(&id).cloned().map(Box::new);
+            let known = self.background.pipelines.get(&id).cloned().map(Box::new);
             boot = Task::batch([boot, v.apply(repo_model::Msg::Pipeline(known))]);
-            let found = self.lints.get(&id).cloned().map(Box::new);
+            let found = self.background.lints.get(&id).cloned().map(Box::new);
             boot = Task::batch([boot, v.apply(repo_model::Msg::Diagnostics(found))]);
             v.set_face(projects::model::project_face(p));
             self.projects.insert(id, v);
@@ -108,7 +111,7 @@ impl App {
         let dirty = self
             .projects
             .get(&id)
-            .map(|v| v.model.dirty_files())
+            .map(|v| v.model.editors.dirty_files())
             .unwrap_or_default();
         let msg = if dirty.is_empty() {
             projects::model::Msg::Proceed(id, intent)
@@ -119,7 +122,7 @@ impl App {
     }
 
     pub(super) fn set_show_ignored(&mut self, show: bool) -> Task<Message> {
-        self.show_ignored = show;
+        self.code_prefs.show_ignored = show;
         Task::batch(
             self.projects
                 .iter_mut()
@@ -132,7 +135,7 @@ impl App {
         on: bool,
         pressed: Option<(RepoId, usize)>,
     ) -> Task<Message> {
-        self.diff_wrap = on;
+        self.code_prefs.diff_wrap = on;
         Task::batch(self.projects.iter_mut().map(|(id, v)| {
             let top = pressed.filter(|(p, _)| p == id).map(|(_, top)| top);
             let wrap = repo_model::DiffMsg::Wrap { on, top };
@@ -141,10 +144,10 @@ impl App {
     }
 
     pub(super) fn follow_wrap_setting(&mut self, on: bool) -> Task<Message> {
-        if self.diff_wrap == on {
+        if self.code_prefs.diff_wrap == on {
             return Task::none();
         }
-        let pressed = self.wrap_top.take();
+        let pressed = self.code_prefs.wrap_top.take();
         self.set_diff_wrap(on, pressed)
     }
 
@@ -166,7 +169,7 @@ impl App {
             }
             repo::Msg::Why(path) => self.audit_why(path),
             repo::Msg::Model(repo_model::Msg::DiffView(repo_model::DiffMsg::Wrap { on, top })) => {
-                self.wrap_top = top.map(|t| (id, t));
+                self.code_prefs.wrap_top = top.map(|t| (id, t));
                 Task::done(Message::Settings(views::settings::Msg::StoreWrap(on)))
             }
             repo::Msg::Model(repo_model::Msg::ShowIgnored(show)) => self.store_show_ignored(show),
@@ -177,13 +180,13 @@ impl App {
                 let step = repo_model::Msg::Bar {
                     group,
                     act: repo_model::BarAct::Step {
-                        back: self.modifiers.shift(),
+                        back: self.window_state.modifiers.shift(),
                     },
                 };
                 self.dispatch(Message::Project(id, step.into()))
             }
             repo::Msg::Model(repo_model::Msg::Preview(press))
-                if self.modifiers.alt() && press.is_plain_toggle() =>
+                if self.window_state.modifiers.alt() && press.is_plain_toggle() =>
             {
                 let split = repo_model::Msg::Preview(press.split());
                 self.dispatch(Message::Project(id, split.into()))
@@ -203,7 +206,7 @@ impl App {
         let Some(db) = self.db.clone() else {
             return apply;
         };
-        let (seq, gate) = self.ignored.next();
+        let (seq, gate) = self.code_prefs.ignored.next();
         Task::batch([
             apply,
             self.pool.task(

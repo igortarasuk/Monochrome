@@ -393,7 +393,7 @@ fn opening_the_tab_focuses_the_box_reads_the_files_and_keeps_one_tab() {
     assert_eq!(kinds(&fx), ["focus", "list-files"]);
     assert!(matches!(fx[1], Effect::ListFiles(1)));
     assert_eq!(m.tabs.active(), Some(&Tab::Search));
-    assert!(m.search_shown());
+    assert!(m.tabs.search_shown());
     let fx = search(&mut m, SearchMsg::Open);
     assert_eq!(kinds(&fx), ["focus"], "one read per generation");
     assert_eq!(
@@ -454,18 +454,18 @@ fn a_new_query_cancels_the_running_one_and_its_answer_is_dropped() {
     assert!(m.search.done.is_none(), "the old answer is not shown");
     assert!(m.search.running, "the new run goes on");
     search(&mut m, answer(&second, vec![hit("c.txt", 2, 1, 1)]));
-    assert_eq!(m.search_hits(), Some(1));
+    assert_eq!(m.search.search_hits(), Some(1));
     assert!(!m.search.running);
 }
 
 #[test]
 fn an_answer_carries_its_generation_and_acts_only_while_it_is_the_latest() {
     let mut m = found();
-    assert_eq!(m.search_hits(), Some(3));
+    assert_eq!(m.search.search_hits(), Some(3));
     assert!(m.search_live().is_some());
     m.update(Msg::Changed(at(2)));
     assert!(m.search_live().is_none(), "drawn, not acted on");
-    assert_eq!(m.search_hits(), Some(3), "the count is still shown");
+    assert_eq!(m.search.search_hits(), Some(3), "the count is still shown");
     let fx = press(&mut m, "a.rs", 5, 1);
     assert!(fx.is_empty());
     assert_eq!(m.search.notice.as_deref(), Some(STALE));
@@ -523,7 +523,7 @@ fn a_blank_query_clears_the_results_and_cancels() {
     assert!(fx.is_empty());
     assert!(j.cancel.load(Ordering::Relaxed));
     assert!(m.search.done.is_none() && m.search.current.is_none());
-    assert_eq!(m.search_hits(), None);
+    assert_eq!(m.search.search_hits(), None);
 }
 
 #[test]
@@ -995,16 +995,16 @@ fn a_failed_file_list_is_an_error_and_not_retried() {
 #[test]
 fn the_hit_count_is_known_once_a_search_ended_and_the_cap_is_flagged() {
     let mut m = model();
-    assert_eq!(m.search_hits(), None);
+    assert_eq!(m.search.search_hits(), None);
     typed(&mut m, "line");
     let j = job(&search(&mut m, SearchMsg::Submit));
-    assert_eq!(m.search_hits(), None, "running");
+    assert_eq!(m.search.search_hits(), None, "running");
     let mut done = answer(&j, vec![hit("a.rs", 1, 1, 1)]);
     if let SearchMsg::Done { out: Ok(o), .. } = &mut done {
         Arc::get_mut(o).unwrap().results.stopped = true;
     }
     search(&mut m, done);
-    assert_eq!(m.search_hits(), Some(1));
+    assert_eq!(m.search.search_hits(), Some(1));
     assert!(m.search.done.as_ref().unwrap().out.results.stopped);
     assert_eq!(MAX_HITS, 10_000);
 }
@@ -1024,11 +1024,11 @@ fn opening_the_tab_closes_the_popover_and_the_finder() {
     let (mut m, _) = opened();
     m.update(Msg::Finder(super::super::FinderMsg::Open));
     search(&mut m, SearchMsg::Open);
-    assert!(m.finder().is_none());
+    assert!(m.finding.finder().is_none());
     m.update(Msg::Pop(super::super::PopMsg::Toggle));
-    assert!(m.popover().is_some());
+    assert!(m.branch_state.popover().is_some());
     search(&mut m, SearchMsg::Open);
-    assert!(m.popover().is_none());
+    assert!(m.branch_state.popover().is_none());
 }
 
 #[test]
@@ -1047,5 +1047,8 @@ fn a_failed_file_list_reaches_an_open_finder() {
     let (mut m, _) = opened();
     m.update(Msg::Finder(super::super::FinderMsg::Open));
     search(&mut m, SearchMsg::Listed(1, Err("git failed".into())));
-    assert_eq!(m.finder().unwrap().error.as_deref(), Some("git failed"));
+    assert_eq!(
+        m.finding.finder().unwrap().error.as_deref(),
+        Some("git failed")
+    );
 }

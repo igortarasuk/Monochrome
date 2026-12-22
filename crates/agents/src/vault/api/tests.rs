@@ -249,7 +249,9 @@ fn a_corrupt_file_is_an_error_naming_the_file_only() {
 #[test]
 fn an_unusable_directory_or_store_is_an_error() {
     let k = mock();
-    let err = Vault::open(Path::new("/proc/nope/m.db"), &k).unwrap_err();
+    let gone = dir();
+    let missing = gone.db.with_file_name("missing").join("m.db");
+    let err = Vault::open(&missing, &k).unwrap_err();
     assert!(matches!(err, Error::Io { .. }), "{err:?}");
     let d = dir();
     std::fs::create_dir(&d.db).unwrap();

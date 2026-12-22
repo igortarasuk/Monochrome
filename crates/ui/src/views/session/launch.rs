@@ -104,7 +104,7 @@ impl SessionView {
         let fx = self.model.open_stored(title, session, replayed, origin);
         if let Some(id) = self.model.active {
             self.composer_mut(id);
-            let own = self.model.agent(id).is_some_and(|a| a.picked);
+            let own = self.model.agent(id).is_some_and(|a| a.knobs.picked);
             if !existed && !own {
                 let ran = self.model.agent(id).and_then(|a| a.header.model.clone());
                 let choice = choice::Choice {
@@ -342,7 +342,7 @@ impl SessionView {
         images: Vec<Attachment>,
     ) -> Task<Msg> {
         let gone = self.model.agent(id).and_then(|a| {
-            let name = a.profile.as_deref();
+            let name = a.origin.profile.as_deref();
             choice::is_removed(&self.launch.profiles, name).then(|| name.map(str::to_owned))
         });
         if let Some(name) = gone.flatten() {
@@ -360,12 +360,12 @@ impl SessionView {
         let Some(a) = self.model.agent(id) else {
             return Task::none();
         };
-        let Some(conversation) = a.resume_id.clone() else {
+        let Some(conversation) = a.origin.resume_id.clone() else {
             let why = "the harness never named this conversation".into();
             self.model.agent_failed(id, why);
             return Task::none();
         };
-        let Ok(cwd) = a.resume_cwd(ctx.root) else {
+        let Ok(cwd) = a.origin.resume_cwd(ctx.root) else {
             let fx = self.model.read_only(id);
             return Task::batch(fx.into_iter().map(|e| self.effect(e, ctx)));
         };
@@ -374,9 +374,9 @@ impl SessionView {
             session: a.session,
             cwd,
             text,
-            fork: a.fork,
+            fork: a.origin.fork,
         };
-        let profile = a.launch_profile.clone();
+        let profile = a.origin.launch_profile.clone();
         let choice = self.model.spawning(id);
         let spec = AgentSpec {
             harness: self.harness.clone(),
@@ -493,10 +493,11 @@ impl SessionView {
         let repo = ctx.repo.clone()?;
         let a = self.model.agent(id)?;
         let cwd = a
+            .origin
             .worktree
             .as_ref()
             .map(|w| w.path.clone())
-            .or_else(|| a.cwd.clone())
+            .or_else(|| a.origin.cwd.clone())
             .unwrap_or_else(|| ctx.root.to_owned());
         Some(agent::ForkJob {
             harness: self.harness.clone(),
@@ -505,10 +506,14 @@ impl SessionView {
             path_env: self.env.path.clone().unwrap_or_default(),
             gate: ctx.gate.clone(),
             session: a.session?,
-            conversation: a.resume_id.clone()?,
+            conversation: a.origin.resume_id.clone()?,
             cwd,
-            model: a.spawn_model.clone().or_else(|| a.header.model.clone()),
-            profile: a.launch_profile.clone(),
+            model: a
+                .origin
+                .spawn_model
+                .clone()
+                .or_else(|| a.header.model.clone()),
+            profile: a.origin.launch_profile.clone(),
         })
     }
 }

@@ -60,12 +60,12 @@ impl App {
         if let Some(why) = refused {
             return self.page_msg(PageMsg::Monos(Msg::Prepared(Err(why))));
         }
-        self.mono_handoff = None;
+        self.carried.mono_handoff = None;
         let select = self.perform(Action::SelectProject(h.repo));
         let start = if let Some(v) = self.projects.get_mut(&h.repo) {
             keyed(h.repo, v.send_mono(h.title, *h.start))
         } else {
-            self.mono_handoff = Some(h);
+            self.carried.mono_handoff = Some(h);
             Task::none()
         };
         Task::batch([select, start])

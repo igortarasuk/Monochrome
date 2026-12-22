@@ -328,7 +328,7 @@ fn ended_finishes_the_row_once_and_stop_kills() {
         time::OffsetDateTime::UNIX_EPOCH,
     )
     .unwrap();
-    m.agent_mut(id).unwrap().recorder = Some(rec);
+    m.agent_mut(id).unwrap().wire.recorder = Some(rec);
     m.agent_mut(id).unwrap().header.model = Some("m1".into());
     let fx = m.agent_out(id, 1, 1, Instant::now(), Out::Ended);
     assert!(matches!(&fx[..], [Effect::Finish { model: Some(x), .. }] if x == "m1"));
@@ -396,11 +396,11 @@ fn layouts_apply_only_when_newer_and_folds_and_width_relayout() {
     });
     let fx = m.laid(id, 1, laid.clone());
     assert!(matches!(&fx[..], [Effect::Layout(j)] if j.rev == 3 && j.entries.len() == 3));
-    assert_eq!(m.agent(id).unwrap().laid.rows.len(), 1, "rev 1 drawn");
+    assert_eq!(m.agent(id).unwrap().page.laid.rows.len(), 1, "rev 1 drawn");
     assert!(m.laid(id, 1, Arc::default()).is_empty(), "a stale answer");
-    assert_eq!(m.agent(id).unwrap().laid.rows.len(), 1, "not drawn");
+    assert_eq!(m.agent(id).unwrap().page.laid.rows.len(), 1, "not drawn");
     assert!(m.laid(id, 3, Arc::default()).is_empty(), "newest drawn");
-    assert!(m.agent(id).unwrap().laid.rows.is_empty());
+    assert!(m.agent(id).unwrap().page.laid.rows.is_empty());
     assert!(m.laid(77, 9, laid).is_empty());
     let fx = m.toggle(id, 0);
     assert!(matches!(&fx[..], [Effect::Layout(j)] if j.open.shut_thoughts.contains(&0)));
@@ -468,13 +468,13 @@ fn decided(fx: &[Effect]) -> Vec<(bool, bool)> {
 #[test]
 fn an_ask_raises_one_card_and_holds_the_composer() {
     let (mut m, id, _rx) = running();
-    assert!(m.agent(id).unwrap().approval.is_empty());
+    assert!(m.agent(id).unwrap().asks.approval.is_empty());
     assert!(m.agent(id).unwrap().sendable());
     m.agent_out(id, 1, 1, Instant::now(), event(asked()));
     m.agent_out(id, 1, 2, Instant::now(), event(asked()));
     let a = m.agent(id).unwrap();
-    assert_eq!(a.approval.len(), 1, "the same ask twice is one card");
-    let card = a.approval.front().unwrap();
+    assert_eq!(a.asks.approval.len(), 1, "the same ask twice is one card");
+    let card = a.asks.approval.front().unwrap();
     assert_eq!((card.run, card.request_id.as_str()), (1, "id_0012"));
     assert_eq!(card.title(), "Bash asks for permission");
     assert_eq!(card.input, "touch marker.txt");
@@ -482,7 +482,10 @@ fn an_ask_raises_one_card_and_holds_the_composer() {
         card.description,
         "Create marker.txt in the working directory"
     );
-    assert!(!a.sendable() && a.asking(), "Send waits for the answer");
+    assert!(
+        !a.sendable() && a.asks.asking(),
+        "Send waits for the answer"
+    );
     assert_eq!(ask_line(&m, id), Some(transcript::AskState::Waiting));
     assert!(m.send(id, "more", Vec::new()).is_none());
 }
@@ -567,7 +570,7 @@ fn a_press_before_the_card_is_armed_is_dropped() {
     let first = at + ARM;
     m.permit(id, 1, "id_0012", true, first);
     assert_eq!(cmds(&mut rx).len(), 1);
-    let front = m.agent(id).unwrap().approval.front().unwrap();
+    let front = m.agent(id).unwrap().asks.approval.front().unwrap();
     assert_eq!(front.request_id, "id_0013");
     assert!(
         m.permit(id, 1, "id_0013", true, first).is_empty(),
@@ -597,7 +600,7 @@ fn an_answer_of_another_run_or_ask_or_an_ended_run_is_dropped() {
     assert!(cmds(&mut rx).is_empty());
     m.agent_out(id, 1, 2, Instant::now(), Out::Ended);
     let a = m.agent(id).unwrap();
-    assert!(a.approval.is_empty(), "an ended run asks nothing");
+    assert!(a.asks.approval.is_empty(), "an ended run asks nothing");
     assert_eq!(ask_line(&m, id), Some(transcript::AskState::Unanswered));
     assert!(m.permit(id, 1, "id_0012", true, later()).is_empty());
     assert!(cmds(&mut rx).is_empty());
@@ -608,10 +611,10 @@ fn a_stop_drops_the_ask_and_an_old_runs_ask_never_lands() {
     let (mut m, id, _rx) = running();
     m.agent_out(id, 1, 1, Instant::now(), event(asked()));
     m.stop(id);
-    assert!(m.agent(id).unwrap().approval.is_empty());
+    assert!(m.agent(id).unwrap().asks.approval.is_empty());
     assert_eq!(ask_line(&m, id), Some(transcript::AskState::Unanswered));
     let late = m.agent_out(id, 0, 9, Instant::now(), event(asked()));
-    assert!(late.is_empty() && m.agent(id).unwrap().approval.is_empty());
+    assert!(late.is_empty() && m.agent(id).unwrap().asks.approval.is_empty());
 }
 
 #[test]
@@ -622,7 +625,10 @@ fn a_stored_session_replays_its_ask_with_the_answer_written() {
     let mut m = model();
     m.open_stored("t".into(), SessionId::new(), events, Origin::default());
     let id = m.active.unwrap();
-    assert!(m.agent(id).unwrap().approval.is_empty(), "no live card");
+    assert!(
+        m.agent(id).unwrap().asks.approval.is_empty(),
+        "no live card"
+    );
     assert_eq!(ask_line(&m, id), Some(transcript::AskState::Allowed));
     let mut unanswered = model();
     let only = vec![Replayed::Event(asked())];
@@ -802,12 +808,18 @@ fn a_refused_bypass_puts_the_chip_back() {
         .find(|e| e.kind() == mono_agents::harness::EventKind::Error)
         .unwrap();
     let fx = m.agent_out(id, 1, 1, Instant::now(), event(refused));
-    assert_eq!(m.agent(id).unwrap().choice.mode.as_deref(), Some("plan"));
+    assert_eq!(
+        m.agent(id).unwrap().knobs.choice.mode.as_deref(),
+        Some("plan")
+    );
     let stored = fx.iter().any(|e| {
         matches!(e, Effect::Record { picks, .. }
         if picks.mode.as_deref() == Some("plan"))
     });
-    assert!(stored || m.agent(id).unwrap().recorder.is_none(), "{fx:?}");
+    assert!(
+        stored || m.agent(id).unwrap().wire.recorder.is_none(),
+        "{fx:?}"
+    );
     assert_eq!(
         m.spawning(id).mode.as_deref(),
         Some("plan"),
@@ -895,13 +907,16 @@ fn a_second_opinion_is_a_fork_tab_of_the_same_conversation_and_model() {
     assert_ne!(fork, id);
     assert_eq!(m.tab(fork).unwrap().title, SECOND_OPINION);
     let (a, b) = (m.agent(id).unwrap(), m.agent(fork).unwrap());
-    assert!(b.fork && !a.fork);
-    assert_eq!(b.resume_id, a.resume_id);
+    assert!(b.origin.fork && !a.origin.fork);
+    assert_eq!(b.origin.resume_id, a.origin.resume_id);
     assert_eq!(
-        b.spawn_model,
-        a.spawn_model.clone().or_else(|| a.header.model.clone())
+        b.origin.spawn_model,
+        a.origin
+            .spawn_model
+            .clone()
+            .or_else(|| a.header.model.clone())
     );
-    assert_eq!(b.choice, a.choice);
+    assert_eq!(b.knobs.choice, a.knobs.choice);
     assert_eq!(b.transcript.len(), a.transcript.len());
     assert_eq!(b.session, None, "its row comes with its first run");
     let fx = m
@@ -967,7 +982,7 @@ fn an_ended_session_with_a_named_conversation_continues_on_send() {
         started("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e52"),
     );
     assert_eq!(
-        m.agent(id).unwrap().resume_id.as_deref(),
+        m.agent(id).unwrap().origin.resume_id.as_deref(),
         Some("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e52")
     );
 }
@@ -978,7 +993,7 @@ fn an_ended_session_without_a_named_conversation_takes_no_message() {
     m.agent_out(id, 1, 1, Instant::now(), started(" "));
     m.agent_out(id, 1, 2, Instant::now(), Out::Ended);
     let a = m.agent(id).unwrap();
-    assert_eq!(a.resume_id, None);
+    assert_eq!(a.origin.resume_id, None);
     assert!(!a.sendable() && !a.resumable());
     assert!(m.send(id, "hello", Vec::new()).is_none());
     let (mut m, id, _rx) = running();
@@ -1024,12 +1039,15 @@ fn a_stored_session_continues_only_when_its_transcript_names_the_conversation() 
     let id = m.active.unwrap();
     let a = m.agent(id).unwrap();
     assert_eq!(
-        a.resume_id.as_deref(),
+        a.origin.resume_id.as_deref(),
         Some("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e51")
     );
-    assert_eq!(a.cwd, origin.cwd);
+    assert_eq!(a.origin.cwd, origin.cwd);
     assert_eq!(
-        (a.profile.as_deref(), a.launch_profile.as_ref()),
+        (
+            a.origin.profile.as_deref(),
+            a.origin.launch_profile.as_ref()
+        ),
         (Some("work"), Some(&profile))
     );
     assert!(a.sendable());
@@ -1063,14 +1081,14 @@ fn a_session_of_a_removed_worktree_is_read_only_and_one_of_a_kept_worktree_conti
     let id = m.active.unwrap();
     let a = m.agent(id).unwrap();
     assert_eq!(
-        a.gone.as_deref(),
+        a.origin.gone.as_deref(),
         Some(wt.as_path()),
         "carried from the row"
     );
-    assert!(a.resume_id.is_some(), "it has a conversation");
+    assert!(a.origin.resume_id.is_some(), "it has a conversation");
     assert!(!a.resumable() && !a.sendable(), "no composer");
     assert_eq!(
-        a.resume_cwd(root),
+        a.origin.resume_cwd(root),
         Err("Worktree deleted. Session is read-only."),
         "never the root"
     );
@@ -1083,14 +1101,18 @@ fn a_session_of_a_removed_worktree_is_read_only_and_one_of_a_kept_worktree_conti
     m.open_stored("u".into(), SessionId::new(), named(), Origin::default());
     let a = m.agent(m.active.unwrap()).unwrap();
     assert!(a.resumable(), "a root session continues");
-    assert_eq!(a.resume_cwd(root), Ok(root.to_owned()), "ran at the root");
+    assert_eq!(
+        a.origin.resume_cwd(root),
+        Ok(root.to_owned()),
+        "ran at the root"
+    );
     let kept = Origin {
         cwd: Some(wt.clone()),
         ..Origin::default()
     };
     m.open_stored("w".into(), SessionId::new(), named(), kept);
     let a = m.agent(m.active.unwrap()).unwrap();
-    assert_eq!(a.resume_cwd(root), Ok(wt), "its kept worktree");
+    assert_eq!(a.origin.resume_cwd(root), Ok(wt), "its kept worktree");
 }
 
 #[test]
@@ -1116,7 +1138,10 @@ fn a_choice_reaches_a_live_run_at_once_and_a_starting_one_once_it_runs() {
     m.set_choice(id, launch.clone());
     assert_eq!(m.spawning(id), launch, "the start asks for it");
     m.choose(id, Knob::Effort, Some("high".into()));
-    assert_eq!(m.agent(id).unwrap().choice.effort.as_deref(), Some("high"));
+    assert_eq!(
+        m.agent(id).unwrap().knobs.choice.effort.as_deref(),
+        Some("high")
+    );
     let (link, mut rx) = AgentLink::new();
     assert_eq!(m.agent_ready(id, link, Header::default(), None), Some(1));
     assert_eq!(
@@ -1202,7 +1227,7 @@ fn a_masked_conversation_id_is_never_kept_so_the_session_cannot_resume() {
     m.agent_out(id, 1, 1, now, started(&masked));
     m.agent_out(id, 1, 2, now, Out::Ended);
     let a = m.agent(id).unwrap();
-    assert_eq!(a.resume_id, None);
+    assert_eq!(a.origin.resume_id, None);
     assert!(!a.resumable() && !a.sendable());
     assert!(m.send(id, "continue", Vec::new()).is_none());
 }
@@ -1237,12 +1262,12 @@ fn a_stored_session_keeps_the_picks_it_was_stored_with() {
     });
     m.open_stored("t".into(), SessionId::new(), vec![picks], Origin::default());
     let a = m.agent(m.active.unwrap()).unwrap();
-    assert!(a.picked);
+    assert!(a.knobs.picked);
     assert_eq!(
         (
-            a.choice.model.as_deref(),
-            a.choice.mode.as_deref(),
-            a.choice.effort.as_deref()
+            a.knobs.choice.model.as_deref(),
+            a.knobs.choice.mode.as_deref(),
+            a.knobs.choice.effort.as_deref()
         ),
         (Some("opus"), Some("plan"), None)
     );
@@ -1354,10 +1379,10 @@ const BACKGROUND: &str =
 fn a_pick_before_the_init_lines_outranks_their_repeats() {
     use super::super::choice::{self, Source};
     let (mut m, id, mut rx) = running();
-    assert!(m.agent(id).unwrap().unasked(Knob::Mode));
+    assert!(m.agent(id).unwrap().knobs.unasked(Knob::Mode));
     m.choose(id, Knob::Mode, Some("plan".into()));
     assert_eq!(cmds(&mut rx).len(), 1, "asked of the live run");
-    assert!(!m.agent(id).unwrap().unasked(Knob::Mode));
+    assert!(!m.agent(id).unwrap().knobs.unasked(Knob::Mode));
     let inits: Vec<SessionEvent> = BACKGROUND
         .lines()
         .filter_map(mono_agents::harness::claude::parse_line)
@@ -1369,19 +1394,19 @@ fn a_pick_before_the_init_lines_outranks_their_repeats() {
     }
     let a = m.agent(id).unwrap();
     let project = Choice::default();
-    let mode = choice::shown(Knob::Mode, &a.choice, &a.reported, &project);
+    let mode = choice::shown(Knob::Mode, &a.knobs.choice, &a.knobs.reported, &project);
     assert_eq!(
         (mode.value.as_deref(), mode.source),
         (Some("plan"), Source::Session),
         "the pick, not the launch's report"
     );
-    let model = choice::shown(Knob::Model, &a.choice, &a.reported, &project);
+    let model = choice::shown(Knob::Model, &a.knobs.choice, &a.knobs.reported, &project);
     assert_eq!(
         model.source,
         Source::Harness,
         "an unpicked knob shows the report"
     );
-    assert!(m.agent(id).unwrap().unasked(Knob::Model));
+    assert!(m.agent(id).unwrap().knobs.unasked(Knob::Model));
 }
 
 #[test]
@@ -1394,7 +1419,7 @@ fn a_reopened_session_keeps_no_report_of_its_old_run() {
     let mut m = model();
     m.open_stored("t".into(), SessionId::new(), replayed, Origin::default());
     let a = m.agent(m.active.unwrap()).unwrap();
-    assert_eq!(a.reported, Choice::default());
+    assert_eq!(a.knobs.reported, Choice::default());
     assert!(a.model_name().is_some(), "the header still names the model");
 }
 
@@ -1435,7 +1460,12 @@ fn a_refused_pick_shows_the_mode_the_cli_reports_unlike_pick_and_launch() {
     assert_eq!(cmds(&mut rx).len(), 1, "asked of the live run");
     let shown = |m: &SessionModel| {
         let a = m.agent(id).unwrap();
-        let s = choice::shown(Knob::Mode, &a.choice, &a.reported, &Choice::default());
+        let s = choice::shown(
+            Knob::Mode,
+            &a.knobs.choice,
+            &a.knobs.reported,
+            &Choice::default(),
+        );
         (s.value, s.source)
     };
     m.agent_out(id, 1, 2, Instant::now(), event(init_in("plan")));
@@ -1538,7 +1568,7 @@ fn a_first_message_names_a_taskless_tab_and_its_worktree_branch_shows() {
     };
     let (link, _rx) = AgentLink::new();
     assert_eq!(m.agent_ready(id, link, Header::default(), None), Some(1));
-    m.agent_mut(id).unwrap().branch = Some("main".into());
+    m.agent_mut(id).unwrap().origin.branch = Some("main".into());
     let live = |m: &SessionModel| m.live().into_iter().find(|l| l.tab == id).unwrap();
     assert_eq!(live(&m).branch.as_deref(), Some("main"), "the checkout");
     let mut w = OwnWorktree {
@@ -1625,10 +1655,10 @@ fn an_ended_conversation_is_learned_from_before_its_worktree_retires() {
         branch: None,
     };
     let a = m.agent_mut(id).unwrap();
-    a.recorder = Some(rec);
-    a.resume_id = Some("sess_0001".into());
-    a.spawn_model = Some("m1".into());
-    a.cwd = Some(w.path.clone());
+    a.wire.recorder = Some(rec);
+    a.origin.resume_id = Some("sess_0001".into());
+    a.origin.spawn_model = Some("m1".into());
+    a.origin.cwd = Some(w.path.clone());
     m.set_worktree(id, w.clone());
     m.agent_mut(id).unwrap().learn_due = true;
     let _ = m.agent_out(
@@ -1672,8 +1702,8 @@ fn a_run_without_a_message_from_the_engineer_learns_nothing() {
     let store = mono_core::store::Store::open(&dir.path().join("db")).unwrap();
     let t0 = time::OffsetDateTime::UNIX_EPOCH;
     let a = m.agent_mut(id).unwrap();
-    a.recorder = Some(Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap());
-    a.resume_id = Some("sess_0001".into());
+    a.wire.recorder = Some(Recorder::begin(&store, dir.path(), None, "fake", "", t0).unwrap());
+    a.origin.resume_id = Some("sess_0001".into());
     let _ = m.agent_out(
         id,
         1,
@@ -1722,13 +1752,13 @@ fn the_run_state_maps_to_the_avatar_state() {
         assert_eq!(a.avatar_state(), want, "{state:?}");
     }
     a.state = RunState::Running;
-    a.approval.push_back(ask());
+    a.asks.approval.push_back(ask());
     assert_eq!(
         a.avatar_state(),
         State::Waiting,
         "a card waits for the engineer"
     );
-    a.questions.insert(
+    a.asks.questions.insert(
         "id_1".into(),
         QuestionAsk {
             questions: Vec::new(),
@@ -1740,7 +1770,7 @@ fn the_run_state_maps_to_the_avatar_state() {
         State::Question,
         "a question to answer waves with its own mark"
     );
-    a.questions.clear();
+    a.asks.questions.clear();
     a.state = RunState::Done(true);
     assert_eq!(
         a.avatar_state(),
@@ -1920,12 +1950,12 @@ fn a_question_cards_picks_toggle_and_its_text_is_kept() {
     m.pick(id, "Red".into());
     m.type_answer(id, "teal".into());
     let a = m.agent(id).unwrap();
-    assert_eq!(a.picks, ["Blue"]);
-    assert_eq!(a.typed, "teal");
+    assert_eq!(a.asks.picks, ["Blue"]);
+    assert_eq!(a.asks.typed, "teal");
     m.answer_card(id, 1, "nobody", "x", Instant::now());
     let a = m.agent(id).unwrap();
     assert!(
-        a.picks.is_empty() && a.typed.is_empty(),
+        a.asks.picks.is_empty() && a.asks.typed.is_empty(),
         "the card starts over"
     );
     m.pick(999, "x".into());
@@ -2196,16 +2226,19 @@ fn a_failed_turn_and_a_new_turn_do_not_sleep() {
 fn the_branch_outcome_updates_the_tabs_branch_and_the_agent_line() {
     use mono_agents::session_branch::Outcome;
     let (mut m, id, _rx) = running();
-    m.agent_mut(id).unwrap().branch = Some("feat".into());
+    m.agent_mut(id).unwrap().origin.branch = Some("feat".into());
     let (lead, fx) = m.branch_outcome(id, &Ok(Outcome::Keep));
     assert_eq!((lead, fx.is_empty()), (None, true));
     let (lead, _) = m.branch_outcome(id, &Ok(Outcome::Dirty));
     assert_eq!(lead, None, "a warning, no switch");
-    assert_eq!(m.agent(id).unwrap().work_branch().as_deref(), Some("feat"));
+    assert_eq!(
+        m.agent(id).unwrap().origin.work_branch().as_deref(),
+        Some("feat")
+    );
     let (lead, _) = m.branch_outcome(id, &Ok(Outcome::Switched("eng-2-next".into())));
     assert_eq!(lead.as_deref(), Some("now on branch eng-2-next"));
     assert_eq!(
-        m.agent(id).unwrap().work_branch().as_deref(),
+        m.agent(id).unwrap().origin.work_branch().as_deref(),
         Some("eng-2-next"),
         "the label reads the one source"
     );
@@ -2341,7 +2374,7 @@ fn closing_a_working_agent_hides_its_tab_and_keeps_it_running() {
     assert_eq!(m.active, Some(shell), "a visible tab takes its place");
     let a = m.agent(id).expect("the tab is kept");
     assert_eq!(a.state, RunState::Running);
-    assert!(a.link.is_some(), "the agent still runs");
+    assert!(a.wire.link.is_some(), "the agent still runs");
     let live = m.live();
     assert!(
         live.iter().any(|t| t.tab == id && t.hidden),

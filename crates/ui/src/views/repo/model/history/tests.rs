@@ -256,7 +256,7 @@ fn arrows_move_the_selection_enter_opens_and_copy_copies() {
     hm(&mut m, HistoryMsg::Key(HistoryKey::Enter));
     let key = DiffKey::Commit(id(0));
     assert_eq!(m.tabs.active(), Some(&Tab::Diff(key.clone())));
-    assert_eq!(m.selection, Some(key));
+    assert_eq!(m.diff_state.selection, Some(key));
     m.history.selected = None;
     assert!(hm(&mut m, HistoryMsg::Key(HistoryKey::Enter)).is_empty());
     assert!(hm(&mut m, HistoryMsg::Key(HistoryKey::Copy)).is_empty());
@@ -436,7 +436,10 @@ fn create_branch_here_opens_the_popover_and_the_branch_starts_at_the_commit() {
     );
     let fx = hm(&mut m, HistoryMsg::Pick(HistoryAct::CreateBranch));
     assert!(fx.iter().any(|e| matches!(e, Effect::LoadStashes(1))));
-    assert_eq!(m.popover().unwrap().from.as_deref(), Some(id(4).as_str()));
+    assert_eq!(
+        m.branch_state.popover().unwrap().from.as_deref(),
+        Some(id(4).as_str())
+    );
     let pick = PopMsg::Pick {
         generation: 1,
         pick: Pick::CreateOrphan("fresh".into()),
@@ -459,7 +462,7 @@ fn opening_with_head_selects_it_and_fold_and_close_change_the_pane() {
         "no log yet"
     );
     assert_eq!(m.tabs.active(), Some(&Tab::History));
-    assert!(m.history_shown());
+    assert!(m.tabs.history_shown());
     m.update(Msg::Log(1, Ok(log_doc())));
     hm(&mut m, HistoryMsg::Query("main tip".into()));
     let fx = hm(&mut m, HistoryMsg::Open { head: true });

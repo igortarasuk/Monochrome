@@ -160,7 +160,7 @@ impl RepoView {
         let live = self.model.search_live().is_some();
         let body: Element<'_, Msg> = match &s.done {
             Some(d) if d.out.rows.is_empty() => centred(l, "No matches", None),
-            Some(d) => self.search_list.view(
+            Some(d) => self.lists.search.view(
                 d.out.rows.len(),
                 |ix| self.search_row(l, d, ix, live),
                 |v| Msg::Scrolled(List::Search, v),
@@ -501,7 +501,7 @@ impl RepoView {
     }
 
     pub(crate) fn finder_view(&self, l: Look) -> Option<Element<'_, Msg>> {
-        let f = self.model.finder()?;
+        let f = self.model.finding.finder()?;
         let close: Msg = model::Msg::Finder(FinderMsg::Close).into();
         Some(popover::centred(
             palette::top(l),
@@ -537,7 +537,7 @@ impl RepoView {
             Some(r) => {
                 let ranked = r.generation;
                 let h = popover::list_height(l.row_h(), f.rows(), cap, palette::chrome(l));
-                container(self.finder_list.view(
+                container(self.lists.finder.view(
                     f.rows(),
                     |ix| finder_row(l, f, ix, live.then_some(ranked)),
                     |v| Msg::Scrolled(List::Finder, v),

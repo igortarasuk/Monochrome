@@ -119,7 +119,7 @@ impl App {
         let reveal = if let Some(v) = self.projects.get_mut(&repo) {
             keyed(repo, v.apply(repo_model::Msg::RevealBranch(branch)))
         } else {
-            self.reveal = Some((repo, branch));
+            self.carried.reveal = Some((repo, branch));
             Task::none()
         };
         Task::batch([select, panes, reveal])
@@ -137,12 +137,12 @@ impl App {
         if refused.is_some() {
             return told;
         }
-        self.handoff = None;
+        self.carried.handoff = None;
         let select = self.perform(Action::SelectProject(repo));
         let start = if let Some(v) = self.projects.get_mut(&repo) {
             keyed(repo, v.send_to_agent(h.title, h.prompt, h.checkout))
         } else {
-            self.handoff = Some(h);
+            self.carried.handoff = Some(h);
             Task::none()
         };
         Task::batch([told, select, start])

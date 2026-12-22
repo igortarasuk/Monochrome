@@ -23,9 +23,13 @@ fn act(m: &mut RepoModel, action: RepoAction, top: usize) -> Vec<Effect> {
 #[test]
 fn each_tab_keeps_its_layout_and_new_tabs_take_the_setting() {
     let mut m = loaded();
-    assert_eq!(m.mode(), Mode::Mirror);
+    assert_eq!(m.diff_state.mode(), Mode::Mirror);
     diff(&mut m, DiffMsg::Default(DiffLayout::Stacked));
-    assert_eq!(m.mode(), Mode::Stacked, "the setting names the default");
+    assert_eq!(
+        m.diff_state.mode(),
+        Mode::Stacked,
+        "the setting names the default"
+    );
     let fx = diff(
         &mut m,
         DiffMsg::Layout {
@@ -34,7 +38,7 @@ fn each_tab_keeps_its_layout_and_new_tabs_take_the_setting() {
         },
     );
     assert_eq!(kinds(&fx), ["scroll"]);
-    assert_eq!(m.mode(), Mode::Mirror);
+    assert_eq!(m.diff_state.mode(), Mode::Mirror);
     assert!(
         diff(
             &mut m,
@@ -47,12 +51,12 @@ fn each_tab_keeps_its_layout_and_new_tabs_take_the_setting() {
         "already"
     );
     m.update(Msg::Select(staged_key()));
-    assert_eq!(m.mode(), Mode::Stacked);
+    assert_eq!(m.diff_state.mode(), Mode::Stacked);
     m.update(Msg::Select(unstaged_key()));
-    assert_eq!(m.mode(), Mode::Mirror);
+    assert_eq!(m.diff_state.mode(), Mode::Mirror);
     m.update(Msg::CloseTab(Tab::Diff(unstaged_key())));
     m.update(Msg::Select(unstaged_key()));
-    assert_eq!(m.mode(), Mode::Stacked);
+    assert_eq!(m.diff_state.mode(), Mode::Stacked);
     let mut empty = RepoModel::default();
     assert!(empty.set_layout(Mode::Stacked, 0).is_empty());
 }
@@ -65,7 +69,7 @@ fn a_layout_switch_keeps_the_card_in_view() {
         unstaged_key(),
         Ok(doc(unstaged_key(), CACHED, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let main = d.files.iter().position(|f| f.path() == "main.rs").unwrap();
     let top = d.header_row(Mode::Mirror, main).unwrap() + 1;
     let fx = m.set_layout(Mode::Stacked, top);
@@ -83,16 +87,16 @@ fn cards_fold_one_by_one_or_all_at_once() {
         unstaged_key(),
         Ok(doc(unstaged_key(), CACHED, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let n = d.len(Mode::Mirror);
     assert_eq!(m.diff_rows(), n);
     diff(&mut m, DiffMsg::FoldFile(3));
-    assert_eq!(m.folded(), &BTreeSet::from([3]));
+    assert_eq!(m.diff_state.folded(), &BTreeSet::from([3]));
     assert!(m.diff_rows() < n);
     diff(&mut m, DiffMsg::FoldFile(3));
-    assert!(m.folded().is_empty() && m.diff_rows() == n);
+    assert!(m.diff_state.folded().is_empty() && m.diff_rows() == n);
     diff(&mut m, DiffMsg::FoldFile(99));
-    assert!(m.folded().is_empty(), "no such card");
+    assert!(m.diff_state.folded().is_empty(), "no such card");
     assert_eq!(kinds(&diff(&mut m, DiffMsg::FoldAll)), ["scroll"]);
     assert_eq!(m.diff_rows(), d.files.len());
     diff(&mut m, DiffMsg::FoldAll);
@@ -118,7 +122,7 @@ fn alt_enter_opens_the_file_of_the_selected_row() {
     assert!(kinds(&fx).contains(&"load-doc"), "{:?}", kinds(&fx));
     assert_eq!(m.tabs.active(), Some(&Tab::File("notes.txt".into())));
     let mut m = gaps();
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let row = (0..d.len(Mode::Mirror))
         .find(|r| d.hunk_starts(Mode::Mirror, *r) == Some((0, 1)))
         .unwrap();
@@ -131,14 +135,14 @@ fn alt_enter_opens_the_file_of_the_selected_row() {
 fn open_file_refuses_a_commit_a_deleted_file_and_a_stale_diff() {
     let mut m = loaded();
     let key = DiffKey::Commit("ab".repeat(20));
-    m.selection = Some(key.clone());
+    m.diff_state.selection = Some(key.clone());
     m.update(Msg::Diff(
         1,
         key.clone(),
         Ok(doc(key, CACHED, HunkOp::None)),
     ));
     assert_eq!(
-        m.open_file_refusal(0),
+        m.diff_state.open_file_refusal(0),
         Some("a commit's file has no read-only tab yet")
     );
     assert!(!m.available(RepoAction::OpenDiffFile, 0));
@@ -148,10 +152,13 @@ fn open_file_refuses_a_commit_a_deleted_file_and_a_stale_diff() {
         unstaged_key(),
         Ok(doc(unstaged_key(), CACHED, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let gone = d.files.iter().position(|f| f.path() == "gone.txt").unwrap();
-    assert_eq!(m.open_file_refusal(gone), Some("the file was deleted"));
-    assert_eq!(m.open_file_refusal(99), Some("no such file"));
+    assert_eq!(
+        m.diff_state.open_file_refusal(gone),
+        Some("the file was deleted")
+    );
+    assert_eq!(m.diff_state.open_file_refusal(99), Some("no such file"));
     assert!(m.open_card(gone, 0).is_empty());
     m.update(Msg::Changed(at(2)));
     let fx = diff(
@@ -212,8 +219,8 @@ fn an_edge_reads_only_for_the_live_diff_one_at_a_time() {
         },
     );
     assert!(fx.is_empty());
-    assert!(Arc::ptr_eq(m.diff.get().unwrap(), &grown));
-    assert_eq!(m.diff.generation(), 1);
+    assert!(Arc::ptr_eq(m.diff_state.diff.get().unwrap(), &grown));
+    assert_eq!(m.diff_state.diff.generation(), 1);
     let fx = diff(
         &mut m,
         DiffMsg::Expanded {
@@ -221,8 +228,8 @@ fn an_edge_reads_only_for_the_live_diff_one_at_a_time() {
             out: Ok(base),
         },
     );
-    assert!(fx.is_empty() && Arc::ptr_eq(m.diff.get().unwrap(), &grown));
-    let latest = m.diff.get().unwrap().clone();
+    assert!(fx.is_empty() && Arc::ptr_eq(m.diff_state.diff.get().unwrap(), &grown));
+    let latest = m.diff_state.diff.get().unwrap().clone();
     let fx = diff(
         &mut m,
         DiffMsg::Expanded {
@@ -263,7 +270,7 @@ fn find_searches_steps_through_rows_and_closes() {
     let hits = Arc::new(crate::views::repo::diff::search(d, query, *seq));
     let old = Arc::new(crate::views::repo::diff::search(d, "x", seq - 1));
     diff(&mut m, DiffMsg::Found(old));
-    assert!(m.diff_tabs.find.hits.is_none());
+    assert!(m.diff_state.diff_tabs.find.hits.is_none());
     diff(&mut m, DiffMsg::Found(hits.clone()));
     let rows = hits.rows[Mode::Mirror.ix()].clone();
     assert_eq!(rows.len(), 2);
@@ -299,7 +306,7 @@ fn find_searches_steps_through_rows_and_closes() {
         matches!(fx.as_slice(), [Effect::ScrollDiff(r, _)] if *r == rows[1]),
         "back wraps"
     );
-    m.diff_tabs.find.at = None;
+    m.diff_state.diff_tabs.find.at = None;
     let fx = diff(
         &mut m,
         DiffMsg::Find(FindAct::Step {
@@ -309,7 +316,7 @@ fn find_searches_steps_through_rows_and_closes() {
     );
     assert!(matches!(fx.as_slice(), [Effect::ScrollDiff(r, _)] if *r == rows[0]));
     diff(&mut m, DiffMsg::FoldAll);
-    m.diff_tabs.find.at = None;
+    m.diff_state.diff_tabs.find.at = None;
     diff(
         &mut m,
         DiffMsg::Find(FindAct::Step {
@@ -317,7 +324,7 @@ fn find_searches_steps_through_rows_and_closes() {
             top: 0,
         }),
     );
-    assert!(m.folded().is_empty());
+    assert!(m.diff_state.folded().is_empty());
     m.update(Msg::Changed(at(2)));
     let fx = m.update(Msg::Diff(
         2,
@@ -325,10 +332,10 @@ fn find_searches_steps_through_rows_and_closes() {
         Ok(doc(unstaged_key(), GAPS, HunkOp::Stage)),
     ));
     assert_eq!(kinds(&fx), ["diff-find"]);
-    assert!(m.diff_tabs.find.hits.is_none());
+    assert!(m.diff_state.diff_tabs.find.hits.is_none());
     assert!(diff(&mut m, DiffMsg::Find(FindAct::Query(String::new()))).is_empty());
     m.update(Msg::Escape);
-    assert!(!m.diff_tabs.find.open);
+    assert!(!m.diff_state.diff_tabs.find.open);
 }
 
 #[test]
@@ -339,7 +346,7 @@ fn the_commit_id_is_copied() {
         "a change has no id"
     );
     let key = DiffKey::Commit("ab".repeat(20));
-    m.selection = Some(key.clone());
+    m.diff_state.selection = Some(key.clone());
     let card = crate::views::repo::diff::CommitCard {
         id: "ab".repeat(20),
         ..Default::default()
@@ -355,7 +362,7 @@ fn the_commit_id_is_copied() {
 #[test]
 fn the_current_hunk_follows_the_row_after_a_merge_renumbers_hunks() {
     let mut m = gaps();
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let second = (0..d.len(Mode::Mirror))
         .find(|r| d.hunk_starts(Mode::Mirror, *r) == Some((0, 1)))
         .unwrap();
@@ -384,7 +391,7 @@ fn the_current_hunk_follows_the_row_after_a_merge_renumbers_hunks() {
     for top in [0, second] {
         let (f, h) = m.current_hunk(top).unwrap();
         assert!(
-            h < m.diff.get().unwrap().files[f].hunks.len(),
+            h < m.diff_state.diff.get().unwrap().files[f].hunks.len(),
             "hunk {h} is gone"
         );
     }
@@ -393,7 +400,7 @@ fn the_current_hunk_follows_the_row_after_a_merge_renumbers_hunks() {
 #[test]
 fn a_press_drawn_before_an_excerpt_grew_is_ignored() {
     let mut m = gaps();
-    let base = m.diff.get().unwrap().clone();
+    let base = m.diff_state.diff.get().unwrap().clone();
     let text = crate::views::repo::diff::Text::of(GAPS_NEW);
     let grown = Arc::new(base.expanded(0, 0, Side::Top, &text).unwrap());
     assert_eq!((base.revision, grown.revision), (0, 1));
@@ -430,7 +437,7 @@ fn a_search_of_the_last_tab_is_dropped_after_a_switch() {
     m.update(Msg::Select(staged_key()));
     diff(&mut m, DiffMsg::Found(late));
     assert!(
-        m.diff_tabs.find.hits.is_none(),
+        m.diff_state.diff_tabs.find.hits.is_none(),
         "it answered for the old document"
     );
 }
@@ -443,7 +450,7 @@ fn a_card_far_from_the_top_row_opens_at_its_first_hunk() {
         unstaged_key(),
         Ok(doc(unstaged_key(), CACHED, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap().clone();
+    let d = m.diff_state.diff.get().unwrap().clone();
     let other = d
         .files
         .iter()
@@ -467,8 +474,8 @@ fn the_step_buttons_put_the_next_or_previous_card_on_top() {
         unstaged_key(),
         Ok(doc(unstaged_key(), CACHED, HunkOp::Stage)),
     ));
-    let d = m.diff.get().unwrap().clone();
-    let mode = m.mode();
+    let d = m.diff_state.diff.get().unwrap().clone();
+    let mode = m.diff_state.mode();
     let n = d.len(mode);
     let second = d.header_row(mode, 1).unwrap();
     let fx = diff(&mut m, DiffMsg::StepFile { top: 0, down: true });

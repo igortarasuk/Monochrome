@@ -1,29 +1,27 @@
 use iced::{Task, window};
 
 use super::strip::StripMenu;
-use super::{App, Message, alerts, keyed};
-use crate::keymap::{Action, GroupAction};
+use super::{App, Message, alerts};
 use crate::layout::Pane;
-use crate::tabs::{SplitAct, Tab};
+use crate::tabs::Tab;
 use crate::views::repo::RepoView;
-use crate::views::repo::model::{self as repo_model};
 use crate::widgets::menu;
 
 impl App {
     pub(super) fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Chord(..) | Message::Pressed | Message::Modifiers(_)
-                if self.main.is_none() =>
+                if self.window_state.main.is_none() =>
             {
                 Task::none()
             }
-            Message::Focus(id, _) if self.main != Some(id) => Task::none(),
+            Message::Focus(id, _) if self.window_state.main != Some(id) => Task::none(),
             Message::Chord(chord, status) => {
-                self.focused = true;
+                self.window_state.focused = true;
                 self.on_chord(chord, status)
             }
             Message::Pressed => {
-                self.focused = true;
+                self.window_state.focused = true;
                 self.on_selected(|v| {
                     v.pressed();
                     Task::none()
@@ -47,19 +45,7 @@ impl App {
                 self.frame(at);
                 Task::none()
             }
-            Message::DictationReleased => {
-                let held: Vec<_> = self
-                    .projects
-                    .iter()
-                    .filter_map(|(id, v)| v.holding().map(|tab| (*id, tab)))
-                    .collect();
-                let mut tasks = Vec::new();
-                for (id, tab) in held {
-                    let up = crate::views::session::Msg::DictateUp(tab);
-                    tasks.push(self.project_msg(id, crate::views::repo::Msg::Session(up)));
-                }
-                Task::batch(tasks)
-            }
+            Message::DictationReleased => self.dictation_released(),
             Message::PaletteInput(query) => self.palette.typed(query),
             Message::Shade => {
                 self.overlay = None;
@@ -87,11 +73,11 @@ impl App {
                 Task::none()
             }
             Message::Modifiers(m) => {
-                self.modifiers = m;
+                self.window_state.modifiers = m;
                 Task::none()
             }
             Message::Focus(_, on) => {
-                self.focused = on;
+                self.window_state.focused = on;
                 if on {
                     alerts::ask_permission(&self.pool, false)
                 } else {
@@ -101,23 +87,25 @@ impl App {
             Message::CloseRequested => self.close_requested(),
             Message::Closing(id) => self.window_closing(id),
             Message::Tray(event) => self.tray_event(event),
-            Message::Placed(id, placed) => self.placed(id, placed),
+            Message::Placed(id, placed) => self.window_state.placed(id, placed),
             Message::QuitAnswer(a) => self.quit_answer(a),
-            Message::WindowDrag => self.on_main(window::drag),
-            Message::WindowMaximize => self.on_main(window::toggle_maximize),
-            Message::WindowMinimize => self.on_main(|id| window::minimize(id, true)),
-            Message::WindowResize(d) => self.on_main(move |id| window::drag_resize(id, d)),
+            Message::WindowDrag => self.window_state.on_main(window::drag),
+            Message::WindowMaximize => self.window_state.on_main(window::toggle_maximize),
+            Message::WindowMinimize => self.window_state.on_main(|id| window::minimize(id, true)),
+            Message::WindowResize(d) => self
+                .window_state
+                .on_main(move |id| window::drag_resize(id, d)),
             Message::SplitterPressed => {
-                self.splitter.press();
+                self.sides.splitter.press();
                 Task::none()
             }
             Message::RailSplitterPressed => {
-                self.rail_splitter.press();
+                self.sides.rail_splitter.press();
                 Task::none()
             }
             Message::SplitterMoved(x) => {
-                self.splitter.moved(x);
-                self.rail_splitter.moved(x);
+                self.sides.splitter.moved(x);
+                self.sides.rail_splitter.moved(x);
                 Task::none()
             }
             Message::SplitterReleased => {
@@ -125,13 +113,13 @@ impl App {
             }
             Message::WidthLoaded(saved) => {
                 if let Some(w) = saved {
-                    self.splitter.restore(w);
+                    self.sides.splitter.restore(w);
                 }
                 self.relayout_selected()
             }
             Message::RailWidthLoaded(saved) => {
                 if let Some(w) = saved {
-                    self.rail_splitter.restore(w);
+                    self.sides.rail_splitter.restore(w);
                 }
                 self.relayout_selected()
             }
@@ -140,8 +128,8 @@ impl App {
                 None => Task::none(),
             },
             Message::WindowProfileLoaded(saved) => {
-                if self.window_profile.is_none() {
-                    self.window_profile = saved;
+                if self.profiles.window_profile.is_none() {
+                    self.profiles.window_profile = saved;
                 }
                 Task::none()
             }
@@ -163,14 +151,14 @@ impl App {
             }
             Message::TabHover(slot, tab, on) => {
                 if on {
-                    self.tab_hover = Some((slot, tab));
-                } else if self.hovered(slot, &tab) {
-                    self.tab_hover = None;
+                    self.tab_strip.tab_hover = Some((slot, tab));
+                } else if self.tab_strip.hovered(slot, &tab) {
+                    self.tab_strip.tab_hover = None;
                 }
                 Task::none()
             }
             Message::StripScrolled(id, group, viewport) => {
-                let st = self.strips.entry((id, group)).or_default();
+                let st = self.tab_strip.strips.entry((id, group)).or_default();
                 st.offset = viewport.absolute_offset().x;
                 st.width = Some(viewport.bounds().width);
                 self.reveal_tabs()
@@ -181,7 +169,7 @@ impl App {
                 kind,
                 at,
             } => {
-                self.strip_menu = Some(StripMenu {
+                self.tab_strip.strip_menu = Some(StripMenu {
                     project,
                     group,
                     kind,
@@ -191,45 +179,31 @@ impl App {
                 Task::none()
             }
             Message::StripNav(m) => self.strip_nav(m),
-            Message::StripZoom(id, group) => {
-                if self.rail.model.selected() != Some(id) {
-                    return Task::none();
-                }
-                let focus = keyed(
-                    id,
-                    self.projects.get_mut(&id).map_or_else(Task::none, |v| {
-                        v.apply(repo_model::Msg::Split(SplitAct::FocusGroup(group)))
-                    }),
-                );
-                focus.chain(self.perform(Action::Group(GroupAction::Zoom)))
-            }
+            Message::StripZoom(id, group) => self.strip_zoom(id, group),
             Message::RefreshPeriod(period) => {
-                self.refresh = Some(period);
+                self.background.refresh = Some(period);
                 self.sync_refresher()
             }
-            Message::RefresherStarted(seq, result) => {
-                match result {
-                    Ok(started) => self.refresher.started(seq, started),
-                    Err(why) => {
-                        tracing::warn!("merge request refresher: {why}");
-                        self.refresher.failed(seq);
-                    }
-                }
-                Task::none()
-            }
+            Message::RefresherStarted(seq, result) => self.refresher_started(seq, result),
             Message::PipelineRefresherStarted(seq, result) => {
-                match result {
-                    Ok(started) => self.pipeline_refresher.started(seq, started),
-                    Err(why) => {
-                        tracing::warn!("pipeline refresher: {why}");
-                        self.pipeline_refresher.failed(seq);
-                    }
-                }
-                Task::none()
+                self.pipeline_refresher_started(seq, result)
             }
             Message::Pipelines(found) => self.pipelines_found(found),
             Message::Diagnostics(found) => self.lints_found(found),
         }
+    }
+    pub(super) fn dictation_released(&mut self) -> Task<Message> {
+        let held: Vec<_> = self
+            .projects
+            .iter()
+            .filter_map(|(id, v)| v.holding().map(|tab| (*id, tab)))
+            .collect();
+        let mut tasks = Vec::new();
+        for (id, tab) in held {
+            let up = crate::views::session::Msg::DictateUp(tab);
+            tasks.push(self.project_msg(id, crate::views::repo::Msg::Session(up)));
+        }
+        Task::batch(tasks)
     }
 }
 

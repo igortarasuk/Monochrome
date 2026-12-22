@@ -136,11 +136,11 @@ impl RepoView {
             Effect::LayoutExplorer(input) => files::layout_explorer(&j, input),
             Effect::IgnoreRules(g, dir, names) => files::ignore_rules(&j, g, dir, names),
             Effect::Fs(op) => {
-                let now = self.zone.to_local(time::OffsetDateTime::now_utc());
-                files::fs_op(&j, op, now, &self.launch_env)
+                let now = self.env.zone.to_local(time::OffsetDateTime::now_utc());
+                files::fs_op(&j, op, now, &self.env.launch_env)
             }
-            Effect::OpenPath(rel) => files::open_path(&j, rel, self.search_path.clone()),
-            Effect::OpenUrl(url) => files::open_url(&j, url, self.search_path.clone()),
+            Effect::OpenPath(rel) => files::open_path(&j, rel, self.env.search_path.clone()),
+            Effect::OpenUrl(url) => files::open_url(&j, url, self.env.search_path.clone()),
             Effect::LoadDoc(rel) => files::load_doc(&j, rel),
             Effect::LoadStep(rel, loader) => files::load_step(&j, rel, &loader),
             Effect::ReadBase(g, rel) => {
@@ -174,7 +174,11 @@ impl RepoView {
             Effect::PreviewCheck { rel, target } => documents::preview_check(&j, rel, target),
 
             Effect::ListFiles(g) => {
-                let tree = self.follow.as_ref().map(|f| f.target.path.clone());
+                let tree = self
+                    .session_state
+                    .follow
+                    .as_ref()
+                    .map(|f| f.target.path.clone());
                 search::list_files(&j, g, self.search_stamp, tree)
             }
             Effect::Search(work) => search::search(&j, work),
@@ -182,16 +186,16 @@ impl RepoView {
             Effect::Replace(work) => search::replace(&j, work),
             Effect::Rank(work) => search::rank(&j, work),
 
-            Effect::PushMr(work) => forge::push_mr(&j, self.runners.clone(), work),
+            Effect::PushMr(work) => forge::push_mr(&j, self.env.runners.clone(), work),
             Effect::Lint(ask) => self.lint_scan(ask),
             Effect::Review(fx) => self.review_effect(fx),
             Effect::Generate(kind) => self.generate_task(None, kind, Msg::Model),
 
             Effect::Focus(focus) => self.focus(focus),
             Effect::ScrollDiff(row, n) => self.scroll_diff(row, n),
-            Effect::RevealHistory(ix, n) => self.history_list.reveal(ix, n),
+            Effect::RevealHistory(ix, n) => self.lists.history.reveal(ix, n),
             Effect::RevealSearch(row) => self.reveal_search(row),
-            Effect::RevealFinder(ix, n) => self.finder_list.reveal(ix, n),
+            Effect::RevealFinder(ix, n) => self.lists.finder.reveal(ix, n),
             Effect::Copy(rel) => self.copy_path(&rel),
             Effect::CopyText(text) => iced::clipboard::write(text),
             Effect::ShowIgnored(show) => Task::done(M::ShowIgnored(show).into()),

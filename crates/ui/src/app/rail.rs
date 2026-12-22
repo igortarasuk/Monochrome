@@ -47,15 +47,15 @@ impl App {
             projects::Msg::OpenMemory => self.perform(Action::OpenPage(Page::Memory)),
             projects::Msg::OpenSecrets => self.perform(Action::OpenPage(Page::Vault)),
             projects::Msg::ProfileMenu => {
-                self.profile_menu = !self.profile_menu;
+                self.profiles.profile_menu = !self.profiles.profile_menu;
                 Task::none()
             }
             projects::Msg::PickProfile(name) => {
-                self.profile_menu = false;
+                self.profiles.profile_menu = false;
                 self.pick_profile(name)
             }
             projects::Msg::ProfileSettings => {
-                self.profile_menu = false;
+                self.profiles.profile_menu = false;
                 self.open_settings_at("Agents")
             }
             msg => {

@@ -17,6 +17,7 @@ use mono_agents::harness::fake::FakeHarness;
 use mono_core::events::Bus;
 use tokio::sync::watch;
 
+use super::agent::Out;
 use super::composer::at_end;
 use super::effects::end_task;
 use super::grid::GridSnap;
@@ -35,6 +36,12 @@ use mono_core::domain::SessionId;
 use mono_core::layout::splits::Axis;
 
 const FIXTURE: &str = include_str!("../../../../../tests/fixtures/claude/session.jsonl");
+
+impl SessionView {
+    pub(crate) fn transcript_id(&self) -> iced::widget::Id {
+        self.list.id().clone()
+    }
+}
 
 fn fake() -> FakeHarness {
     FakeHarness::replay(FIXTURE.lines().map(str::to_owned).collect())
@@ -337,8 +344,9 @@ fn resolve_with_agent_runs_the_fake_session_to_its_end() {
     assert_eq!(a.state, RunState::Done(true));
     assert!(a.header.model.as_deref().is_some_and(|m| !m.is_empty()));
     assert!(a.header.cost.is_some());
-    assert!(a.resolve);
+    assert!(a.origin.resolve);
     let heads: Vec<usize> = a
+        .page
         .laid
         .rows
         .iter()
@@ -353,13 +361,20 @@ fn resolve_with_agent_runs_the_fake_session_to_its_end() {
     let opened = heads.into_iter().map(|h| Msg::ToggleRun(id, h)).collect();
     settle(&mut v, &c, opened);
     let a = v.model.agent(id).unwrap();
-    assert!(a.laid.rows.iter().any(|r| matches!(r, Row::Fold { .. })));
+    assert!(
+        a.page
+            .laid
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Fold { .. }))
+    );
     let list = jobs::with_store(&repo, |s| {
         mono_core::store::sessions::running(s.conn()).unwrap()
     })
     .unwrap();
     assert!(list.is_empty(), "the row was ended");
     let fold = a
+        .page
         .laid
         .rows
         .iter()
@@ -369,13 +384,14 @@ fn resolve_with_agent_runs_the_fake_session_to_its_end() {
         })
         .unwrap();
     assert!(
-        a.laid
+        a.page
+            .laid
             .rows
             .iter()
             .any(|r| matches!(r, Row::Line { text, .. } if text == transcript::HIDDEN_THINKING))
     );
     settle(&mut v, &c, vec![Msg::Toggle(id, fold)]);
-    let unfolded = v.model.agent(id).unwrap().laid.rows.len();
+    let unfolded = v.model.agent(id).unwrap().page.laid.rows.len();
     assert!(unfolded > a_rows(&v, id, false));
 }
 
@@ -407,7 +423,7 @@ fn a_send_into_an_ended_session_continues_its_conversation() {
     let a = v.model.agent(id).unwrap();
     assert!(matches!(a.state, RunState::Done(_)), "{:?}", a.state);
     assert_eq!(
-        a.resume_id.as_deref(),
+        a.origin.resume_id.as_deref(),
         Some("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f")
     );
     let session = a.session.unwrap();
@@ -428,7 +444,7 @@ fn a_send_into_an_ended_session_continues_its_conversation() {
     assert_eq!(a.session, Some(session), "the same stored session");
     let (entries, _) = a.transcript.input();
     assert!(entries.len() > 2, "the old rows stay");
-    let rows = &v.model.agent(id).unwrap().laid.rows;
+    let rows = &v.model.agent(id).unwrap().page.laid.rows;
     let said = rows.iter().any(|r| match r {
         Row::Md { segs, .. } => segs.iter().any(|s| s.text.contains("go on")),
         _ => false,
@@ -455,7 +471,7 @@ fn ended_session(c: &Ctx<'_>) -> (SessionView, FakeHarness, TabId) {
     let first = drain(v.resolve(c));
     settle(&mut v, c, first);
     let id = v.model.active.unwrap();
-    assert!(v.model.agent(id).unwrap().resume_id.is_some());
+    assert!(v.model.agent(id).unwrap().origin.resume_id.is_some());
     (v, h, id)
 }
 
@@ -502,7 +518,10 @@ fn a_second_opinion_runs_the_same_conversation_forked_in_a_new_tab() {
     send_text(&mut v, &c, fork, "what would you do instead?");
     let spawned = h.spawned.lock().unwrap().clone();
     assert_eq!(spawned.len(), 2);
-    assert_eq!(spawned[1].resume, v.model.agent(id).unwrap().resume_id);
+    assert_eq!(
+        spawned[1].resume,
+        v.model.agent(id).unwrap().origin.resume_id
+    );
     assert!(spawned[1].fork && !spawned[0].fork);
     assert_eq!(
         (&spawned[1].cwd, &spawned[1].model),
@@ -573,8 +592,8 @@ fn a_session_of_a_removed_worktree_takes_no_message_and_spawns_nothing() {
     let (mut v, h, id) = ended_session(&c);
     let gone = repo.root.join(".monochrome-worktrees/0a0b0c0d");
     let a = agent_tab(&mut v, id);
-    a.cwd = None;
-    a.gone = Some(gone);
+    a.origin.cwd = None;
+    a.origin.gone = Some(gone);
     assert!(
         !v.model.agent(id).unwrap().sendable(),
         "the composer is off"
@@ -606,13 +625,13 @@ fn a_continue_into_a_vanished_worktree_stops_as_read_only() {
     };
     let (mut v, h, id) = ended_session(&c);
     let gone = repo.root.join(".monochrome-worktrees/1a1b1c1d");
-    agent_tab(&mut v, id).cwd = Some(gone);
+    agent_tab(&mut v, id).origin.cwd = Some(gone);
     send_text(&mut v, &c, id, "go on");
     let spawned = h.spawned.lock().unwrap().clone();
     assert_eq!(spawned.len(), 1, "no second run: {spawned:?}");
     let state = &v.model.agent(id).unwrap().state;
     assert_eq!(*state, RunState::Done(false));
-    let rows = &v.model.agent(id).unwrap().laid.rows;
+    let rows = &v.model.agent(id).unwrap().page.laid.rows;
     let said = rows.iter().any(
         |r| matches!(r, Row::Line { text, .. } if text.contains(super::agent::WORKTREE_DELETED)),
     );
@@ -627,10 +646,10 @@ fn a_continue_into_a_vanished_worktree_stops_as_read_only() {
 fn a_rows(v: &SessionView, id: TabId, current: bool) -> usize {
     let a = v.model.agent(id).unwrap();
     if current {
-        return a.laid.rows.len();
+        return a.page.laid.rows.len();
     }
     let (entries, _) = a.transcript.input();
-    transcript::layout(&entries, &transcript::Open::default(), a.cols)
+    transcript::layout(&entries, &transcript::Open::default(), a.page.cols)
         .rows
         .len()
 }
@@ -701,8 +720,8 @@ fn scrolling_the_transcript_rewraps_it_at_the_new_width() {
     assert!(!scrolled.is_empty());
     settle(&mut v, &c, scrolled);
     let a = v.model.agent(id).unwrap();
-    assert!(a.cols < transcript::DEFAULT_COLS);
-    assert!(a.laid.rows.len() >= 3);
+    assert!(a.page.cols < transcript::DEFAULT_COLS);
+    assert!(a.page.laid.rows.len() >= 3);
 }
 
 fn redrawn(el: Element<'_, Msg>, size: Size) -> Vec<Msg> {
@@ -733,13 +752,13 @@ fn a_new_session_lays_its_transcript_at_the_pane_width_from_the_start() {
     let _ = v.shown_after(None);
     let got = redrawn(v.view(Look::DEFAULT), size);
     settle(&mut v, &c, got);
-    let wide = v.model.agent(first).unwrap().cols;
+    let wide = v.model.agent(first).unwrap().page.cols;
     assert!(wide > transcript::DEFAULT_COLS, "{wide}");
     let a = long_tab(&mut v, 200);
     let _ = v.shown_after(Some(first));
     let got = crate::testing::scroll(v.view(Look::DEFAULT), size, iced::Point::new(900.0, 400.0));
     settle(&mut v, &c, got);
-    let long = v.model.agent(a).unwrap().cols;
+    let long = v.model.agent(a).unwrap().page.cols;
     assert!(
         long > transcript::DEFAULT_COLS && wide - long <= 1,
         "{long} beside {wide}"
@@ -749,7 +768,7 @@ fn a_new_session_lays_its_transcript_at_the_pane_width_from_the_start() {
     assert_eq!(v.model.active, Some(b));
     let got = redrawn(v.view(Look::DEFAULT), size);
     settle(&mut v, &c, got);
-    assert_eq!(v.model.agent(b).unwrap().cols, wide);
+    assert_eq!(v.model.agent(b).unwrap().page.cols, wide);
 }
 
 fn transcript_page() -> SessionView {
@@ -976,6 +995,7 @@ fn an_empty_approval_slot_draws_nothing_and_a_card_draws() {
         .model
         .agent(id)
         .unwrap()
+        .asks
         .approval
         .front()
         .cloned()
@@ -1039,6 +1059,7 @@ fn the_card_draws_each_detail_line_in_its_own_tone() {
         .model
         .agent(id)
         .unwrap()
+        .asks
         .approval
         .front()
         .cloned()
@@ -1113,9 +1134,9 @@ fn an_answer_through_the_page_reaches_the_link_and_the_transcript() {
     let answered = Msg::Agent(id, 1, 2, Instant::now(), Out::Answered(Ok(())));
     settle(&mut v, &c, vec![answered]);
     let a = v.model.agent(id).unwrap();
-    assert!(a.approval.is_empty() && a.sendable());
-    let rows: Vec<String> = (0..a.laid.rows.len())
-        .map(|ix| transcript::row_text(&a.laid, ix))
+    assert!(a.asks.approval.is_empty() && a.sendable());
+    let rows: Vec<String> = (0..a.page.laid.rows.len())
+        .map(|ix| transcript::row_text(&a.page.laid, ix))
         .collect();
     assert!(
         rows.iter().any(|r| r == "denied by the engineer"),
@@ -1150,7 +1171,7 @@ fn a_double_click_on_allow_answers_one_ask_only() {
     let answers: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
     assert_eq!(answers.len(), 1, "{answers:?}");
     let a = v.model.agent(id).unwrap();
-    assert_eq!(a.approval.front().unwrap().request_id, "id_0013");
+    assert_eq!(a.asks.approval.front().unwrap().request_id, "id_0013");
     let waiting = a.transcript.input().0.iter().any(|e| {
         matches!(&**e,
         transcript::Entry::Ask { request_id, state: transcript::AskState::Waiting, .. }
@@ -1664,7 +1685,7 @@ fn the_composer_reports_typing_and_a_full_page_draws() {
     let id = v.model.active.unwrap();
     for t in &mut v.model.tabs {
         if let Kind::Agent(a) = &mut t.kind {
-            a.approval.push_back(model::ApprovalCard {
+            a.asks.approval.push_back(model::ApprovalCard {
                 question: false,
                 run: 1,
                 request_id: "id_1".into(),
@@ -1941,7 +1962,7 @@ fn an_agent_started_with_a_chosen_profile_keeps_its_name_on_the_tab() {
     settle(&mut v, &c, first);
     let id = v.model.active.unwrap();
     let a = v.model.agent(id).unwrap();
-    assert_eq!(a.profile.as_deref(), Some("work"));
+    assert_eq!(a.origin.profile.as_deref(), Some("work"));
 }
 
 #[test]
@@ -2133,7 +2154,7 @@ fn a_live_init_line_fills_an_empty_project_model_and_mode_once() {
     let c = ctx(&pool, Path::new("/"));
     let mut v = page(None);
     let id = v.seat_agent(model::Header::default(), None, Vec::new());
-    let run = v.model.agent(id).unwrap().run_no();
+    let run = v.model.agent(id).unwrap().wire.run_no();
     let stale = Msg::Agent(id, run + 1, 1, Instant::now(), Out::Event(started()));
     settle(&mut v, &c, vec![stale]);
     assert!(v.take_fills().is_empty(), "an older run fills nothing");
@@ -2164,7 +2185,7 @@ fn a_live_init_line_fills_an_empty_project_model_and_mode_once() {
     let mut saved = page(None);
     saved.launch.mode = Some("plan".into());
     let id = saved.seat_agent(model::Header::default(), None, Vec::new());
-    let run = saved.model.agent(id).unwrap().run_no();
+    let run = saved.model.agent(id).unwrap().wire.run_no();
     let live = Msg::Agent(id, run, 1, Instant::now(), Out::Event(started()));
     settle(&mut saved, &c, vec![live]);
     assert_eq!(
@@ -2206,7 +2227,7 @@ fn a_composer_chip_opens_its_menu_and_a_pick_sets_the_tab_and_the_launch() {
     settle(&mut v, &c, picked);
     assert!(v.menu_view(Look::DEFAULT).is_none(), "a pick closes it");
     let a = v.model.agent(id).unwrap();
-    assert_eq!(a.choice.mode.as_deref(), Some("plan"));
+    assert_eq!(a.knobs.choice.mode.as_deref(), Some("plan"));
     assert_eq!(
         v.launch.choice().mode,
         None,
@@ -2263,7 +2284,7 @@ fn long_tab(v: &mut SessionView, n: usize) -> TabId {
 }
 
 fn port_of(v: &SessionView, id: TabId, offset: f32) -> Port {
-    let laid = &v.model.agent(id).unwrap().laid;
+    let laid = &v.model.agent(id).unwrap().page.laid;
     let extra = transcript::extra_at(v.look, laid);
     let sparse = crate::widgets::virtual_list::Sparse::new(v.list.row_height(), &extra);
     let mut width = 100.0;
@@ -2279,7 +2300,7 @@ fn port_of(v: &SessionView, id: TabId, offset: f32) -> Port {
 }
 
 fn top_row(v: &SessionView, id: TabId) -> usize {
-    let laid = &v.model.agent(id).unwrap().laid;
+    let laid = &v.model.agent(id).unwrap().page.laid;
     let extra = transcript::extra_at(v.look, laid);
     let sparse = crate::widgets::virtual_list::Sparse::new(v.list.row_height(), &extra);
     sparse.range(v.list.offset(), 0.0, laid.rows.len()).start
@@ -2354,7 +2375,7 @@ fn new_output_lands_at_the_bottom_and_a_transcript_at_its_end_follows_it() {
         settle(v, &c, vec![Msg::Agent(id, 1, seq, Instant::now(), out)]);
     };
     more(&mut v, 200);
-    let laid = v.model.agent(id).unwrap().laid.clone();
+    let laid = v.model.agent(id).unwrap().page.laid.clone();
     assert_eq!(transcript::row_text(&laid, 0), "line 0", "oldest first");
     assert_eq!(
         transcript::row_text(&laid, laid.rows.len() - 1),
@@ -2365,16 +2386,16 @@ fn new_output_lands_at_the_bottom_and_a_transcript_at_its_end_follows_it() {
     assert!(v.follows(port_of(&v, id, end_of(&v, id))));
     assert!(!v.follows(port_of(&v, id, end_of(&v, id) - 60.0)));
     let at = {
-        let laid = &v.model.agent(id).unwrap().laid;
+        let laid = &v.model.agent(id).unwrap().page.laid;
         let extra = transcript::extra_at(v.look, laid);
         crate::widgets::virtual_list::Sparse::new(v.list.row_height(), &extra).top(20)
     };
     let back = port_of(&v, id, at);
     settle(&mut v, &c, vec![Msg::Scrolled(id, back)]);
     assert!(!v.follow, "scrolled back");
-    let seen = transcript::row_text(&v.model.agent(id).unwrap().laid, 20);
+    let seen = transcript::row_text(&v.model.agent(id).unwrap().page.laid, 20);
     more(&mut v, 201);
-    let laid = v.model.agent(id).unwrap().laid.clone();
+    let laid = v.model.agent(id).unwrap().page.laid.clone();
     let row = top_row(&v, id);
     assert_eq!(row, 20, "new rows came in below");
     assert_eq!(
@@ -2482,7 +2503,7 @@ fn model_effort_and_mode_show_only_in_the_composer() {
         commands: Vec::new(),
     };
     let id = v.seat_agent(model::Header::default(), None, vec![started]);
-    let knobs = |v: &SessionView| v.model.agent(id).unwrap().knobs();
+    let knobs = |v: &SessionView| v.model.agent(id).unwrap().knobs.knobs();
     assert_eq!(
         knobs(&v),
         [
@@ -2493,7 +2514,7 @@ fn model_effort_and_mode_show_only_in_the_composer() {
     );
     for t in &mut v.model.tabs {
         if let Kind::Agent(a) = &mut t.kind {
-            a.choice.effort = Some("high".into());
+            a.knobs.choice.effort = Some("high".into());
         }
     }
     let want = [
@@ -2521,7 +2542,7 @@ fn model_effort_and_mode_show_only_in_the_composer() {
     let a = v.model.agent(id).unwrap();
     let none = super::choice::Choice::default();
     for knob in [Knob::Model, Knob::Effort, Knob::Mode] {
-        let said = super::choice::shown(knob, &a.choice, &a.reported, &none).text;
+        let said = super::choice::shown(knob, &a.knobs.choice, &a.knobs.reported, &none).text;
         let text = ui.find(said.as_str()).unwrap().bounds();
         assert!(text.y >= head, "{said}: in the composer {text:?}");
     }
@@ -2672,7 +2693,7 @@ fn a_code_fence_in_a_reply_draws_on_the_raised_surface() {
         text: "Run this:\n\n```\ncargo test\n```".into(),
     }];
     let id = v.seat_agent(model::Header::default(), None, events);
-    let laid = &v.model.agent(id).unwrap().laid;
+    let laid = &v.model.agent(id).unwrap().page.laid;
     assert!(
         laid.rows
             .iter()
@@ -2788,6 +2809,7 @@ fn rows_of(v: &SessionView, id: TabId) -> Vec<String> {
     v.model
         .agent(id)
         .unwrap()
+        .page
         .laid
         .rows
         .iter()
@@ -2817,7 +2839,7 @@ fn slash_model_sets_the_chip_and_an_unknown_name_is_refused() {
     type_into(&mut v, &c, id, &format!("/model {known}"));
     settle(&mut v, &c, vec![Msg::Send(id)]);
     assert_eq!(
-        v.model.agent(id).unwrap().choice.model.as_deref(),
+        v.model.agent(id).unwrap().knobs.choice.model.as_deref(),
         Some(known.as_str()),
         "the chip took it"
     );
@@ -2827,7 +2849,7 @@ fn slash_model_sets_the_chip_and_an_unknown_name_is_refused() {
     type_into(&mut v, &c, id, "/model nosuchmodel");
     settle(&mut v, &c, vec![Msg::Send(id)]);
     assert_eq!(
-        v.model.agent(id).unwrap().choice.model.as_deref(),
+        v.model.agent(id).unwrap().knobs.choice.model.as_deref(),
         Some(known.as_str()),
         "an unknown name changes nothing"
     );
@@ -2836,7 +2858,7 @@ fn slash_model_sets_the_chip_and_an_unknown_name_is_refused() {
     type_into(&mut v, &c, id, "/model default");
     settle(&mut v, &c, vec![Msg::Send(id)]);
     assert_eq!(
-        v.model.agent(id).unwrap().choice.model.as_deref(),
+        v.model.agent(id).unwrap().knobs.choice.model.as_deref(),
         Some(known.as_str()),
         "no opaque default: the word is refused like any unknown name"
     );
@@ -3382,7 +3404,7 @@ fn a_broker_card_draws_its_fields_and_one_press_answers_once() {
     let twice: Vec<Msg> = press.iter().chain(&press).cloned().collect();
     settle(&mut v, &c, twice);
     assert_eq!(asker.join().unwrap(), Decision::Approved);
-    assert!(v.model.agent(id).unwrap().approval.is_empty());
+    assert!(v.model.agent(id).unwrap().asks.approval.is_empty());
     assert!(!rows_of(&v, id).join(" ").contains(gate::TOO_LATE));
 }
 
@@ -3395,8 +3417,23 @@ fn a_card_from_a_session_not_open_here_names_its_asker_in_the_title() {
     let (pending, asker) = broker_ask(Some(stranger));
     let mut pages = [(false, &mut other.model), (true, &mut active.model)];
     gate::deliver(Note::Asked(Box::new(pending)), &mut pages, Instant::now());
-    assert!(other.model.agent(other_id).unwrap().approval.is_empty());
-    let card = active.model.agent(id).unwrap().approval.front().cloned();
+    assert!(
+        other
+            .model
+            .agent(other_id)
+            .unwrap()
+            .asks
+            .approval
+            .is_empty()
+    );
+    let card = active
+        .model
+        .agent(id)
+        .unwrap()
+        .asks
+        .approval
+        .front()
+        .cloned();
     let card = card.expect("the active tab shows it");
     let tail = stranger.0.simple().to_string()[24..].to_owned();
     let title = format!("Run a command with secret acme-token, asked by another session …{tail}");
@@ -3405,7 +3442,7 @@ fn a_card_from_a_session_not_open_here_names_its_asker_in_the_title() {
     drop(card);
     let mut pages = [(true, &mut active.model)];
     gate::deliver(Note::Closed(gate_id), &mut pages, Instant::now());
-    assert!(active.model.agent(id).unwrap().approval.is_empty());
+    assert!(active.model.agent(id).unwrap().asks.approval.is_empty());
     let closed = mono_agents::broker::Decision::Closed;
     assert_eq!(asker.join().unwrap(), closed, "a closed card is no Deny");
 }
@@ -3419,7 +3456,7 @@ fn with_a_shell_tab_shown_the_card_goes_to_an_agent_tab_of_the_project() {
     assert_eq!(v.model.active, Some(shell));
     let (pending, asker) = broker_ask(Some(SessionId::new()));
     deliver_to(&mut v, pending);
-    assert_eq!(v.model.agent(id).unwrap().approval.len(), 1);
+    assert_eq!(v.model.agent(id).unwrap().asks.approval.len(), 1);
     assert_eq!(v.model.gate_notice, None);
     drop(v);
     let closed = mono_agents::broker::Decision::Closed;
@@ -3459,7 +3496,7 @@ fn a_gate_card_of_its_own_session_is_refused_when_the_run_stops() {
         let (theirs, theirs_asker) = broker_ask(Some(SessionId::new()));
         deliver_to(&mut v, mine);
         deliver_to(&mut v, theirs);
-        assert_eq!(v.model.agent(id).unwrap().approval.len(), 3);
+        assert_eq!(v.model.agent(id).unwrap().asks.approval.len(), 3);
         if stop {
             let _ = v.model.stop(id);
         } else {
@@ -3467,18 +3504,22 @@ fn a_gate_card_of_its_own_session_is_refused_when_the_run_stops() {
         }
         let a = v.model.agent(id).unwrap();
         let left: Vec<bool> = a
+            .asks
             .approval
             .iter()
             .map(|c| c.gate.as_ref().is_some_and(|g| !g.own))
             .collect();
         assert_eq!(left, [true], "stop {stop}: only the other session's card");
-        assert!(a.approval[0].front_since.is_some(), "it moved to the front");
+        assert!(
+            a.asks.approval[0].front_since.is_some(),
+            "it moved to the front"
+        );
         assert_eq!(
             mine_asker.join().unwrap(),
             Decision::RunEnded,
             "stop {stop}"
         );
-        let gate = a.approval[0].gate.as_ref().unwrap();
+        let gate = a.asks.approval[0].gate.as_ref().unwrap();
         assert_eq!(gate.answer(true), Some(true));
         assert_eq!(theirs_asker.join().unwrap(), Decision::Approved);
     }
@@ -3515,7 +3556,7 @@ fn an_allow_after_the_timeout_says_it_came_too_late() {
         let laid = transcript::layout(&j.entries, &j.open, j.cols);
         fx = v.model.laid(id, j.rev, Arc::new(laid));
     }
-    assert!(v.model.agent(id).unwrap().approval.is_empty());
+    assert!(v.model.agent(id).unwrap().asks.approval.is_empty());
     let said = rows_of(&v, id).join(" ");
     assert!(said.contains("came too late"), "{said}");
     assert!(matches!(inbox.blocking_recv(), Some(Note::Closed(1))));
@@ -3569,7 +3610,7 @@ fn scene_a_long_broker_card_from_elsewhere_keeps_its_lines_in_the_card() {
         v.follow(look(ui));
         let (pending, asker) = broker_ask_with(Some(SessionId::new()), &argv, note);
         deliver_to(&mut v, pending);
-        let card = v.model.agent(id).unwrap().approval[0].clone();
+        let card = v.model.agent(id).unwrap().asks.approval[0].clone();
         let size = Size::new(w, 900.0);
         let seen = texts(v.view(look(ui)), size);
         sane(&seen, size, &what);
@@ -3651,7 +3692,7 @@ fn scene_subagent_cards_fit_with_their_steps_inside() {
         let seen = texts(v.view(l), size);
         let what = format!("cards {ui} {w}");
         sane(&seen, size, &what);
-        let laid = v.model.agent(id).unwrap().laid.clone();
+        let laid = v.model.agent(id).unwrap().page.laid.clone();
         let heads: Vec<&transcript::CardRow> = laid
             .rows
             .iter()
@@ -3918,11 +3959,14 @@ fn a_menu_checks_what_its_chip_shows_and_saves_it() {
     assert!(rows.contains(&"*Auto".to_owned()), "the fallback: {rows:?}");
     assert_eq!(rows.last().unwrap(), choice::SAVE_ROW, "enabled");
     settle(&mut v, &c, vec![open(choice::Knob::Mode)]);
-    let run = v.model.agent(id).unwrap().run_no();
+    let run = v.model.agent(id).unwrap().wire.run_no();
     let init = ask.lines().find_map(parse_line).unwrap();
     let live = Msg::Agent(id, run, 1, Instant::now(), Out::Event(init));
     settle(&mut v, &c, vec![live]);
-    assert_eq!(v.model.agent(id).unwrap().choice, choice::Choice::default());
+    assert_eq!(
+        v.model.agent(id).unwrap().knobs.choice,
+        choice::Choice::default()
+    );
     settle(&mut v, &c, vec![open(choice::Knob::Mode)]);
     let rows = menu_rows(&v);
     assert!(rows.contains(&"*Manual".to_owned()), "the report: {rows:?}");
@@ -4096,7 +4140,7 @@ fn the_image_card_names_one_image_or_counts_them() {
 fn the_header_offers_a_second_opinion_on_a_named_conversation() {
     let v = transcript_page();
     let id = v.model.active.unwrap();
-    assert!(v.model.agent(id).unwrap().resume_id.is_some());
+    assert!(v.model.agent(id).unwrap().origin.resume_id.is_some());
     let fork = ph(Ui::GitBranch);
     let seen = texts(v.view(Look::DEFAULT), Size::new(1100.0, 700.0));
     let strip_h = crate::tabs::tab_height(Look::DEFAULT);
@@ -4175,7 +4219,7 @@ fn a_message_the_harness_refused_goes_back_to_the_box() {
     };
     let (mut v, _h, id) = ended_session(&c);
     v.state(id).unsent = Some(("lost words".to_owned(), Vec::new()));
-    let run = v.model.agent(id).unwrap().run_no();
+    let run = v.model.agent(id).unwrap().wire.run_no();
     let out = super::agent::Out::Sent(Err("BrokenPipe".into()));
     settle(
         &mut v,
@@ -4239,13 +4283,16 @@ fn the_composer_never_answers_a_shown_question() {
         .find(|e| matches!(e, SessionEvent::PermissionAsked(_)))
         .unwrap();
     let id = v.seat_agent(super::model::Header::default(), None, vec![ask]);
-    assert!(v.model.agent(id).unwrap().question_pending());
+    assert!(v.model.agent(id).unwrap().asks.question_pending());
     v.model.age_asks(id, std::time::Duration::from_secs(5));
     send_text(&mut v, &c, id, "Blue");
     let a = v.model.agent(id).unwrap();
-    assert!(a.question_pending(), "the card still waits for its answer");
     assert!(
-        a.questions.values().all(|q| q.given.is_empty()),
+        a.asks.question_pending(),
+        "the card still waits for its answer"
+    );
+    assert!(
+        a.asks.questions.values().all(|q| q.given.is_empty()),
         "nothing was taken as an answer"
     );
     assert!(
@@ -4280,8 +4327,8 @@ fn a_continue_effect_for_a_gone_worktree_spawns_nothing() {
     };
     let (mut v, h, id) = ended_session(&c);
     let a = agent_tab(&mut v, id);
-    a.cwd = None;
-    a.gone = Some(repo.root.join(".monochrome-worktrees/0a0b0c0d"));
+    a.origin.cwd = None;
+    a.origin.gone = Some(repo.root.join(".monochrome-worktrees/0a0b0c0d"));
     a.state = RunState::Starting;
     let task = v.effect(
         super::model::Effect::Continue {
@@ -4334,7 +4381,7 @@ fn a_lookup_without_an_archive_says_none_is_open() {
     let t = &v.model.agent(id).unwrap().transcript;
     assert!(t.pending_gates().is_empty(), "not asked again");
     settle(&mut v, &c, vec![Msg::ToggleRun(id, 0), Msg::Toggle(id, 0)]);
-    let laid = &v.model.agent(id).unwrap().laid;
+    let laid = &v.model.agent(id).unwrap().page.laid;
     let why = format!(
         "{}: {}",
         transcript::gate::UNREAD,
@@ -4383,10 +4430,10 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     run(&["add", "-A"]);
     run(&["commit", "-q", "-m", "work"]);
     let (mut v, h, id) = ended_session(&c);
-    agent_tab(&mut v, id).branch = Some("work".into());
+    agent_tab(&mut v, id).origin.branch = Some("work".into());
     send_text(&mut v, &c, id, "first");
     assert_eq!(
-        v.model.agent(id).unwrap().work_branch().as_deref(),
+        v.model.agent(id).unwrap().origin.work_branch().as_deref(),
         Some("work")
     );
     assert!(
@@ -4403,7 +4450,7 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
         sent.iter().any(|l| l.contains("\"text\":\"second\"")),
         "the message goes out beside the check: {sent:?}"
     );
-    let now = v.model.agent(id).unwrap().work_branch().unwrap();
+    let now = v.model.agent(id).unwrap().origin.work_branch().unwrap();
     assert!(now.starts_with("mc/"), "{now}");
     assert_eq!(
         run(&["branch", "--show-current"]),
@@ -4416,7 +4463,7 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
         sent.contains(&format!("\"text\":\"now on branch {now}\\n\\nthird\"")),
         "the next message carries it, then a blank line: {sent:?}"
     );
-    let rows = &v.model.agent(id).unwrap().laid.rows;
+    let rows = &v.model.agent(id).unwrap().page.laid.rows;
     let line_with = |w: &str| {
         rows.iter()
             .any(|r| matches!(r, Row::Line { text, .. } if text.contains(w)))
@@ -4433,7 +4480,7 @@ fn a_message_after_the_branch_was_merged_starts_a_new_branch_and_says_so() {
     let forks: Vec<_> = spawned.iter().filter(|s| s.fork && s.throwaway).collect();
     assert_eq!(forks.len(), 1, "{spawned:?}");
     let a = v.model.agent(id).unwrap();
-    assert_eq!(forks[0].resume, a.resume_id, "the same conversation");
+    assert_eq!(forks[0].resume, a.origin.resume_id, "the same conversation");
     assert_eq!(
         forks[0].model, a.header.model,
         "the same model, never a cheaper one"
@@ -4472,10 +4519,14 @@ fn a_fresh_branch_is_not_switched_and_a_refused_send_keeps_its_lead() {
     run(&["push", "-q", "-u", "origin", "main"]);
     run(&["switch", "-q", "-c", "fresh"]);
     let (mut v, h, id) = ended_session(&c);
-    agent_tab(&mut v, id).branch = Some("fresh".into());
+    agent_tab(&mut v, id).origin.branch = Some("fresh".into());
     send_text(&mut v, &c, id, "hello");
     let a = v.model.agent(id).unwrap();
-    assert_eq!(a.work_branch().as_deref(), Some("fresh"), "no new branch");
+    assert_eq!(
+        a.origin.work_branch().as_deref(),
+        Some("fresh"),
+        "no new branch"
+    );
     assert!(
         h.sent
             .lock()
@@ -4557,7 +4608,7 @@ fn a_message_goes_out_while_the_branch_check_still_runs() {
         dirty_buffers: false,
     };
     let (mut v, h, id) = ended_session(&c);
-    agent_tab(&mut v, id).branch = Some("work".into());
+    agent_tab(&mut v, id).origin.branch = Some("work".into());
     let held = |v: &mut SessionView, msgs: Vec<Msg>| -> Vec<Msg> {
         let mut queue: std::collections::VecDeque<Msg> = msgs.into();
         let mut checks = Vec::new();
@@ -4615,9 +4666,9 @@ fn a_sent_message_brings_the_transcript_to_its_end_and_follows() {
     assert!(!v.follow, "read up the transcript");
     let a = agent_tab(&mut v, id);
     a.state = RunState::Done(true);
-    a.resume_id = Some("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f".into());
+    a.origin.resume_id = Some("6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f".into());
     send_text(&mut v, &c, id, "my question");
-    let laid = v.model.agent(id).unwrap().laid.clone();
+    let laid = v.model.agent(id).unwrap().page.laid.clone();
     let last = (0..laid.rows.len())
         .rev()
         .map(|ix| transcript::row_text(&laid, ix));

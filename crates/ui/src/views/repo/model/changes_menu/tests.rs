@@ -57,7 +57,7 @@ fn a_file_row_menu_has_every_act_of_the_reference() {
         matches!(&fx[..], [Effect::Why(p)] if p == "letters.txt"),
         "{fx:?}"
     );
-    assert!(m.changes_menu.is_none(), "a pick closes it");
+    assert!(m.changes.changes_menu.is_none(), "a pick closes it");
     assert!(m.update(Msg::ChangesPick(Act::Why)).is_empty());
 }
 
@@ -94,13 +94,13 @@ fn each_row_pick_does_its_act_on_the_file() {
     );
     let (m, fx) = pick(Section::Unstaged, Act::File(FileAct::Discard));
     assert!(fx.is_empty(), "a discard asks first");
-    assert_eq!(m.discard_ask.unwrap().paths, ["letters.txt"]);
+    assert_eq!(m.changes.discard_ask.unwrap().paths, ["letters.txt"]);
     let (m, _) = pick(Section::Unstaged, Act::OpenDiff);
     let key = DiffKey::Path {
         section: Section::Unstaged,
         path: "letters.txt".into(),
     };
-    assert_eq!(m.selection, Some(key.clone()));
+    assert_eq!(m.diff_state.selection, Some(key.clone()));
     assert!(m.tabs.shows(&Tab::Diff(key)));
     let (m, _) = pick(Section::Unstaged, Act::Open);
     assert!(m.tabs.shows(&Tab::File("letters.txt".into())));
@@ -225,7 +225,7 @@ fn escape_and_enter_close_or_pick() {
     let open = |m: &mut RepoModel| m.update(row_at(Section::Unstaged, "b.txt"));
     open(&mut m);
     m.update(Msg::Escape);
-    assert!(m.changes_menu.is_none());
+    assert!(m.changes.changes_menu.is_none());
     open(&mut m);
     m.update(Msg::MenuKey(Key::Up));
     let fx = m.update(Msg::MenuKey(Key::Enter));
@@ -235,7 +235,7 @@ fn escape_and_enter_close_or_pick() {
     );
     open(&mut m);
     assert!(m.update(Msg::MenuKey(Key::Esc)).is_empty());
-    assert!(m.changes_menu.is_none());
+    assert!(m.changes.changes_menu.is_none());
     assert_eq!(op_word(Op::Amend), "Amend");
     assert_eq!(op_word(Op::Commit), "Commit");
 }

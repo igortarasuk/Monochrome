@@ -40,9 +40,9 @@ fn a_question_shows_as_its_own_activity_not_as_waiting_for_approval() {
     let (mut m, id, _rx) = running();
     m.agent_out(id, 1, 1, Instant::now(), Out::Event(ask()));
     let a = m.agent(id).unwrap();
-    assert!(a.question_pending() && a.asking());
+    assert!(a.asks.question_pending() && a.asks.asking());
     assert_eq!(a.activity().1, "Question");
-    assert_eq!(a.questions["id_0004"].questions.len(), 1);
+    assert_eq!(a.asks.questions["id_0004"].questions.len(), 1);
 }
 
 #[test]
@@ -57,8 +57,8 @@ fn a_question_is_answered_with_the_answer_and_never_allowed_unanswered() {
     let want = Permission::Answer(vec![("Do you prefer red or blue?".into(), "Blue".into())]);
     assert_eq!(rx.try_recv().unwrap(), Cmd::Answer("id_0004".into(), want));
     let a = m.agent(id).unwrap();
-    assert!(!a.question_pending() && a.approval.is_empty());
-    assert!(a.questions.is_empty());
+    assert!(!a.asks.question_pending() && a.asks.approval.is_empty());
+    assert!(a.asks.questions.is_empty());
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn deny_still_refuses_a_question() {
         rx.try_recv().unwrap(),
         Cmd::Answer(_, Permission::Deny { .. })
     ));
-    assert!(m.agent(id).unwrap().questions.is_empty());
+    assert!(m.agent(id).unwrap().asks.questions.is_empty());
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn a_blank_answer_is_not_an_answer() {
     let (mut m, id, mut rx) = running();
     m.agent_out(id, 1, 1, Instant::now(), Out::Event(ask()));
     m.answer_question(id, 1, "id_0004", "  ", later());
-    assert!(rx.try_recv().is_err() && m.agent(id).unwrap().question_pending());
+    assert!(rx.try_recv().is_err() && m.agent(id).unwrap().asks.question_pending());
 }
 
 #[test]

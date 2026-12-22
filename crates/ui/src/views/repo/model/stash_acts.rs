@@ -8,29 +8,19 @@ use super::stashes::{
     StashDoc, StashEnd, StashJob, StashLine, StashVerb, Stat, push_refusal, stash_lines,
     stash_refusal,
 };
-use super::{Effect, ErrorCard, RepoModel};
+use super::{BranchState, Effect, ErrorCard, RepoModel};
 
 impl RepoModel {
-    pub(crate) fn stashes(&self) -> Option<&Arc<StashDoc>> {
-        self.stashes.get()
-    }
-
     pub(crate) fn stashes_live(&self) -> Option<u64> {
-        self.stashes
+        self.branch_state
+            .stashes
             .live(self.latest())
-            .map(|_| self.stashes.generation())
-    }
-
-    pub(crate) fn stash_lines(&self) -> Vec<StashLine> {
-        let (Some(p), Some(doc)) = (&self.pop, self.stashes.get()) else {
-            return Vec::new();
-        };
-        stash_lines(doc, &p.expanded, &self.stats)
+            .map(|_| self.branch_state.stashes.generation())
     }
 
     pub(crate) fn stash_push_refusal(&self) -> Option<String> {
         let snap = self.snapshot.as_ref()?;
-        let untracked = self.pop.as_ref().is_some_and(|p| p.untracked);
+        let untracked = self.branch_state.pop.as_ref().is_some_and(|p| p.untracked);
         push_refusal(snap, &self.allowed(), untracked)
     }
 
@@ -45,10 +35,14 @@ impl RepoModel {
     ) -> Vec<Effect> {
         match r {
             Ok(doc) => {
-                if self.stashes.offer(g, self.latest(), doc.clone()) {
+                if self
+                    .branch_state
+                    .stashes
+                    .offer(g, self.latest(), doc.clone())
+                {
                     let has = |oid: &String| doc.rows.iter().any(|r| r.oid == *oid);
-                    self.stats.retain(|oid, _| has(oid));
-                    if let Some(p) = &mut self.pop {
+                    self.branch_state.stats.retain(|oid, _| has(oid));
+                    if let Some(p) = &mut self.branch_state.pop {
                         p.expanded.retain(has);
                         let armed = p.drop_armed.clone();
                         if armed.is_some_and(|(i, oid)| {
@@ -65,44 +59,6 @@ impl RepoModel {
         Vec::new()
     }
 
-    pub(super) fn stash_open(&mut self, oid: &str) -> Vec<Effect> {
-        let known = self
-            .stashes
-            .get()
-            .is_some_and(|d| d.rows.iter().any(|r| r.oid == oid));
-        if !known {
-            self.pop_notice_stale();
-            return Vec::new();
-        }
-        let Some(p) = &mut self.pop else {
-            return Vec::new();
-        };
-        if !p.expanded.remove(oid) {
-            p.expanded.insert(oid.to_owned());
-            let cached = matches!(self.stats.get(oid), Some(Stat::Ready(_) | Stat::Loading));
-            if !cached {
-                self.stats.insert(oid.to_owned(), Stat::Loading);
-                return vec![Effect::StashStat(oid.to_owned())];
-            }
-        }
-        Vec::new()
-    }
-
-    pub(super) fn stat_read(&mut self, oid: String, r: Result<String, ErrorCard>) {
-        if self.stats.get(&oid) != Some(&Stat::Loading) {
-            return;
-        }
-        let stat = match r {
-            Ok(text) => Stat::Ready(text),
-            Err(card) => Stat::Failed(card.detail.lines().next().unwrap_or("failed").to_owned()),
-        };
-        self.stats.insert(oid, stat);
-    }
-
-    fn pop_notice_stale(&mut self) {
-        self.pop_outcome(STALE);
-    }
-
     pub(super) fn stash_act(
         &mut self,
         generation: u64,
@@ -110,43 +66,47 @@ impl RepoModel {
         oid: String,
         verb: StashVerb,
     ) -> Vec<Effect> {
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             p.notice = None;
             if verb != StashVerb::Drop {
                 p.drop_armed = None;
             }
         }
         let latest = self.latest();
-        let doc = self.stashes.live(latest).cloned();
+        let doc = self.branch_state.stashes.live(latest).cloned();
         let there = doc
             .filter(|_| generation == latest)
             .is_some_and(|d| d.rows.iter().any(|r| r.index == index && r.oid == oid));
         if !there {
-            self.pop_notice_stale();
+            self.branch_state.pop_notice_stale();
             return Vec::new();
         }
         if self.pending.is_some() {
-            self.pop_outcome(BUSY);
+            self.branch_state.pop_outcome(BUSY);
             return Vec::new();
         }
         let job = match verb {
             StashVerb::Push => return Vec::new(),
             StashVerb::Drop => {
-                let armed = self.pop.as_ref().and_then(|p| p.drop_armed.clone());
+                let armed = self
+                    .branch_state
+                    .pop
+                    .as_ref()
+                    .and_then(|p| p.drop_armed.clone());
                 if armed != Some((index, oid.clone())) {
-                    if let Some(p) = &mut self.pop {
+                    if let Some(p) = &mut self.branch_state.pop {
                         p.drop_armed = Some((index, oid));
                     }
                     return Vec::new();
                 }
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.drop_armed = None;
                 }
                 StashJob::Drop { index, oid }
             }
             StashVerb::Apply | StashVerb::Pop => {
                 if let Some(why) = self.stash_apply_refusal() {
-                    self.pop_outcome(why);
+                    self.branch_state.pop_outcome(why);
                     return Vec::new();
                 }
                 if verb == StashVerb::Apply {
@@ -160,22 +120,22 @@ impl RepoModel {
     }
 
     pub(super) fn stash_push(&mut self, generation: u64) -> Vec<Effect> {
-        if let Some(p) = &mut self.pop {
+        if let Some(p) = &mut self.branch_state.pop {
             p.notice = None;
         }
         if generation != self.latest() {
-            self.pop_notice_stale();
+            self.branch_state.pop_notice_stale();
             return Vec::new();
         }
         if self.pending.is_some() {
-            self.pop_outcome(BUSY);
+            self.branch_state.pop_outcome(BUSY);
             return Vec::new();
         }
         if let Some(why) = self.stash_push_refusal() {
-            self.pop_outcome(why);
+            self.branch_state.pop_outcome(why);
             return Vec::new();
         }
-        let Some(p) = &self.pop else {
+        let Some(p) = &self.branch_state.pop else {
             return Vec::new();
         };
         let job = StashJob::Push {
@@ -203,9 +163,9 @@ impl RepoModel {
         }
         let word = verb.word();
         match end {
-            StashEnd::Nothing => self.pop_outcome("nothing to stash"),
+            StashEnd::Nothing => self.branch_state.pop_outcome("nothing to stash"),
             StashEnd::Ended(OpEnd::Done | OpEnd::Skipped(_), _) => {
-                if let Some(p) = &mut self.pop {
+                if let Some(p) = &mut self.branch_state.pop {
                     p.drop_armed = None;
                     if verb == StashVerb::Push {
                         p.message.clear();
@@ -215,12 +175,13 @@ impl RepoModel {
             StashEnd::Ended(OpEnd::Conflicted(n), _) => {
                 let text =
                     format!("{word}: stopped on a conflict in {n} file(s); the stash is kept");
-                self.pop_outcome(text);
+                self.branch_state.pop_outcome(text);
             }
-            StashEnd::Ended(OpEnd::Stale, _) => self.pop_outcome(STALE),
+            StashEnd::Ended(OpEnd::Stale, _) => self.branch_state.pop_outcome(STALE),
             StashEnd::Ended(OpEnd::Failed(card), _) => {
                 let line = card.detail.lines().next().unwrap_or_default();
-                self.pop_outcome(format!("{word} failed: {line}"));
+                self.branch_state
+                    .pop_outcome(format!("{word} failed: {line}"));
                 self.error(card);
             }
         }
@@ -233,7 +194,65 @@ impl RepoModel {
 
     #[cfg(test)]
     pub(crate) fn on_stashes(&self) -> bool {
-        self.pop.as_ref().is_some_and(|p| p.tab == PopTab::Stashes)
+        self.branch_state
+            .pop
+            .as_ref()
+            .is_some_and(|p| p.tab == PopTab::Stashes)
+    }
+}
+
+impl BranchState {
+    pub(super) fn stash_open(&mut self, oid: &str) -> Vec<Effect> {
+        let known = self
+            .stashes
+            .get()
+            .is_some_and(|d| d.rows.iter().any(|r| r.oid == oid));
+        if !known {
+            self.pop_notice_stale();
+            return Vec::new();
+        }
+        let Some(p) = &mut self.pop else {
+            return Vec::new();
+        };
+        if !p.expanded.remove(oid) {
+            p.expanded.insert(oid.to_owned());
+            let cached = matches!(self.stats.get(oid), Some(Stat::Ready(_) | Stat::Loading));
+            if !cached {
+                self.stats.insert(oid.to_owned(), Stat::Loading);
+                return vec![Effect::StashStat(oid.to_owned())];
+            }
+        }
+        Vec::new()
+    }
+}
+
+impl BranchState {
+    fn pop_notice_stale(&mut self) {
+        self.pop_outcome(STALE);
+    }
+}
+
+impl BranchState {
+    pub(crate) fn stashes(&self) -> Option<&Arc<StashDoc>> {
+        self.stashes.get()
+    }
+
+    pub(crate) fn stash_lines(&self) -> Vec<StashLine> {
+        let (Some(p), Some(doc)) = (&self.pop, self.stashes.get()) else {
+            return Vec::new();
+        };
+        stash_lines(doc, &p.expanded, &self.stats)
+    }
+
+    pub(super) fn stat_read(&mut self, oid: String, r: Result<String, ErrorCard>) {
+        if self.stats.get(&oid) != Some(&Stat::Loading) {
+            return;
+        }
+        let stat = match r {
+            Ok(text) => Stat::Ready(text),
+            Err(card) => Stat::Failed(card.detail.lines().next().unwrap_or("failed").to_owned()),
+        };
+        self.stats.insert(oid, stat);
     }
 }
 
@@ -269,7 +288,11 @@ mod tests {
     }
 
     fn line(m: &RepoModel) -> Option<&str> {
-        m.popover()?.notice.as_ref().map(|n| n.text.as_str())
+        m.branch_state
+            .popover()?
+            .notice
+            .as_ref()
+            .map(|n| n.text.as_str())
     }
 
     fn job(fx: &[Effect]) -> Option<&StashJob> {
@@ -287,16 +310,23 @@ mod tests {
     fn the_list_is_read_for_the_latest_generation_and_an_older_one_is_dropped() {
         let mut m = model();
         assert_eq!(m.stashes_live(), Some(1));
-        assert_eq!(m.stashes().unwrap().rows.len(), 2);
+        assert_eq!(m.branch_state.stashes().unwrap().rows.len(), 2);
         m.update(Msg::Changed(at(2)));
         assert_eq!(m.stashes_live(), None, "drawn, not to act on");
-        assert_eq!(m.stashes().unwrap().rows.len(), 2);
+        assert_eq!(m.branch_state.stashes().unwrap().rows.len(), 2);
         let empty = Arc::new(StashDoc::default());
         pop(&mut m, PopMsg::Stashes(1, Ok(empty.clone())));
-        assert_eq!(m.stashes().unwrap().rows.len(), 2, "gen 1 is too old");
+        assert_eq!(
+            m.branch_state.stashes().unwrap().rows.len(),
+            2,
+            "gen 1 is too old"
+        );
         pop(&mut m, PopMsg::Stashes(2, Ok(empty)));
         assert_eq!(
-            (m.stashes_live(), m.stashes().unwrap().rows.len()),
+            (
+                m.stashes_live(),
+                m.branch_state.stashes().unwrap().rows.len()
+            ),
             (Some(2), 0)
         );
     }
@@ -323,7 +353,7 @@ mod tests {
         pop(&mut m, PopMsg::Stashes(2, Err(card.clone())));
         assert_eq!(m.errors, [card]);
         assert_eq!(
-            m.stashes().unwrap().rows.len(),
+            m.branch_state.stashes().unwrap().rows.len(),
             2,
             "the old list stays drawn"
         );
@@ -334,16 +364,16 @@ mod tests {
         let mut m = model();
         pop(&mut m, PopMsg::StashOpen(oid1()));
         act(&mut m, 1, StashVerb::Drop);
-        assert!(m.popover().unwrap().drop_armed.is_some());
-        assert_eq!(m.stats.len(), 1);
+        assert!(m.branch_state.popover().unwrap().drop_armed.is_some());
+        assert_eq!(m.branch_state.stats.len(), 1);
         let one = StashDoc {
             rows: vec![stash_doc().rows[0].clone()],
         };
         m.update(Msg::Changed(at(2)));
         pop(&mut m, PopMsg::Stashes(2, Ok(Arc::new(one))));
-        let p = m.popover().unwrap();
+        let p = m.branch_state.popover().unwrap();
         assert!(p.drop_armed.is_none() && p.expanded.is_empty());
-        assert!(m.stats.is_empty());
+        assert!(m.branch_state.stats.is_empty());
     }
 
     #[test]
@@ -352,17 +382,23 @@ mod tests {
         let oid = oid1();
         let fx = pop(&mut m, PopMsg::StashOpen(oid.clone()));
         assert!(matches!(fx.as_slice(), [Effect::StashStat(o)] if *o == oid));
-        assert_eq!(m.stats[&oid], Stat::Loading);
-        assert!(m.stash_lines().len() == 3, "the row, a note, the other row");
+        assert_eq!(m.branch_state.stats[&oid], Stat::Loading);
+        assert!(
+            m.branch_state.stash_lines().len() == 3,
+            "the row, a note, the other row"
+        );
         pop(
             &mut m,
             PopMsg::Stat(oid.clone(), Ok(" a.txt | 2 +-\n".into())),
         );
-        assert_eq!(m.stats[&oid], Stat::Ready(" a.txt | 2 +-\n".into()));
+        assert_eq!(
+            m.branch_state.stats[&oid],
+            Stat::Ready(" a.txt | 2 +-\n".into())
+        );
         assert!(pop(&mut m, PopMsg::StashOpen(oid.clone())).is_empty());
-        assert!(m.popover().unwrap().expanded.is_empty());
+        assert!(m.branch_state.popover().unwrap().expanded.is_empty());
         assert!(pop(&mut m, PopMsg::StashOpen(oid.clone())).is_empty());
-        assert!(m.popover().unwrap().expanded.contains(&oid));
+        assert!(m.branch_state.popover().unwrap().expanded.contains(&oid));
     }
 
     #[test]
@@ -372,16 +408,23 @@ mod tests {
         pop(&mut m, PopMsg::StashOpen(oid.clone()));
         let card = ErrorCard::plain("Cannot read the stash", "the stash is gone");
         pop(&mut m, PopMsg::Stat(oid.clone(), Err(card)));
-        assert_eq!(m.stats[&oid], Stat::Failed("the stash is gone".into()));
+        assert_eq!(
+            m.branch_state.stats[&oid],
+            Stat::Failed("the stash is gone".into())
+        );
         pop(&mut m, PopMsg::StashOpen(oid.clone()));
         let fx = pop(&mut m, PopMsg::StashOpen(oid.clone()));
         assert!(matches!(fx.as_slice(), [Effect::StashStat(_)]));
         pop(&mut m, PopMsg::Stat("f".repeat(40), Ok("x".into())));
-        assert!(!m.stats.contains_key(&"f".repeat(40)));
+        assert!(!m.branch_state.stats.contains_key(&"f".repeat(40)));
         pop(&mut m, PopMsg::Stat(oid.clone(), Ok("late".into())));
-        assert_eq!(m.stats[&oid], Stat::Ready("late".into()));
+        assert_eq!(m.branch_state.stats[&oid], Stat::Ready("late".into()));
         pop(&mut m, PopMsg::Stat(oid.clone(), Ok("later".into())));
-        assert_eq!(m.stats[&oid], Stat::Ready("late".into()), "read once");
+        assert_eq!(
+            m.branch_state.stats[&oid],
+            Stat::Ready("late".into()),
+            "read once"
+        );
     }
 
     #[test]
@@ -424,10 +467,13 @@ mod tests {
     fn drop_asks_once_and_any_other_press_takes_the_question_back() {
         let mut m = model();
         assert!(act(&mut m, 1, StashVerb::Drop).is_empty());
-        assert_eq!(m.popover().unwrap().drop_armed, Some((1, oid1())));
+        assert_eq!(
+            m.branch_state.popover().unwrap().drop_armed,
+            Some((1, oid1()))
+        );
         let fx = act(&mut m, 1, StashVerb::Apply);
         assert!(job(&fx).is_some());
-        assert!(m.popover().unwrap().drop_armed.is_none());
+        assert!(m.branch_state.popover().unwrap().drop_armed.is_none());
         m.pending = None;
         assert!(act(&mut m, 1, StashVerb::Drop).is_empty());
         let fx = act(&mut m, 1, StashVerb::Drop);
@@ -438,7 +484,7 @@ mod tests {
                 oid: oid1()
             })
         );
-        assert!(m.popover().unwrap().drop_armed.is_none());
+        assert!(m.branch_state.popover().unwrap().drop_armed.is_none());
         m.pending = None;
         let other = PopMsg::StashAct {
             generation: 1,
@@ -451,9 +497,12 @@ mod tests {
             act(&mut m, 1, StashVerb::Drop).is_empty(),
             "another row: asks again"
         );
-        assert_eq!(m.popover().unwrap().drop_armed, Some((1, oid1())));
+        assert_eq!(
+            m.branch_state.popover().unwrap().drop_armed,
+            Some((1, oid1()))
+        );
         pop(&mut m, PopMsg::Tab(PopTab::Stashes));
-        assert!(m.popover().unwrap().drop_armed.is_none());
+        assert!(m.branch_state.popover().unwrap().drop_armed.is_none());
     }
 
     #[test]
@@ -555,12 +604,12 @@ mod tests {
         let fx = pop(&mut m, PopMsg::StashDone(StashVerb::Push, end));
         assert!(matches!(fx.as_slice(), [Effect::LoadStashes(1)]));
         assert!(m.pending.is_none());
-        assert_eq!(m.popover().unwrap().message, "");
+        assert_eq!(m.branch_state.popover().unwrap().message, "");
         assert_eq!(line(&m), None);
         pop(&mut m, PopMsg::StashMessage("keep".into()));
         let end = StashEnd::Ended(OpEnd::Done, None);
         pop(&mut m, PopMsg::StashDone(StashVerb::Apply, end));
-        assert_eq!(m.popover().unwrap().message, "keep");
+        assert_eq!(m.branch_state.popover().unwrap().message, "keep");
     }
 
     #[test]
@@ -591,7 +640,7 @@ mod tests {
         act(&mut m, 1, StashVerb::Pop);
         let end = StashEnd::Ended(OpEnd::Conflicted(2), None);
         pop(&mut m, PopMsg::StashDone(StashVerb::Pop, end));
-        assert!(m.popover().is_some() && m.pending.is_none());
+        assert!(m.branch_state.popover().is_some() && m.pending.is_none());
         assert_eq!(
             line(&m),
             Some("pop: stopped on a conflict in 2 file(s); the stash is kept")
@@ -624,7 +673,7 @@ mod tests {
             Some("apply failed: exit 1: error: would overwrite")
         );
         assert_eq!(m.errors, [card]);
-        assert!(m.popover().is_some());
+        assert!(m.branch_state.popover().is_some());
         m.pending = Some(Pending::stash(1));
         pop(&mut m, PopMsg::Close);
         let fx = pop(&mut m, PopMsg::StashDone(StashVerb::Pop, StashEnd::Nothing));
@@ -641,11 +690,11 @@ mod tests {
     #[test]
     fn the_lines_follow_the_popover_and_the_list() {
         let mut m = model();
-        assert_eq!(m.stash_lines().len(), 2);
-        m.stashes = Gen::default();
-        assert!(m.stash_lines().is_empty());
+        assert_eq!(m.branch_state.stash_lines().len(), 2);
+        m.branch_state.stashes = Gen::default();
+        assert!(m.branch_state.stash_lines().is_empty());
         pop(&mut m, PopMsg::Close);
-        assert!(m.stash_lines().is_empty());
+        assert!(m.branch_state.stash_lines().is_empty());
         assert!(!m.on_stashes());
     }
 }

@@ -5,7 +5,7 @@ use mono_git::state::{HeadState, Op, Snapshot};
 use super::mr::{MrJob, prefill, summary};
 use super::panels::{PanelAct, Pending, STALE};
 use super::primary::{BUSY, default_question, push_remote, refusal};
-use super::{Effect, Primary, RepoModel, WorkspaceTab};
+use super::{CommitFlow, Effect, Primary, RepoModel, WorkspaceTab};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MrDraft {
@@ -67,14 +67,9 @@ impl RepoModel {
             })
     }
 
-    pub(crate) fn commit_question(&self) -> Option<(u64, String)> {
-        self.commit_ask
-            .as_ref()
-            .map(|a| (a.generation, a.question.clone()))
-    }
-
     fn mr_draft(&self, branch: &str) -> MrDraft {
         let binding = self
+            .branch_state
             .branches
             .get()
             .and_then(|b| b.cards.iter().find(|c| c.name == branch))
@@ -108,7 +103,7 @@ impl RepoModel {
             return None;
         };
         if !confirmed && self.policy().push_needs_confirm(&snap.head) {
-            self.commit_ask = Some(CommitAsk {
+            self.commit.commit_ask = Some(CommitAsk {
                 generation,
                 question: default_question(name),
                 act: act.clone(),
@@ -124,7 +119,7 @@ impl RepoModel {
     }
 
     pub(super) fn confirm_commit(&mut self, generation: u64, yes: bool) -> Vec<Effect> {
-        let ask = self.commit_ask.take();
+        let ask = self.commit.commit_ask.take();
         if !yes {
             return Vec::new();
         }
@@ -145,13 +140,14 @@ impl RepoModel {
 
     pub(super) fn after_commit(&mut self, g: u64) -> Vec<Effect> {
         if !self
+            .commit
             .push_after
             .as_ref()
             .is_some_and(|a| g > a.generation && self.pending.is_none())
         {
             return Vec::new();
         }
-        let Some(after) = self.push_after.take() else {
+        let Some(after) = self.commit.push_after.take() else {
             return Vec::new();
         };
         match after.mr {
@@ -204,6 +200,14 @@ impl RepoModel {
             linear_ids: draft.linear_ids,
             body: draft.body,
         }))]
+    }
+}
+
+impl CommitFlow {
+    pub(crate) fn commit_question(&self) -> Option<(u64, String)> {
+        self.commit_ask
+            .as_ref()
+            .map(|a| (a.generation, a.question.clone()))
     }
 }
 

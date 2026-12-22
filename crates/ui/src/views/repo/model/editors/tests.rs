@@ -424,8 +424,11 @@ fn closing_a_group_forgets_clean_files_and_drops_the_selection_it_held() {
     );
     m.update(Msg::Split(SplitAct::CloseGroup));
     assert!(m.editors.docs.is_empty(), "no tab shows it");
-    assert_eq!(m.selection, None, "its diff tab went with the group");
-    assert!(m.diff.get().is_none());
+    assert_eq!(
+        m.diff_state.selection, None,
+        "its diff tab went with the group"
+    );
+    assert!(m.diff_state.diff.get().is_none());
 }
 
 #[test]
@@ -1487,7 +1490,10 @@ fn a_document_that_could_not_be_parsed_says_why() {
     ));
     m.update(Msg::PdfOpened("other.pdf".into(), Ok(a4(1))));
     assert!(!m.editors.pdfs.contains_key("other.pdf"));
-    assert_eq!(m.pdf_paths(), ["doc.pdf".to_owned()].into_iter().collect());
+    assert_eq!(
+        m.editors.pdf_paths(),
+        ["doc.pdf".to_owned()].into_iter().collect()
+    );
     let fx = m.update(Msg::CloseTab(crate::tabs::Tab::File("doc.pdf".into())));
     assert!(
         fx.iter()

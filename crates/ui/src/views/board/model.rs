@@ -609,21 +609,7 @@ impl BoardModel {
                 }
                 Vec::new()
             }
-            Msg::Toggle(id) => {
-                let fx = self.flush();
-                self.expanded.toggle(id);
-                self.seq += 1;
-                let Some(doc) = self.doc.get().cloned() else {
-                    return fx;
-                };
-                let fold = Effect::Fold {
-                    generation: self.doc.generation(),
-                    seq: self.seq,
-                    doc,
-                    expanded: self.expanded.clone(),
-                };
-                fx.into_iter().chain([fold]).collect()
-            }
+            Msg::Toggle(id) => self.toggle_row(id),
             Msg::Select(id) => self.select(id),
             Msg::PurposeEdited(text) => {
                 self.edited(text);
@@ -640,41 +626,12 @@ impl BoardModel {
                 task: id,
                 stage,
                 result,
-            } => {
-                self.staging.retain(|t| *t != id);
-                match result {
-                    Ok(task) => {
-                        let mut fx = vec![self.reload()];
-                        if matches!(task.source, TaskSource::Linear { .. }) {
-                            fx.push(Effect::PushStage { task, stage });
-                        }
-                        fx
-                    }
-                    Err(e) => {
-                        self.say(format!("stage not saved: {e}"), true);
-                        vec![self.reload()]
-                    }
-                }
-            }
+            } => self.stage_written(id, stage, result),
             Msg::StagePushed {
                 identifier,
                 stage,
                 result,
-            } => {
-                match result {
-                    Ok(()) => self.say(
-                        format!("{identifier} is {} in Linear", stage_word(stage)),
-                        false,
-                    ),
-                    Err(e) => self.say(
-                        format!(
-                            "Linear kept the old state of {identifier} ({e}); the local stage stays"
-                        ),
-                        true,
-                    ),
-                }
-                Vec::new()
-            }
+            } => self.stage_pushed(&identifier, stage, result),
             Msg::OpenRepoMenu { at } => {
                 let mut fx = self.flush();
                 fx.extend(self.open_menu(at));
@@ -693,22 +650,7 @@ impl BoardModel {
                 self.branch = None;
                 Vec::new()
             }
-            Msg::WorkstreamCreated { task, result } => {
-                self.creating = false;
-                match result {
-                    Ok(branch) => {
-                        if self.branch.as_ref().is_some_and(|f| f.task == task) {
-                            self.branch = None;
-                        }
-                        self.say(format!("branch {branch} created"), false);
-                        vec![self.reload()]
-                    }
-                    Err(e) => {
-                        self.say(format!("no workstream: {e}"), true);
-                        Vec::new()
-                    }
-                }
-            }
+            Msg::WorkstreamCreated { task, result } => self.workstream_created(task, result),
             Msg::Chip { repo, branch } => {
                 let mut fx = self.flush();
                 fx.push(Effect::Jump { repo, branch });
@@ -722,36 +664,8 @@ impl BoardModel {
                 Vec::new()
             }
             Msg::PromptSubmit => self.submit(),
-            Msg::TaskCreated { parent, result } => match result {
-                Ok(id) => {
-                    if let Some(p) = parent
-                        && !self.expanded.contains(&p)
-                    {
-                        self.expanded.toggle(p);
-                        self.seq += 1;
-                    }
-                    let mut fx = self.select(id);
-                    fx.push(self.reload());
-                    fx
-                }
-                Err(e) => {
-                    self.say(format!("task not created: {e}"), true);
-                    Vec::new()
-                }
-            },
-            Msg::Pulled(result) => {
-                self.pulling = false;
-                match result {
-                    Ok(report) => {
-                        self.say(report, false);
-                        vec![self.reload()]
-                    }
-                    Err(e) => {
-                        self.say(e, true);
-                        Vec::new()
-                    }
-                }
-            }
+            Msg::TaskCreated { parent, result } => self.task_created(parent, result),
+            Msg::Pulled(result) => self.pulled(result),
             Msg::JumpRefused(why) => {
                 self.say(why, true);
                 Vec::new()
@@ -760,25 +674,138 @@ impl BoardModel {
                 generation,
                 workstream,
             } => self.make_skill(generation, workstream),
-            Msg::SkillMade(result) => {
-                self.making = false;
-                match result {
-                    Ok((repo, skill)) => {
-                        self.say("skill draft made", false);
-                        vec![Effect::ShowSkill { repo, skill }]
-                    }
-                    Err(e) => {
-                        self.say(format!("no skill: {e}"), true);
-                        Vec::new()
-                    }
-                }
-            }
+            Msg::SkillMade(result) => self.skill_made(result),
             Msg::Dismiss => {
                 self.notice = None;
                 Vec::new()
             }
             Msg::Escape => {
                 self.escape();
+                Vec::new()
+            }
+        }
+    }
+    fn toggle_row(&mut self, id: TaskId) -> Vec<Effect> {
+        let fx = self.flush();
+        self.expanded.toggle(id);
+        self.seq += 1;
+        let Some(doc) = self.doc.get().cloned() else {
+            return fx;
+        };
+        let fold = Effect::Fold {
+            generation: self.doc.generation(),
+            seq: self.seq,
+            doc,
+            expanded: self.expanded.clone(),
+        };
+        fx.into_iter().chain([fold]).collect()
+    }
+
+    fn stage_written(
+        &mut self,
+        id: TaskId,
+        stage: Stage,
+        result: Result<Box<Task>, String>,
+    ) -> Vec<Effect> {
+        self.staging.retain(|t| *t != id);
+        match result {
+            Ok(task) => {
+                let mut fx = vec![self.reload()];
+                if matches!(task.source, TaskSource::Linear { .. }) {
+                    fx.push(Effect::PushStage { task, stage });
+                }
+                fx
+            }
+            Err(e) => {
+                self.say(format!("stage not saved: {e}"), true);
+                vec![self.reload()]
+            }
+        }
+    }
+
+    fn stage_pushed(
+        &mut self,
+        identifier: &str,
+        stage: Stage,
+        result: Result<(), String>,
+    ) -> Vec<Effect> {
+        match result {
+            Ok(()) => self.say(
+                format!("{identifier} is {} in Linear", stage_word(stage)),
+                false,
+            ),
+            Err(e) => self.say(
+                format!("Linear kept the old state of {identifier} ({e}); the local stage stays"),
+                true,
+            ),
+        }
+        Vec::new()
+    }
+
+    fn workstream_created(&mut self, task: TaskId, result: Result<String, String>) -> Vec<Effect> {
+        self.creating = false;
+        match result {
+            Ok(branch) => {
+                if self.branch.as_ref().is_some_and(|f| f.task == task) {
+                    self.branch = None;
+                }
+                self.say(format!("branch {branch} created"), false);
+                vec![self.reload()]
+            }
+            Err(e) => {
+                self.say(format!("no workstream: {e}"), true);
+                Vec::new()
+            }
+        }
+    }
+
+    fn task_created(
+        &mut self,
+        parent: Option<TaskId>,
+        result: Result<TaskId, String>,
+    ) -> Vec<Effect> {
+        match result {
+            Ok(id) => {
+                if let Some(p) = parent
+                    && !self.expanded.contains(&p)
+                {
+                    self.expanded.toggle(p);
+                    self.seq += 1;
+                }
+                let mut fx = self.select(id);
+                fx.push(self.reload());
+                fx
+            }
+            Err(e) => {
+                self.say(format!("task not created: {e}"), true);
+                Vec::new()
+            }
+        }
+    }
+
+    fn pulled(&mut self, result: Result<String, String>) -> Vec<Effect> {
+        self.pulling = false;
+        match result {
+            Ok(report) => {
+                self.say(report, false);
+                vec![self.reload()]
+            }
+            Err(e) => {
+                self.say(e, true);
+                Vec::new()
+            }
+        }
+    }
+
+    fn skill_made(&mut self, result: Result<(RepoId, SkillId), String>) -> Vec<Effect> {
+        self.making = false;
+        match result {
+            Ok((repo, skill)) => {
+                self.say("skill draft made", false);
+                vec![Effect::ShowSkill { repo, skill }]
+            }
+            Err(e) => {
+                self.say(format!("no skill: {e}"), true);
                 Vec::new()
             }
         }

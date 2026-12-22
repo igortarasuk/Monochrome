@@ -27,7 +27,7 @@ fn view_of(
     d.lines.iter_mut().for_each(edit);
     let mut m = loaded();
     m.update(model::Msg::Diff(1, unstaged_key(), Ok(Arc::new(d))));
-    m.diff_tabs.default = mode;
+    m.diff_state.diff_tabs.default = mode;
     let (mut v, rt) = view_over(m);
     v.follow(l);
     let port = Port {
@@ -51,14 +51,14 @@ fn pane(raw: &[u8], l: Look, mode: Mode, edit: &dyn Fn(&mut HLine)) -> (Vec<u8>,
 
 fn long_row(raw: &[u8], l: Look, mode: Mode) -> (f32, usize) {
     let (v, _rt) = view_of(raw, l, mode, &|_| ());
-    let doc = v.model.diff.get().unwrap();
+    let doc = v.model.diff_state.diff.get().unwrap();
     let ix = doc.lines.iter().position(|h| !h.word.is_empty()).unwrap();
     let r = super::super::tests::row_of(doc, mode, ix);
     let shown = v.model.shown().unwrap();
     let extra = v.diff_extras(&shown);
     let s = crate::widgets::virtual_list::Sparse::new(l.row_h(), &extra);
     let top = bar_h(l) + s.top(shown.position(r).unwrap());
-    (top, v.wraps.lines(r))
+    (top, v.diff_pane.wraps.lines(r))
 }
 
 fn per_line(pts: &[(f32, f32)], l: Look, (top, k): (f32, usize)) -> Vec<Vec<(f32, f32)>> {
@@ -327,19 +327,19 @@ fn send(v: &mut RepoView, m: DiffMsg) {
 fn the_layout_is_kept_until_the_document_width_or_choice_changes() {
     let l = Look::DEFAULT;
     let (mut v, _rt) = wrapped(l, Mode::Mirror);
-    let doc = v.model.diff.get().unwrap().clone();
-    assert!(v.wraps.of(&doc, Mode::Mirror));
-    assert!(!v.wraps.of(&doc, Mode::Stacked));
+    let doc = v.model.diff_state.diff.get().unwrap().clone();
+    assert!(v.diff_pane.wraps.of(&doc, Mode::Mirror));
+    assert!(!v.diff_pane.wraps.of(&doc, Mode::Stacked));
     let r = (0..doc.len(Mode::Mirror))
-        .find(|r| v.wraps.lines(*r) > 1)
+        .find(|r| v.diff_pane.wraps.lines(*r) > 1)
         .expect("the long pair wraps");
-    assert_eq!(v.wraps.lines(0), 1);
-    let rows = v.wraps.rows.clone();
+    assert_eq!(v.diff_pane.wraps.lines(0), 1);
+    let rows = v.diff_pane.wraps.rows.clone();
     v.refresh_wraps();
-    assert_eq!(v.wraps.rows, rows, "nothing changed");
+    assert_eq!(v.diff_pane.wraps.rows, rows, "nothing changed");
     let shown = v.model.shown().unwrap();
     let extra = v.wrap_extras(&shown);
-    let k = v.wraps.lines(r);
+    let k = v.diff_pane.wraps.lines(r);
     assert_eq!(extra, [(shown.position(r).unwrap(), tall(l, k))]);
     send(&mut v, DiffMsg::FoldAll);
     let folded = v.model.shown().unwrap();
@@ -355,7 +355,7 @@ fn the_layout_is_kept_until_the_document_width_or_choice_changes() {
             top: None,
         },
     );
-    assert!(v.wraps.rows.is_empty() && v.wrap_extras(&shown).is_empty());
+    assert!(v.diff_pane.wraps.rows.is_empty() && v.wrap_extras(&shown).is_empty());
     assert!(v.diff_frame(l).unwrap().wrap.is_none(), "one line a row");
     let narrow = Port {
         offset: 0.0,
@@ -371,8 +371,8 @@ fn the_layout_is_kept_until_the_document_width_or_choice_changes() {
         },
     );
     let _ = v.update(ViewMsg::Scrolled(List::Diff, narrow));
-    assert_eq!(v.wraps.cols, wrap_cols(l, 400.0, Mode::Mirror));
-    assert!(v.wraps.lines(r) > k, "narrower: more lines");
+    assert_eq!(v.diff_pane.wraps.cols, wrap_cols(l, 400.0, Mode::Mirror));
+    assert!(v.diff_pane.wraps.lines(r) > k, "narrower: more lines");
 }
 
 #[test]
@@ -393,7 +393,7 @@ fn a_row_shapes_only_its_lines_in_view() {
     };
     let k = Look::WRAP_LINES;
     let draw = |text: bool| {
-        let mut d = (**v.model.diff.get().unwrap()).clone();
+        let mut d = (**v.model.diff_state.diff.get().unwrap()).clone();
         if !text {
             d.lines[ix].text = " ".repeat(160);
         }
@@ -495,7 +495,7 @@ fn the_wrap_tool_flips_the_choice_and_keeps_the_top_row() {
     let mut m = v.model;
     let n = m.diff_rows();
     let fx = m.update(model::Msg::DiffView(off.clone()));
-    assert!(!m.wraps());
+    assert!(!m.diff_state.wraps());
     assert!(matches!(fx[..], [model::Effect::ScrollDiff(3, k)] if k == n));
     let again = m.update(model::Msg::DiffView(off));
     assert!(again.is_empty(), "no change, no scroll");
@@ -503,18 +503,18 @@ fn the_wrap_tool_flips_the_choice_and_keeps_the_top_row() {
         on: true,
         top: None,
     };
-    assert!(m.update(model::Msg::DiffView(on)).is_empty() && m.wraps());
+    assert!(m.update(model::Msg::DiffView(on)).is_empty() && m.diff_state.wraps());
 }
 
 #[test]
 fn a_wrapped_rows_number_still_opens_its_file_and_rows_keep_positions() {
     let l = Look::DEFAULT;
     let (mut v, _rt) = wrapped(l, Mode::Mirror);
-    let doc = v.model.diff.get().unwrap().clone();
+    let doc = v.model.diff_state.diff.get().unwrap().clone();
     let r = (0..doc.len(Mode::Mirror))
-        .find(|r| v.wraps.lines(*r) > 1)
+        .find(|r| v.diff_pane.wraps.lines(*r) > 1)
         .unwrap();
-    let k = v.wraps.lines(r);
+    let k = v.diff_pane.wraps.lines(r);
     let c = v.diff_frame(l).unwrap();
     let mut ui = iced_test::Simulator::with_size(
         crate::testing::settings(),
@@ -539,7 +539,7 @@ fn a_wrapped_rows_number_still_opens_its_file_and_rows_keep_positions() {
     let s = crate::widgets::virtual_list::Sparse::new(l.row_h(), &extra);
     let want = s.top(below).min((s.top(n) - TALL).max(0.0));
     assert!(
-        (v.diff_list.offset() - want).abs() < 0.01,
+        (v.lists.diff.offset() - want).abs() < 0.01,
         "pixels of rows above"
     );
 }

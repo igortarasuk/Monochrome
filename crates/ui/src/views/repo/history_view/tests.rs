@@ -481,15 +481,15 @@ fn the_file_tree_and_the_table_report_their_scroll_and_hover_is_kept() {
     assert!(lists.contains(&"HistoryFiles".to_owned()), "{lists:?}");
     let hovered = log_doc().commits[4].id.clone();
     let _ = v.update(Msg::HistoryHover(hovered.clone(), true));
-    assert_eq!(v.history_hover.as_deref(), Some(hovered.as_str()));
+    assert_eq!(v.pointer.history_hover.as_deref(), Some(hovered.as_str()));
     let mut ui = simulator(v.history_tab(L));
     assert!(ui.snapshot(&iced::Theme::Dark).is_ok());
     drop(ui);
     let other = log_doc().commits[3].id.clone();
     let _ = v.update(Msg::HistoryHover(other, false));
-    assert_eq!(v.history_hover.as_deref(), Some(hovered.as_str()));
+    assert_eq!(v.pointer.history_hover.as_deref(), Some(hovered.as_str()));
     let _ = v.update(Msg::HistoryHover(hovered, false));
-    assert!(v.history_hover.is_none());
+    assert!(v.pointer.history_hover.is_none());
     assert_eq!(v.model.tabs.active(), Some(&Tab::History));
 }
 
@@ -539,7 +539,7 @@ fn a_refresh_that_shifts_the_commits_drops_the_hover_and_one_that_does_not_keeps
     let hovered = log.commits[2].id.clone();
     let _ = v.update(Msg::HistoryHover(hovered.clone(), true));
     let _ = v.apply(M::Log(1, Ok(Arc::new((*log).clone()))));
-    assert_eq!(v.history_hover.as_deref(), Some(hovered.as_str()));
+    assert_eq!(v.pointer.history_hover.as_deref(), Some(hovered.as_str()));
     let rest = log.commits[1..].to_vec();
     let fewer = Arc::new(lg::build(rest, "main", &["origin".into()]));
     let _ = v.apply(M::Log(1, Ok(fewer)));
@@ -547,7 +547,10 @@ fn a_refresh_that_shifts_the_commits_drops_the_hover_and_one_that_does_not_keeps
         v.model.log.get().unwrap().commits.len(),
         log.commits.len() - 1
     );
-    assert_eq!(v.history_hover, None, "the slot holds another commit");
+    assert_eq!(
+        v.pointer.history_hover, None,
+        "the slot holds another commit"
+    );
 }
 
 #[test]

@@ -58,11 +58,11 @@ fn msg_action_copy_uses_the_top_row() {
 fn msg_action_toggles() {
     use super::super::super::diff::Mode;
     let mut m = loaded();
-    assert_eq!(m.mode(), Mode::Mirror, "mirror by default");
+    assert_eq!(m.diff_state.mode(), Mode::Mirror, "mirror by default");
     assert_eq!(kinds(&act(&mut m, RepoAction::ToggleDiffMode)), ["scroll"]);
-    assert_eq!(m.mode(), Mode::Stacked);
+    assert_eq!(m.diff_state.mode(), Mode::Stacked);
     act(&mut m, RepoAction::ToggleDiffMode);
-    assert_eq!(m.mode(), Mode::Mirror);
+    assert_eq!(m.diff_state.mode(), Mode::Mirror);
     let mut empty = RepoModel::default();
     assert!(act(&mut empty, RepoAction::ToggleDiffMode).is_empty());
 }
@@ -99,6 +99,6 @@ fn file_actions_need_the_selection_on_screen() {
     m.update(Msg::FocusTab(Tab::Diff(unstaged_key())));
     assert!(m.available(RepoAction::Stage, 0));
     m.update(Msg::CloseTab(Tab::Diff(unstaged_key())));
-    assert_eq!(m.selection, None);
+    assert_eq!(m.diff_state.selection, None);
     assert!(!m.available(RepoAction::Stage, 0));
 }

@@ -130,10 +130,7 @@ const FROZEN_DRIVER_USE: &[(&str, usize)] = &[];
 
 const LINE_BUDGET: usize = 1500;
 
-const FROZEN_SIZES: &[(&str, usize)] = &[
-    ("crates/core/src/editor/model.rs", 1622),
-    ("crates/ui/src/widgets/editor.rs", 1865),
-];
+const FROZEN_SIZES: &[(&str, usize)] = &[("crates/ui/src/widgets/editor.rs", 1865)];
 
 const FROZEN_LINT_BYPASSES: &[(&str, usize)] = &[("apps/monochrome/src/login_path.rs", 1)];
 
@@ -551,6 +548,60 @@ fn production_sources() -> Vec<(String, String)> {
             (relative, fs::read_to_string(&p).unwrap())
         })
         .filter(|(relative, _)| !is_test_file(relative))
+        .collect()
+}
+
+fn every_source() -> Vec<(String, String)> {
+    let root = root();
+    let mut files = Vec::new();
+    for member in members() {
+        for sub in ["src", "tests"] {
+            let dir = root.join(&member).join(sub);
+            if dir.is_dir() {
+                collect(&dir, &mut files);
+            }
+        }
+    }
+    files
+        .into_iter()
+        .map(|p| {
+            let relative = p
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            (relative, fs::read_to_string(&p).unwrap())
+        })
+        .collect()
+}
+
+const PROC: &str = concat!("\"/", "proc");
+
+fn is_fn_head(line: &str) -> bool {
+    let t = line.trim_start();
+    let t = ["pub(crate) ", "pub(super) ", "pub "]
+        .iter()
+        .find_map(|p| t.strip_prefix(p))
+        .unwrap_or(t);
+    t.starts_with("fn ") || t.starts_with("async fn ")
+}
+
+fn linux_gated(lines: &[&str], at: usize) -> bool {
+    let Some(head) = (0..=at).rev().find(|&i| is_fn_head(lines[i])) else {
+        return false;
+    };
+    lines[..head]
+        .iter()
+        .rev()
+        .take_while(|l| l.trim_start().starts_with("#["))
+        .any(|l| l.contains("target_os = \"linux\""))
+}
+
+fn ungated_proc(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    (0..lines.len())
+        .filter(|&i| lines[i].contains(PROC) && !linux_gated(&lines, i))
+        .map(|i| i + 1)
         .collect()
 }
 
@@ -1030,6 +1081,39 @@ fn build_scripts_are_the_known_one() {
             )
             .collect::<Vec<_>>(),
     );
+}
+
+#[test]
+fn proc_is_read_only_in_functions_built_for_linux() {
+    let rule = Rule {
+        name: "the proc filesystem only on Linux",
+        statement: "a line naming /proc, in code or in tests, sits in a function marked \
+                    #[cfg(target_os = \"linux\")]",
+        why: "macOS has no /proc: an unmarked read panics there, and a check that a pid is gone \
+              passes without testing anything; on 2026-12-21 dictation tests failed only on the \
+              macOS runner",
+    };
+    let mut problems = Vec::new();
+    for (path, text) in every_source() {
+        for line in ungated_proc(&text) {
+            problems.push(format!(
+                "  {path}:{line}: mark the function #[cfg(target_os = \"linux\")] or use a portable check"
+            ));
+        }
+    }
+    rule.check(&problems);
+}
+
+#[test]
+fn the_linux_gate_check_reads_the_attributes_above_the_function() {
+    let gated = format!(
+        "#[test]\n#[cfg(target_os = \"linux\")]\nfn a() {{\n    let s = {PROC}/self/stat\";\n}}\n"
+    );
+    assert!(ungated_proc(&gated).is_empty());
+    let open = format!("#[test]\nfn b() {{\n    let f = || {PROC}/1\";\n}}\n");
+    assert_eq!(ungated_proc(&open), [3]);
+    let helper = format!("#[cfg(target_os = \"macos\")]\npub(crate) fn c() {{ {PROC}\"; }}\n");
+    assert_eq!(ungated_proc(&helper), [2]);
 }
 
 #[test]

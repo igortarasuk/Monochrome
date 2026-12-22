@@ -106,7 +106,7 @@ fn every_state_has_its_word_on_the_chip() {
 #[test]
 fn a_row_shows_the_chip_and_the_task() {
     let m = with_mr();
-    let doc = m.branches.get().unwrap().clone();
+    let doc = m.branch_state.branches.get().unwrap().clone();
     let feat = doc.cards.iter().find(|c| c.name == "feat/x").unwrap();
     let live = Some(1);
     let mut ui = simulator(local_row(L, feat, false, live, 1));
@@ -123,7 +123,7 @@ fn a_row_shows_the_chip_and_the_task() {
 #[test]
 fn a_row_of_a_local_task_has_no_identifier_and_none_means_no_chip() {
     let (v, _rt) = view_with(on_feature(model::fixtures::linear(None)));
-    let doc = v.model.branches.get().unwrap().clone();
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     let mut card = doc
         .cards
         .iter()
@@ -364,9 +364,9 @@ fn delete_is_offered_for_merged_rows_only() {
     );
     assert!(sent.contains("generation: 1"), "{sent}");
     let mut m = on_feature(linear(None));
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     doc.orphans = vec![orphan("wip", false)];
-    m.branches = Gen::default();
+    m.branch_state.branches = Gen::default();
     m.update(model::Msg::Branches(1, Ok(Arc::new(doc))));
     let (v, _rt) = view_with(m);
     assert!(click(v.orphans_section(L), "delete").is_empty(), "disabled");
@@ -376,12 +376,12 @@ fn delete_is_offered_for_merged_rows_only() {
 #[test]
 fn a_row_a_worktree_holds_says_where_and_has_no_delete() {
     let mut m = on_feature(linear(None));
-    let mut doc = (**m.branches.get().unwrap()).clone();
+    let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
     let mut held = orphan("mc/fb498ec6", true);
     held.delete_blocked = Some("it is checked out at /r/.monochrome-worktrees/fb498ec6".into());
     held.checked_out = Some(".monochrome-worktrees/fb498ec6".into());
     doc.orphans = vec![held];
-    m.branches = Gen::default();
+    m.branch_state.branches = Gen::default();
     m.update(model::Msg::Branches(1, Ok(Arc::new(doc))));
     let (v, _rt) = view_with(m);
     let mut ui = simulator(v.orphans_section(L));
@@ -428,9 +428,9 @@ fn rows_of_older_cards_are_drawn_but_not_actionable() {
 fn a_section_says_why_it_has_no_rows() {
     let note = |f: &dyn Fn(&mut model::BranchDoc), text: &str| {
         let mut m = on_feature(linear(None));
-        let mut doc = (**m.branches.get().unwrap()).clone();
+        let mut doc = (**m.branch_state.branches.get().unwrap()).clone();
         f(&mut doc);
-        m.branches = Gen::default();
+        m.branch_state.branches = Gen::default();
         m.update(model::Msg::Branches(1, Ok(Arc::new(doc))));
         let (v, _rt) = view_with(m);
         assert!(simulator(v.orphans_section(L)).find(text).is_ok(), "{text}");
@@ -547,7 +547,7 @@ fn real(dir: &std::path::Path) -> (RepoView, tokio::runtime::Runtime, TaskId) {
 fn attaching_an_orphan_binds_it_and_the_bus_reloads_the_cards() {
     let dir = crate::testing::temp_repo();
     let (mut v, _rt, task) = real(dir.path());
-    let doc = v.model.branches.get().unwrap().clone();
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     assert!(doc.orphans.iter().any(|o| o.branch == "feat" && o.merged));
     assert_eq!(doc.roots.len(), 1);
     let mut rx = v.bus.subscribe();
@@ -559,11 +559,11 @@ fn attaching_an_orphan_binds_it_and_the_bus_reloads_the_cards() {
             at: (5.0, 5.0),
         })
     });
-    assert!(v.model.attach_menu().is_some());
+    assert!(v.model.branch_state.attach_menu().is_some());
     pump(&mut v, |v| {
         v.apply(model::Msg::AttachPick(model::AttachChoice::Task(task)))
     });
-    let doc = v.model.branches.get().unwrap().clone();
+    let doc = v.model.branch_state.branches.get().unwrap().clone();
     assert!(doc.orphans.is_empty(), "{:?}", doc.orphans);
     let card = doc.cards.iter().find(|c| c.name == "feat").unwrap();
     assert!(matches!(&card.binding, model::Binding::Task { stage, .. } if stage == "doing"));
@@ -583,7 +583,7 @@ fn attaching_an_orphan_binds_it_and_the_bus_reloads_the_cards() {
             at: (5.0, 5.0),
         })
     });
-    assert!(again.is_empty() && v.model.attach_menu().is_none());
+    assert!(again.is_empty() && v.model.branch_state.attach_menu().is_none());
 }
 
 #[test]
@@ -617,7 +617,7 @@ fn a_create_mr_that_cannot_push_ends_as_a_card_and_frees_the_panel() {
             act: model::Primary::CreateMr,
         })
     });
-    assert!(v.model.mr_ask().is_some(), "{:?}", v.model.notice());
+    assert!(v.model.remote.mr_ask().is_some(), "{:?}", v.model.notice());
     let seen = pump(&mut v, |v| {
         v.apply(model::Msg::ConfirmMr {
             generation,
@@ -673,7 +673,7 @@ fn a_task_menu_opened_by_the_keyboard_draws_bottom_right() {
         pick: model::Pick::CreateTask("fresh".into()),
         at: None,
     }));
-    assert_eq!(m.attach_menu().and_then(|a| a.at), None);
+    assert_eq!(m.branch_state.attach_menu().and_then(|a| a.at), None);
     let (v, _rt) = view_with(m);
     let mut ui = simulator(v.attach_menu_view(L).unwrap());
     assert!(ui.find("[ENG-1] fix the thing").is_ok());

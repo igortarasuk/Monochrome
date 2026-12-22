@@ -254,7 +254,7 @@ fn the_popover_is_sized_to_its_content_and_capped() {
     let small = card_bounds(&few, WIN);
     assert!(small.height < 0.6 * WIN.height, "{small:?}");
     let (lots, _rt) = view_with(Some(pipeline(many(60))), true);
-    let row = lots.ci_list.row_height();
+    let row = lots.lists.ci.row_height();
     let bottom = L.status() + 1.0;
     let big = card_bounds(&lots, WIN);
     let cap = popover::max_height(WIN.height, bottom);
@@ -304,7 +304,7 @@ fn a_long_list_draws_only_the_rows_the_card_holds() {
         let _ = v.update(m);
     }
     let cap = popover::max_height(WIN.height, L.status() + 1.0);
-    let holds = crate::widgets::virtual_list::rows_in(cap, v.ci_list.row_height(), f32::ceil) + 1;
+    let holds = crate::widgets::virtual_list::rows_in(cap, v.lists.ci.row_height(), f32::ceil) + 1;
     let n = drawn(&v);
     assert!(n > 0 && n <= holds && n < 300, "{n} of {holds}");
 }

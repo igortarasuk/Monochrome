@@ -6,9 +6,9 @@ use mono_core::zone::LocalZone;
 use mono_git::parse::blame::BlameLine;
 use time::OffsetDateTime;
 
-use super::Effect;
 use super::RepoModel;
 use super::editors::Doc;
+use super::{Editors, Effect};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BlameKey {
@@ -244,19 +244,45 @@ pub(crate) fn inline_blame(
 }
 
 impl RepoModel {
+    pub(crate) fn inline_blame_of(
+        &self,
+        group: u32,
+        rel: &str,
+        zone: &LocalZone,
+    ) -> Option<InlineBlame> {
+        let blames = &self.editors.blames;
+        if !blames.enabled || group != self.tabs.focus_group() {
+            return None;
+        }
+        let (lines, now) = blames.of(rel)?;
+        inline_blame(self.editors.model(rel)?, blames, lines, now, zone)
+    }
+}
+
+impl Editors {
+    pub(super) fn set_inline_blame(&mut self, on: bool) -> Vec<Effect> {
+        let was = std::mem::replace(&mut self.blames.enabled, on);
+        if !on || was {
+            return Vec::new();
+        }
+        let rels = self.open_files();
+        self.blame_jobs(rels.iter().map(String::as_str))
+    }
+}
+
+impl Editors {
     pub(super) fn blame_jobs<'a>(
         &mut self,
         rels: impl IntoIterator<Item = &'a str>,
     ) -> Vec<Effect> {
         rels.into_iter()
-            .filter_map(|rel| self.editors.blames.ask(rel))
+            .filter_map(|rel| self.blames.ask(rel))
             .map(Effect::Blame)
             .collect()
     }
 
     pub(super) fn open_files(&self) -> Vec<String> {
-        self.editors
-            .docs
+        self.docs
             .iter()
             .filter(|(_, d)| matches!(d, Doc::Open(_)))
             .map(|(r, _)| r.clone())
@@ -271,27 +297,12 @@ impl RepoModel {
         out: Arc<BlameOut>,
     ) -> Vec<Effect> {
         let out = Arc::try_unwrap(out).unwrap_or_else(|a| (*a).clone());
-        self.editors.blames.done(rel, seq, now, out);
+        self.blames.done(rel, seq, now, out);
         Vec::new()
     }
 
-    pub(crate) fn inline_blame_of(
-        &self,
-        group: u32,
-        rel: &str,
-        zone: &LocalZone,
-    ) -> Option<InlineBlame> {
-        let blames = &self.editors.blames;
-        if !blames.enabled || group != self.tabs.focus_group() {
-            return None;
-        }
-        let (lines, now) = blames.of(rel)?;
-        inline_blame(self.editors.model(rel)?, blames, lines, now, zone)
-    }
-
     pub(super) fn card_opened(&mut self, oid: &str) -> Vec<Effect> {
-        self.editors
-            .blames
+        self.blames
             .ask_message(oid)
             .map(Effect::CommitMessage)
             .into_iter()
@@ -299,17 +310,8 @@ impl RepoModel {
     }
 
     pub(super) fn message_read(&mut self, oid: &str, text: Option<String>) -> Vec<Effect> {
-        self.editors.blames.message_done(oid, text);
+        self.blames.message_done(oid, text);
         Vec::new()
-    }
-
-    pub(super) fn set_inline_blame(&mut self, on: bool) -> Vec<Effect> {
-        let was = std::mem::replace(&mut self.editors.blames.enabled, on);
-        if !on || was {
-            return Vec::new();
-        }
-        let rels = self.open_files();
-        self.blame_jobs(rels.iter().map(String::as_str))
     }
 }
 

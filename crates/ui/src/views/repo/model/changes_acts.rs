@@ -2,7 +2,7 @@ use mono_git::ops::OpRequest;
 use mono_git::state::{ChangeKind, HeadState, Op, Snapshot};
 
 use super::super::diff::DiffKey;
-use super::tree::{Layout, Section};
+use super::tree::{Layout, Section, TreeId};
 use super::words::head_words;
 use super::{Effect, RepoModel, Tab, WorkspaceTab};
 
@@ -251,7 +251,7 @@ impl RepoModel {
             return;
         };
         let text = ask_text(s, &paths);
-        self.discard_ask = Some(DiscardAsk {
+        self.changes.discard_ask = Some(DiscardAsk {
             generation,
             paths,
             text,
@@ -260,7 +260,7 @@ impl RepoModel {
     }
 
     pub(super) fn confirm_discard(&mut self, generation: u64, yes: bool) -> Vec<Effect> {
-        let Some(ask) = self.discard_ask.take() else {
+        let Some(ask) = self.changes.discard_ask.take() else {
             return Vec::new();
         };
         if !yes {
@@ -283,15 +283,15 @@ impl RepoModel {
     }
 
     pub(super) fn toggle_layout(&mut self) -> Vec<Effect> {
-        self.changes_layout = match self.changes_layout {
+        self.changes.changes_layout = match self.changes.changes_layout {
             Layout::Tree => Layout::List,
             Layout::List => Layout::Tree,
         };
         match &self.snapshot {
             Some(s) => vec![Effect::LoadTree(
                 s.clone(),
-                self.collapsed.clone(),
-                self.changes_layout,
+                self.changes.collapsed.clone(),
+                self.changes.changes_layout,
             )],
             None => Vec::new(),
         }
@@ -299,13 +299,13 @@ impl RepoModel {
 
     pub(crate) fn changes_takes_keys(&self) -> bool {
         self.workspace == WorkspaceTab::Changes
-            && self.changes_focused
-            && self.changes_menu.is_none()
-            && self.discard_ask.is_none()
+            && self.changes.changes_focused
+            && self.changes.changes_menu.is_none()
+            && self.changes.discard_ask.is_none()
     }
 
     pub(super) fn changes_key(&mut self, key: ChangesKey) -> Vec<Effect> {
-        let Some(DiffKey::Path { section, path }) = self.selection.clone() else {
+        let Some(DiffKey::Path { section, path }) = self.diff_state.selection.clone() else {
             return Vec::new();
         };
         let generation = self.latest();
@@ -319,6 +319,19 @@ impl RepoModel {
                 self.tabs.open(Tab::Diff(key.clone()));
                 self.choose(key)
             }
+        }
+    }
+    pub(super) fn toggle_tree(&mut self, id: TreeId) -> Vec<Effect> {
+        if !self.changes.collapsed.remove(&id) {
+            self.changes.collapsed.insert(id);
+        }
+        match self.tree.get() {
+            Some(t) => vec![Effect::Refold(
+                self.tree.generation(),
+                t.clone(),
+                self.changes.collapsed.clone(),
+            )],
+            None => Vec::new(),
         }
     }
 }

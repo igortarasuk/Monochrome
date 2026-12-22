@@ -320,7 +320,12 @@ impl RepoView {
         let m = &self.model;
         let x = &m.explorer;
         let mut col = column![].spacing(4);
-        if let Some(c) = m.committed.get().and_then(|c| c.as_ref().as_ref()) {
+        if let Some(c) = m
+            .diff_state
+            .committed
+            .get()
+            .and_then(|c| c.as_ref().as_ref())
+        {
             col = col.push(
                 l.text(ahead_line(c))
                     .size(l.meta())
@@ -371,15 +376,15 @@ impl RepoView {
                     l,
                     rows,
                     selected,
-                    hovered: self.explorer_hover.as_deref(),
+                    hovered: self.pointer.explorer_hover.as_deref(),
                     focused: x.focused,
                     strong: tree::strong_guide(&depths, sel_ix),
                     live,
                     prompt: x.prompt.as_ref(),
-                    committed: &m.committed_marks,
+                    committed: &m.diff_state.committed_marks,
                 };
                 let all = lines(rows, x.prompt.as_ref());
-                self.explorer_list.view(
+                self.lists.explorer.view(
                     all.len(),
                     move |ix| {
                         let el = line_view(&ctx, all[ix]);
@@ -417,7 +422,7 @@ impl RepoView {
     }
 
     pub(crate) fn changes_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
-        if let Some(f) = self.follow.as_ref()
+        if let Some(f) = self.session_state.follow.as_ref()
             && let Some(menu) = Self::changes_menu_of(l, &f.model)
         {
             return Some(menu.map(super::follow_act::to_follow(f.epoch())));
@@ -426,7 +431,7 @@ impl RepoView {
     }
 
     fn changes_menu_of(l: Look, m: &model::RepoModel) -> Option<Element<'_, Msg>> {
-        let open = m.changes_menu.as_ref()?;
+        let open = m.changes.changes_menu.as_ref()?;
         let items = m.changes_menu_items()?;
         let (x, y) = open.at;
         let view = menu::view_plain(
@@ -444,7 +449,7 @@ impl RepoView {
 
     pub(crate) fn explorer_menu_view(&self, l: Look) -> Option<Element<'_, Msg>> {
         let open = self.model.explorer.menu.as_ref()?;
-        let items = self.model.explorer_menu_items()?;
+        let items = self.model.explorer.explorer_menu_items()?;
         let (x, y) = open.at;
         let view = menu::view_plain(
             l,
@@ -621,7 +626,7 @@ mod tests {
         ));
         let rows = m.explorer.doc.get().unwrap().rows.clone();
         let id = |path: &str| rows.iter().find(|r| r.id.path == path).unwrap().id.clone();
-        let marks = &m.committed_marks;
+        let marks = &m.diff_state.committed_marks;
         assert_eq!(committed_letter(&id("c.txt"), marks), Some(Mark::Added));
         assert_eq!(committed_letter(&id("letters.txt"), marks), None);
         assert!(
@@ -637,7 +642,7 @@ mod tests {
         assert!(shown(&v));
         v.model.update(model::Msg::Committed(2, None));
         assert!(
-            v.model.committed_marks.is_empty(),
+            v.model.diff_state.committed_marks.is_empty(),
             "pushed: the layer is gone"
         );
         assert!(!shown(&v));

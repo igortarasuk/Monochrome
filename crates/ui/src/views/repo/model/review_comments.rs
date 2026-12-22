@@ -69,12 +69,12 @@ fn block_of<'a>(cards: impl Iterator<Item = &'a CommentCard>) -> (String, Vec<Re
 
 impl RepoModel {
     pub(crate) fn review_shown(&self) -> Option<(&Review, &Arc<ReviewDoc>)> {
-        let Some(DiffKey::Session(id)) = self.selection else {
+        let Some(DiffKey::Session(id)) = self.diff_state.selection else {
             return None;
         };
         let r = self.review(id)?;
         let doc = r.doc.as_ref()?;
-        Arc::ptr_eq(&doc.diff, self.diff.get()?).then_some((r, doc))
+        Arc::ptr_eq(&doc.diff, self.diff_state.diff.get()?).then_some((r, doc))
     }
 
     pub(crate) fn card_ats(&self, mode: Mode) -> Vec<CardAt> {
@@ -178,7 +178,7 @@ impl RepoModel {
         let Some(doc) = self.live_at(session, pair) else {
             return Vec::new();
         };
-        let (mode, d) = (self.mode(), &doc.diff);
+        let (mode, d) = (self.diff_state.mode(), &doc.diff);
         let found = cell_of(d, mode, row, side).zip(d.hunk_at(mode, row));
         let Some(((no, ix), (fi, hi))) = found else {
             return Vec::new();

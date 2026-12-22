@@ -796,7 +796,7 @@ fn a_start_off_a_variables_branches_waits_and_only_the_latest_prompt_is_answered
         panic!("an agent start")
     };
     assert!(m.agent_asked(id, p).is_empty());
-    let seq = m.agent(id).unwrap().waiting.as_ref().unwrap().0;
+    let seq = m.agent(id).unwrap().asks.waiting.as_ref().unwrap().0;
     assert!(
         m.answer(id, seq + 1, Answer::Allow).is_empty(),
         "not this prompt"
@@ -847,7 +847,7 @@ fn a_waiting_start_whose_tab_closed_or_stopped_is_abandoned_and_its_row_ended() 
     m.agent_asked(id, open_asked(&sp));
     let fx = m.stop(id);
     assert!(fx.iter().any(|e| matches!(e, Effect::Abandon(_))), "{fx:?}");
-    assert!(m.agent(id).unwrap().waiting.is_none());
+    assert!(m.agent(id).unwrap().asks.waiting.is_none());
 }
 
 #[test]

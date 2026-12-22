@@ -1,3 +1,4 @@
+use crate::views::repo::terminal::TermPane;
 use iced::Element;
 
 use super::model::{self, severity_icon, severity_tone};
@@ -61,7 +62,7 @@ impl RepoView {
     }
 
     pub(crate) fn status_right(&self, l: Look) -> Vec<Element<'_, Msg>> {
-        let mut out: Vec<Element<'_, Msg>> = chrome::lint_item(l, self.model.lint_totals())
+        let mut out: Vec<Element<'_, Msg>> = chrome::lint_item(l, self.model.lint.lint_totals())
             .into_iter()
             .collect();
         if let Some((_, rel)) = self.model.focused_file()
@@ -70,10 +71,12 @@ impl RepoView {
             out.extend(chrome::loading_item(l, doc));
             out.extend(chrome::segments(l, doc));
         }
-        out.push(self.terminal_item(l));
+        out.push(self.term.terminal_item(l));
         out
     }
+}
 
+impl TermPane {
     pub(crate) fn terminal_item(&self, l: Look) -> Element<'_, Msg> {
         let mut part = Part::muted(l, Some(Ui::Terminal), TERMINAL);
         if self.terminal_open() {

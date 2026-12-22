@@ -22,13 +22,14 @@ impl RepoView {
             vulns: ask.vulns,
             scope: ask.scope,
             seq: ask.seq,
-            stamps: self.lint_stamps.clone(),
+            stamps: self.env.lint_stamps.clone(),
             bus: self.bus.clone(),
             cache: wiring.cache,
             cancel: wiring.cancel,
-            runner: self.lint_runner.clone(),
-            path: self.search_path.clone().unwrap_or_default(),
+            runner: self.env.lint_runner.clone(),
+            path: self.env.search_path.clone().unwrap_or_default(),
             home: self
+                .env
                 .launch_env
                 .home
                 .as_ref()

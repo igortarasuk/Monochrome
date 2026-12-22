@@ -93,9 +93,9 @@ fn diff_job(git: mono_git::run::Git, root: &Path, oid: &str) -> (DiffDoc, Durati
 }
 
 fn longest_row(m: &RepoModel) -> usize {
-    let doc = m.diff.get().unwrap();
+    let doc = m.diff_state.diff.get().unwrap();
     let shown = m.shown().unwrap();
-    let len = |r: usize| match &doc.rows(m.mode())[r] {
+    let len = |r: usize| match &doc.rows(m.diff_state.mode())[r] {
         Row::Pair { left, right } => [left, right]
             .iter()
             .filter_map(|c| c.map(|c| doc.lines[c.line].text.len()))
@@ -213,10 +213,10 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
             top: None,
         };
         v.model.update(model::Msg::DiffView(on));
-        v.model.diff_tabs.default = mode;
+        v.model.diff_state.diff_tabs.default = mode;
         let n = v.model.diff_rows();
         let row = longest_row(&v.model);
-        v.diff_list.scrolled(Port {
+        v.lists.diff.scrolled(Port {
             offset: 0.0,
             height: WINDOW.height,
             width: WINDOW.width,
@@ -225,7 +225,7 @@ fn measure(name: &str, doc: DiffDoc, job: Duration) {
         v.refresh_cards();
         let extra = v.diff_extras(&v.model.shown().unwrap());
         let to = |v: &mut RepoView, ix: usize| {
-            let _: iced::Task<()> = v.diff_list.scroll_to_sparse(ix, n, &extra);
+            let _: iced::Task<()> = v.lists.diff.scroll_to_sparse(ix, n, &extra);
         };
         to(&mut v, 0);
         let (top, cache) = frame(&v, &mut renderer, Cache::default());

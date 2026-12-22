@@ -224,6 +224,7 @@ impl App {
             Target::Pipeline { number, .. } => {
                 let project = self.rail.model.project(repo)?.name.clone();
                 let branch = self
+                    .background
                     .pipelines
                     .get(&repo)
                     .map(|(_, p)| p.branch.clone())
@@ -273,7 +274,7 @@ impl App {
             db: self.db.clone(),
             target,
             event,
-            focused: self.focused,
+            focused: self.window_state.focused,
             visible: self.alert_visible(target),
             notice: Notice {
                 tag: target.tag(self.alerts.seq),
@@ -380,17 +381,17 @@ impl App {
             }
             for t in &v.session_page.model.tabs {
                 let Kind::Agent(a) = &t.kind else { continue };
-                let Some(card) = a.approval.front() else {
+                let Some(card) = a.asks.approval.front() else {
                     continue;
                 };
                 let target = Target::Session {
                     repo: *repo,
                     tab: t.id,
                 };
-                if self.focused && self.alert_visible(target) {
+                if self.window_state.focused && self.alert_visible(target) {
                     continue;
                 }
-                let question = a.question_pending();
+                let question = a.asks.question_pending();
                 let label = if card.summary.trim().is_empty() {
                     card.tool_name.clone()
                 } else {

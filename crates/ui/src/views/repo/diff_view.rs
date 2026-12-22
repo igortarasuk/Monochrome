@@ -94,21 +94,21 @@ fn diff_msg(m: DiffMsg) -> Msg {
 impl RepoView {
     pub(super) fn diff_pane(&self, l: Look) -> Element<'_, Msg> {
         let m = &self.model;
-        if let Some(DiffKey::Session(id)) = m.selection {
+        if let Some(DiffKey::Session(id)) = m.diff_state.selection {
             return self.review_pane(l, id);
         }
         let Some(c) = self.diff_frame(l) else {
-            if let Some(e) = m.diff_error() {
+            if let Some(e) = m.diff_state.diff_error() {
                 return error_card(l, None, e);
             }
-            let what = match (&m.selection, m.snapshot.is_some()) {
+            let what = match (&m.diff_state.selection, m.snapshot.is_some()) {
                 (Some(_), _) => "reading diff…",
                 (None, true) => "select a file or a commit",
                 (None, false) => "",
             };
             return faint(l, what);
         };
-        let extra = (m.selection == Some(DiffKey::Changes)).then(|| self.file_steps(c));
+        let extra = (m.diff_state.selection == Some(DiffKey::Changes)).then(|| self.file_steps(c));
         column![self.diff_bar(c, extra), self.diff_rows(c)]
             .height(Length::Fill)
             .into()
@@ -145,7 +145,7 @@ impl RepoView {
 
     pub(super) fn diff_frame(&self, l: Look) -> Option<Ctx<'_>> {
         let m = &self.model;
-        let doc = m.diff.get()?;
+        let doc = m.diff_state.diff.get()?;
         let file_act = if m.available(RepoAction::Stage, 0) {
             Some(("Stage file", RepoAction::Stage))
         } else if m.available(RepoAction::Unstage, 0) {
@@ -153,21 +153,22 @@ impl RepoView {
         } else {
             None
         };
-        let find = &m.diff_tabs.find;
-        let mode = m.mode();
+        let find = &m.diff_state.diff_tabs.find;
+        let mode = m.diff_state.mode();
         Some(Ctx {
             l,
             m,
             doc,
             mode,
-            generation: m.diff.generation(),
+            generation: m.diff_state.diff.generation(),
             action: m.hunk_label(),
             file_act,
             marks: find.hits.as_ref().map(|h| &h.marks),
-            cols: columns(l, self.diff_list.width(), mode),
-            width: self.diff_list.width(),
+            cols: columns(l, self.lists.diff.width(), mode),
+            width: self.lists.diff.width(),
             review: m.review_shown().map(|(r, d)| (r.session, d.pair())),
-            wrap: (m.wraps() && self.wraps.of(doc, mode)).then_some(&self.wraps),
+            wrap: (m.diff_state.wraps() && self.diff_pane.wraps.of(doc, mode))
+                .then_some(&self.diff_pane.wraps),
             seen: (0.0, f32::INFINITY),
         })
     }
@@ -177,7 +178,7 @@ impl RepoView {
         c: Ctx<'a>,
         extra: Option<Element<'a, Msg>>,
     ) -> Element<'a, Msg> {
-        let (l, find) = (c.l, &self.model.diff_tabs.find);
+        let (l, find) = (c.l, &self.model.diff_state.diff_tabs.find);
         let mut col = column![toolbar(c, find.open, self.top(), extra)];
         if find.open {
             col = col.push(find_bar(l, find, c.mode, self.top()));
@@ -188,23 +189,24 @@ impl RepoView {
     pub(super) fn diff_rows<'a>(&'a self, c: Ctx<'a>) -> Element<'a, Msg> {
         let shown = self.model.shown().unwrap_or_default();
         let extra = self.diff_extras(&shown);
-        let s = crate::widgets::virtual_list::Sparse::new(self.diff_list.row_height(), &extra);
+        let s = crate::widgets::virtual_list::Sparse::new(self.lists.diff.row_height(), &extra);
         let total = s.top(shown.count());
         let offset = self
-            .diff_list
+            .lists
+            .diff
             .offset()
-            .clamp(0.0, (total - self.diff_list.height()).max(0.0));
+            .clamp(0.0, (total - self.lists.diff.height()).max(0.0));
         let geo = select::Geo {
             look: c.l,
             doc: c.doc,
             mode: c.mode,
             shown: shown.clone(),
             extra: extra.clone(),
-            pitch: self.diff_list.row_height(),
+            pitch: self.lists.diff.row_height(),
             offset,
             wrap: c.wrap,
         };
-        let list = self.diff_list.view_sparse(
+        let list = self.lists.diff.view_sparse(
             shown.count(),
             &extra,
             move |ix, seen| match shown.entry(ix) {
@@ -221,7 +223,7 @@ impl RepoView {
             },
             |v| Msg::Scrolled(List::Diff, v),
         );
-        select::select(geo, self.diff_all, list)
+        select::select(geo, self.diff_pane.diff_all, list)
     }
 }
 
@@ -315,7 +317,7 @@ fn toolbar<'a>(
 }
 
 fn wrap_toggle(c: Ctx<'_>, top: usize) -> Element<'_, Msg> {
-    let on = c.m.wraps();
+    let on = c.m.diff_state.wraps();
     let press = DiffMsg::Wrap {
         on: !on,
         top: Some(top),
@@ -506,7 +508,7 @@ fn note_row(l: Look, s: &str) -> Element<'_, Msg> {
 }
 
 fn open_file(c: Ctx<'_>, file: usize) -> Element<'_, Msg> {
-    let (tip, press) = match c.m.open_file_refusal(file) {
+    let (tip, press) = match c.m.diff_state.open_file_refusal(file) {
         None => (
             "Open File (Alt+Enter)".to_owned(),
             Some(diff_msg(DiffMsg::OpenFile {
@@ -529,7 +531,7 @@ fn file_act_icon(action: RepoAction) -> Ui {
 
 fn file_header(c: Ctx<'_>, file: usize, added: u32, removed: u32) -> Element<'_, Msg> {
     let l = c.l;
-    let folded = c.m.folded().contains(&file);
+    let folded = c.m.diff_state.folded().contains(&file);
     let caret = if folded {
         Ui::CaretRight
     } else {

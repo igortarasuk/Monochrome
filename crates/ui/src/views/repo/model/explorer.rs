@@ -609,24 +609,6 @@ impl RepoModel {
         fx
     }
 
-    pub(super) fn ignore_rules(
-        &mut self,
-        generation: u64,
-        dir: String,
-        rules: Vec<(String, IgnoreRule)>,
-    ) {
-        let newer = self
-            .explorer
-            .rules
-            .get(&dir)
-            .is_none_or(|(g, _)| generation >= *g);
-        if newer {
-            self.explorer
-                .rules
-                .insert(dir, (generation, Arc::new(rules.into_iter().collect())));
-        }
-    }
-
     pub(super) fn set_show_ignored(&mut self, show: bool) -> Vec<Effect> {
         if self.explorer.show_ignored == show {
             return Vec::new();
@@ -658,6 +640,21 @@ impl RepoModel {
         self.explorer.focused = true;
         self.show_file(rel, false);
         self.activated()
+    }
+}
+
+impl Explorer {
+    pub(super) fn ignore_rules(
+        &mut self,
+        generation: u64,
+        dir: String,
+        rules: Vec<(String, IgnoreRule)>,
+    ) {
+        let newer = self.rules.get(&dir).is_none_or(|(g, _)| generation >= *g);
+        if newer {
+            self.rules
+                .insert(dir, (generation, Arc::new(rules.into_iter().collect())));
+        }
     }
 }
 
